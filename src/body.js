@@ -147,6 +147,8 @@ export class Body {
         (160 * this.height) / this.width,
         (130 * this.height) / Math.max(this.height - 172, 190),
       )
+    } else if (focus && this.study?.name === 'skeleton') {
+      this.fit()
     } else if (focus && this.study) {
       const size = this.bounds(id).getSize(vec())
       this.target.copy(this.study.position)
@@ -260,7 +262,7 @@ export class Body {
     if (this.studyingHeart)
       return this.detailHeart.geometry.boundingBox.clone().translate(this.detailHeart.position)
     if (this.study && this.state.focus && id === this.state.id)
-      return this.study.geometry.boundingBox.clone().applyMatrix4(this.study.matrix)
+      return this.study.userData.bounds.clone().applyMatrix4(this.study.matrix)
     const box = new T.Box3()
     for (const key of lookup[id].parts) box.union(this.geometry[key].boundingBox)
     return box
@@ -341,6 +343,7 @@ export class Body {
     this.halo.visible =
       !cycle &&
       !focus &&
+      id !== 'skeleton' &&
       !!lookup[id].point &&
       (!this.coveringLayer || id === this.coveringLayer) &&
       (this.assembly.visible.has(id) ||

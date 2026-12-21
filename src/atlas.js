@@ -22,8 +22,9 @@ export async function loadGeometry() {
     off += v + f
     const xyz = new Int16Array(pts.buffer),
       ns = new Int8Array(pts.buffer)
-    // The skin carries facial shading in the channel used for vessel distance.
-    const surfaceScale = key === 'skin' ? 65535 : 32
+    // Facial tone, cranial sutures and costal cartilage use the spare
+    // distance channel as a normalized material mask.
+    const surfaceScale = ['skin', 'skull', 'skeleton'].includes(key) ? 65535 : 32
     const pos = new Float32Array(n * 3),
       normal = new Float32Array(n * 3),
       extra = new Float32Array(n * 2)
@@ -251,9 +252,15 @@ void main(){
     float focus=1.-smoothstep(.52,.98,alpha);
     float trunk=(1.-smoothstep(103.,165.,abs(vP.x)))*smoothstep(720.,880.,vP.y)*(1.-smoothstep(1382.,1455.,vP.y));
     float head=smoothstep(1475.,1570.,vP.y);
-    float shading=(.32+.86*light)*(.28+.72*pow(ao,.77));
-    c=mix(vec3(.99,.89,.72),vec3(.83,.89,.93),.48*focus)*shading;
-    c+=.12*pow(spec,16.)+.16*rim;
+    float shading=(.30+.78*light)*(.32+.68*pow(ao,.78));
+    vec3 tissue=vec3(.97,.866,.71);
+    #ifdef CRANIUM
+      tissue*=1.-.26*smoothstep(.5,1.,vS.y);
+    #else
+      tissue=mix(tissue,vec3(.866,.906,.944),vS.y);
+    #endif
+    c=mix(tissue,vec3(.83,.89,.93),.48*focus)*shading;
+    c+=.06*pow(spec,16.)+.105*rim;
     op*=mix(1.,mix(1.23,.81,trunk)*(1.-head*.64),context*focus);
   #elif defined(VESSEL)
     float phase=fract(vS.y*.009*signDir-clock*1.20);
@@ -290,8 +297,10 @@ void main(){
 export function material(k, type = 'normal') {
   const defines = {}
   if (type === 'shell') defines.SHELL = 1
-  else if (type === 'anatomy') defines.ANATOMY = 1
-  else if (vessels.includes(k) || ['topV', 'topA', 'pBase'].includes(k)) defines.VESSEL = 1
+  else if (type === 'anatomy') {
+    defines.ANATOMY = 1
+    if (k === 'skull') defines.CRANIUM = 1
+  } else if (vessels.includes(k) || ['topV', 'topA', 'pBase'].includes(k)) defines.VESSEL = 1
   else if (k.startsWith('lung')) defines.LUNG = 1
   else if (k === 'heart') defines.HEART = 1
   return new T.ShaderMaterial({

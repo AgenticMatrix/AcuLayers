@@ -180,7 +180,7 @@ async function loadStudy() {
   if (!view) return
   loading.textContent = '正在载入精细模型'
   try {
-    const mesh = await buildStudy(view, body.muscle.study)
+    const mesh = await buildStudy(view, body.muscle.study, body.geometry)
     if (request !== sequence) {
       destroyStudy(mesh)
       return
@@ -219,6 +219,8 @@ function info(keepLayers = false) {
     location.hash.startsWith('#body/') ||
     bodyMode()
   ) {
+    const fullSkeleton =
+      body.view === 'full' && o.id === 'skeleton' && matchPreset(body.state.layers) === 'skeleton'
     const hash =
       mode === 1
         ? '#flow/' + o.id
@@ -228,7 +230,7 @@ function info(keepLayers = false) {
             : '#heart'
           : detail
             ? '#' + o.id + (tabIndex ? '/' + detail[0] : '')
-            : bodyMode() && body.view === 'local'
+            : bodyMode() && (body.view === 'local' || fullSkeleton)
               ? '#body/' + o.id + (body.vascularView ? '/vessels' : '')
               : bodyMode() && body.view === 'full'
                 ? '#body/full' +
@@ -1139,6 +1141,7 @@ async function init() {
     const page = route()
     if (!page) return switchMode(0)
     chosen[0] = page[0]
+    if (page[0] === 'skeleton') setPreset('skeleton')
     switchMode(0, page[0] === 'heart' ? page[1] : { index: page[1] })
     body.frame(false)
   }

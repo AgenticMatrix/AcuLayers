@@ -90,6 +90,39 @@ try {
   await page.waitForSelector('#study-loading', { state: 'hidden' })
   await click('#back')
   await muscleFace()
+  // The layer, the full-skeleton study and the return path should display
+  // the same geometry, even after opening the two separate close-ups.
+  await click('[data-select=skeleton]')
+  await click('#tags')
+  const bones = async () => {
+    await page.waitForSelector('#study-loading', { state: 'hidden' })
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(950)
+    return PNG.sync.read(await page.locator('#main3d').screenshot())
+  }
+  const reference = await bones()
+  const checkBones = async () => {
+    const { width, height, data } = await bones()
+    let total = 0, matches = 0
+    // Exclude the top and bottom controls, which change between views.
+    for (let i = 90 * width * 4; i < (height - 100) * width * 4; i += 4) {
+      if (Math.max(data[i], reference.data[i]) < 75) continue
+      if (Math.abs(data[i] - reference.data[i]) < 8) matches++
+      total++
+    }
+    assert(total > 5000 && matches > total * 0.97, 'different full skeleton in body and study')
+  }
+  await click('#observe')
+  await checkBones()
+  for (const tab of [1, 2, 0]) {
+    await click('[data-study="' + tab + '"]')
+    await page.waitForSelector('#study-loading', { state: 'hidden' })
+  }
+  await checkBones()
+  await click('#back')
+  await checkBones()
+  if (dev) assert.equal(new URL(page.url()).hash, '#body/skeleton')
+  await click('#tags')
   await click('#layers')
   for (const id of Object.keys(presets)) {
     await click('[data-preset=' + id + ']')

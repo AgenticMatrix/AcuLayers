@@ -18,6 +18,6 @@ download_asset "https://registry.npmjs.org/open-anatomy-3d/-/open-anatomy-3d-0.1
 tar xzf work/models.tgz -C work
 node scripts/unpack.mjs > work/sizes
 uv venv work/venv --python 3.12 --allow-existing
-uv pip install --python work/venv/bin/python numpy scipy trimesh==5.2.5 fast-simplification embreex scikit-image shapely
+uv pip install --python work/venv/bin/python numpy scipy trimesh==5.2.5 fast-simplification embreex scikit-image shapely libigl
 work/venv/bin/python scripts/atlas.py
 node scripts/pack.mjs

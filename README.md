@@ -20,7 +20,7 @@
 
 31 个非心脏条目提供 55 个观察选项，包含 51 个不同的视图。其中肺和气管等相邻结构共用部分视图。脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图采用 [Grab3D 解剖模型](https://grab3d.com/models/anatomy/)（CC0）。其他结构采用经细化的图谱网格和程序建模，包括示意性组织分层、导管、血管分支和表面材质。每个模型的面数、材质和比例按结构独立设置。不同视图可能采用不同的参考个体或示意结构。
 
-全身图使用精细器官外观的轻量版本，定位时提高选中器官的精度。解剖和循环视图共用器官、心脏和血管路径。图谱中的器官来自不同个体，配准和连接均为教学近似。剖面和组织放大视图放在「单独观察」中。离线文件包含全部数据，大小约 264 MiB。可用 `#body/full`、`#body/prostate`、`#body/uterus` 或 `#body/kidney` 打开体内视图。网页版可直接访问 `#brain/brainSide`、`#kidney`、`#stomach`、`#bowel/villi` 或 `#skin` 等地址。
+全身图使用精细器官外观的轻量版本，定位时提高选中器官的精度。解剖和循环视图共用器官、心脏和血管路径。图谱中的器官来自不同个体，配准和连接均为教学近似。剖面和组织放大视图放在「单独观察」中。离线文件包含全部数据，大小约 254 MiB。可用 `#body/full`、`#body/prostate`、`#body/uterus` 或 `#body/kidney` 打开体内视图。网页版可直接访问 `#brain/brainSide`、`#kidney`、`#stomach`、`#bowel/villi` 或 `#skin` 等地址。
 
 精细心脏采用 Grab3D 的两套独立 CC0 模型，分别为 [外部形态](https://grab3d.com/models/anatomy/human-heart/) 和 [内部剖面](https://grab3d.com/models/anatomy/human-heart-cutaway/)。外观模型的 9 处血管末端增加了内凹管腔。两套模型各约 80 万个三角面，配有 4K 颜色贴图。搏动为示意动画，瓣膜保持展示姿态。全身视图将管口与相应血管对齐，单独观察时保留切口。
 
@@ -56,6 +56,8 @@ node scripts/vascular-test.mjs
 非心脏器官的处理结果也已随项目保存。需要重新建模时，执行 `bash scripts/rebuild-studies.sh`。此命令依赖已有的 `public/models/atlas.bin`，并会下载外部素材。在端口 5186 运行开发服务后，可依次执行 `node scripts/thumbs.mjs` 和 `node scripts/gallery.mjs` 重新渲染缩略图和预览图。最后执行 `npm run build` 更新离线文件。
 
 小肠和大肠在细分前按肠段合并接缝顶点，十二指肠与空肠的交界处重新接合，结肠带以肠壁上的浮雕显示。运行 `node scripts/intestine-test.mjs` 可检查基础图谱、精细模型和全身模型的肠壁是否闭合。
+
+人体图层中的骨骼（`#body/skeleton`）和单独观察中的全身骨骼（`#skeleton`）共用 `atlas.bin` 内的骨架、颅骨与表面材质。颅骨和胸廓特写保留各自的精细模型。运行 `node scripts/bones-test.mjs` 可检查压缩后的网格是否闭合、是否有退化三角形，以及两侧各十根肋骨是否与胸廓连通。
 
 全身肌肉与单独观察共用 `muscle.bin` 的三角面、纹理和骨盆表面处理。全身图使用 `muscle-fit.bin` 中的顶点和法线适配图谱站姿，单独观察保留原来的双臂展开姿势。修改基础图谱或肌肉模型后，运行 `node scripts/export-base.mjs` 和 `node scripts/fit-muscle.mjs` 重新配准。所需的 Python 环境由 `scripts/rebuild-studies.sh` 安装。
 

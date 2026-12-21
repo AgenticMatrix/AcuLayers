@@ -28,6 +28,7 @@ const output = '人体图谱.html'
 const [head, tail] = page.split('</body>')
 writeFileSync(output, head)
 for (const name of readdirSync('dist/models').filter((n) => n.endsWith('.bin'))) {
+  if (name === 'skeleton.bin') continue // Both full-skeleton views use atlas.bin.
   const data = readFileSync(join('dist/models', name)).toString('base64')
   appendFileSync(
     output,

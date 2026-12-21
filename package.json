@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/standalone.mjs",
     "preview": "vite preview",
-    "test": "node scripts/intestine-test.mjs && node scripts/smoke.mjs"
+    "test": "node scripts/bones-test.mjs && node scripts/intestine-test.mjs && node scripts/smoke.mjs"
   },
   "dependencies": {
     "lucide": "0.544.0",

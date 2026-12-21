@@ -98,7 +98,7 @@ mesh compression, interactive landmarks and rendered thumbnails.
 - eyes.bin — https://grab3d.com/models/anatomy/human-eye/
 - skin.bin — https://grab3d.com/models/anatomy/human-skin-layers/
 - muscle.bin — https://grab3d.com/models/anatomy/human-muscles/
-- skeleton.bin — https://grab3d.com/models/anatomy/human-skeleton/
+- skeleton.bin (legacy reference, omitted from the offline viewer) — https://grab3d.com/models/anatomy/human-skeleton/
 - skull.bin — https://grab3d.com/models/anatomy/human-skull/
 - ribs.bin — https://grab3d.com/models/anatomy/human-rib-cage/
 
@@ -121,3 +121,10 @@ The assembled.bin file contains level-of-detail meshes and downsampled
 texture maps derived from the credited organ studies above. The viewer
 uses approximate registration in atlas space, selectable pelvic groups
 and separate teaching sections. Source credits and licences remain as above.
+
+The body layer and full-skeleton study share the same BodyParts3D geometry
+in atlas.bin. Adaptations include a continuous cranial surface with shallow
+sutures traced from plate boundaries, rejoined upper costal cartilages,
+modeled extensions of the costal margins for rib pairs 8–10 and individually
+fitted vertebrae, discs and limb bones. The separate skull and rib cage
+close-ups retain the Grab3D studies credited above.

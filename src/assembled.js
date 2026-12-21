@@ -245,6 +245,38 @@ function alignPath(key, g) {
   }
   g.computeBoundingBox()
 }
+// Fit both assembled resolutions against the inner face of the cartilage.
+// Work in atlas millimetres, so the same smooth offsets apply to attached
+// structures and to the organ surface regardless of the specimen's pose.
+function fitCostalMargin(mesh) {
+  if (!['lung', 'liver', 'stomach', 'diaphragm'].includes(mesh.name)) return
+  const g = mesh.geometry
+  const p = g.attributes.position
+  const local = mesh.matrix.clone().invert()
+  const point = new T.Vector3()
+  const smooth = T.MathUtils.smoothstep
+  for (let i = 0; i < p.count; i++) {
+    point.fromBufferAttribute(p, i).applyMatrix4(mesh.matrix)
+    const { x, y, z } = point
+    const side = Math.abs(x)
+    if (mesh.name === 'lung') {
+      const upper = smooth(y, 1340, 1380) * (1 - smooth(y, 1401, 1430))
+      const firstRib = smooth(side, 8, 35) * (1 - smooth(side, 58, 90))
+      point.z -= 13 * smooth(z, -10, 22) * upper * firstRib
+    } else {
+      const arch = smooth(y, 1070, 1122) * (1 - smooth(y, 1204, 1250))
+      const flank = smooth(y, 1065, 1100) * (1 - smooth(y, 1198, 1240))
+      const depth = mesh.name === 'stomach' ? 9 : 14
+      point.z -= depth * smooth(z, 24, 72) * smooth(side, 24, 52) * arch
+      point.x -= Math.sign(x) * 10 * smooth(side, 78, 111) * smooth(z, -32, 8) * flank
+    }
+    if (point.z === z && point.x === x) continue
+    point.applyMatrix4(local)
+    p.setXYZ(i, point.x, point.y, point.z)
+  }
+  g.computeBoundingBox()
+  g.computeBoundingSphere()
+}
 async function instantiate(key, raw) {
   const source = textured.has(key) ? heartMesh(await loadHeart(key, raw), !raw) : await loadTissue(key, raw)
   const [center, scale, rotation = [0, 0, 0]] = poses[key]
@@ -260,6 +292,7 @@ async function instantiate(key, raw) {
     m.material.transparent = true
     m.material.forceSinglePass = true
     m.updateMatrix()
+    fitCostalMargin(m)
   }
   return group
 }

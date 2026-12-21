@@ -9,7 +9,8 @@ export async function meshBytes(key) {
     for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i)
     return a.buffer
   }
-  const r = await fetch('./models/' + key + '.bin')
+  // The atlas keeps the same file name when registered parts are rebuilt.
+  const r = await fetch('./models/' + key + '.bin', { cache: key === 'atlas' ? 'no-cache' : 'default' })
   if (!r.ok) throw Error('Missing model: ' + key)
   return r.arrayBuffer()
 }

@@ -1,5 +1,6 @@
 """Build web meshes from BodyParts3D 4.0 and the open-anatomy-3d meshes."""
 import numpy as np
+import bones
 from neutral_surface import neutral_surface, neighbor_average, weld_skin
 from face import shape_face
 from intestine import wall
@@ -44,6 +45,10 @@ def group(*names):
 
 def combine(ids):
     return trimesh.util.concatenate([source(k) for k in sorted(ids) if k in files])
+def bone_part(fid):
+    mesh=source(fid)
+    mesh.merge_vertices()
+    return mesh
 def occlusion(v,f,norms,rays):
     scene=EmbreeScene()
     geom=TriangleMesh(scene,np.float32(v),np.int32(f))
@@ -59,7 +64,12 @@ def occlusion(v,f,norms,rays):
 def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     if len(sys.argv)>1 and name not in sys.argv[1:]: return
     bands=None
-    if name in ('bowel', 'colon'):
+    tone=None
+    if name == 'skull':
+        mesh,tone=bones.skull(parts,bone_part)
+    elif name == 'skeleton':
+        mesh,tone=bones.skeleton(parts,bone_part)
+    elif name in ('bowel', 'colon'):
         mesh,bands=wall(name,mesh,source)
     elif isinstance(mesh,set): mesh=combine(mesh)
     if num and len(mesh.faces)>num:mesh=mesh.simplify_quadric_decimation(face_count=num)
@@ -103,9 +113,10 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     arr[:,6:9]=np.rint(n*127).astype('i1').view(np.uint8)
     arr[:,9]=np.rint(occ*255)
     arr[:,10:]=np.rint(dist*32).astype('<u2').view(np.uint8).reshape(-1,2)
-    if name == 'skin':
-        # Skin uses the spare flow channel for a normalized facial tone.
+    if tone is not None:
+        # Skin and bones carry material masks in the spare flow channel.
         arr[:,10:]=np.rint(tone*65535).astype('<u2').view(np.uint8).reshape(-1,2)
+    if name == 'skin':
         arr,f=weld_skin(arr,f)
     with open(P/(name+'.bin'),'wb') as out:
         np.array([len(arr),f.size],'<u4').tofile(out)
@@ -119,9 +130,8 @@ def build():
     outer=max(s.split(only_watertight=False,repair=False),key=lambda o:len(o.faces))
     outer.vertices+=shift
     bake('skin',outer,80000,5,96)
-    boneids=[line.split()[0] for line in open('work/sizes').readlines()[1:29]]
-    bake('skeleton',trimesh.util.concatenate([raw(k) for k in boneids if k not in ('teeth','skull','mandible')]),90000,1)
-    bake('skull',trimesh.util.concatenate([raw(k) for k in ['teeth','skull','mandible']]),32000,2)
+    bake('skeleton',None,ao=48)
+    bake('skull',None,ao=48)
     bake('muscle',trimesh.util.concatenate([raw(line.split()[0]) for line in open('work/sizes').readlines()[29:70] if not 'diaphragm' in line]),125000,1)
     bake('diaphragm',raw('diaphragm'),6200,2,16)
     bake('brain',parts['brain']-group('cerebellum','brainstem'),87000,2,46)

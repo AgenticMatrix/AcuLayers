@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { loadTissue } from './tissue'
 import { loadHeart, heartMesh } from './heart'
+import { loadGeometry, material } from './atlas'
 import scans from '../scripts/models.json'
 import { annotations } from './landmarks'
 
@@ -159,6 +160,11 @@ export const thumb = (id, tab = 0) => {
 export function destroyStudy(m) {
   if (!m) return
   m.removeFromParent()
+  if (m.isGroup) {
+    // The skeleton study borrows the two buffers used by the body layers.
+    for (const child of m.children) child.material.dispose()
+    return
+  }
   m.geometry.dispose()
   for (const u of Object.values(m.material.uniforms))
     if (!m.userData.sharedTextures && u.value?.isTexture) {
@@ -169,26 +175,45 @@ export function destroyStudy(m) {
 }
 // Find the foremost surface at a requested illustration coordinate, even on
 // a fine tube. The actual anchor follows the mesh during rotation and zoom.
-function landmarks(key, g) {
-  const size = g.boundingBox.getSize(new T.Vector3())
+function landmarks(key, bounds, geometries) {
+  const size = bounds.getSize(new T.Vector3())
+  const center = bounds.getCenter(new T.Vector3())
   const span = Math.max(size.x, size.y) * 1.1
-  const pos = g.attributes.position.array
   return (annotations[key] || []).map(([name, u, v, side, dy, desc]) => {
-    const x = (u / 100 - 0.5) * span,
-      y = (0.5 - v / 100) * span
-    let best = Infinity,
-      hit = 0
-    for (let i = 0; i < pos.length; i += 3) {
-      const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
-      if (d < best) {
-        best = d
-        hit = i
+    const x = center.x + (u / 100 - 0.5) * span,
+      y = center.y + (0.5 - v / 100) * span
+    let best = Infinity
+    const hit = new T.Vector3()
+    for (const g of geometries) {
+      const pos = g.attributes.position.array
+      for (let i = 0; i < pos.length; i += 3) {
+        const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
+        if (d < best) {
+          best = d
+          hit.fromArray(pos, i)
+        }
       }
     }
-    return { name, point: Array.from(pos.subarray(hit, hit + 3)), side, dy, desc }
+    return { name, point: hit.sub(center).toArray(), side, dy, desc }
   })
 }
-export async function buildStudy(view, muscle) {
+function fullSkeleton(atlas) {
+  const group = new T.Group()
+  group.name = 'skeleton'
+  const bounds = atlas.skeleton.boundingBox.clone().union(atlas.skull.boundingBox)
+  const center = bounds.getCenter(new T.Vector3())
+  for (const key of ['skeleton', 'skull']) {
+    const mesh = new T.Mesh(atlas[key], material(key, 'anatomy'))
+    // Centre the display objects only. The shared geometry stays in atlas space.
+    mesh.position.sub(center)
+    group.add(mesh)
+  }
+  group.userData.pins = landmarks(group.name, bounds, [atlas.skeleton, atlas.skull])
+  group.userData.bounds = bounds.translate(center.negate())
+  return group
+}
+export async function buildStudy(view, muscle, atlas) {
+  if (view === 'skeleton') return fullSkeleton(atlas || (await loadGeometry()))
   const [key, angle] = orientations[view] || [view, 0]
   const scan = scans[key]
   const shared = key === 'muscle' && muscle
@@ -204,7 +229,8 @@ export async function buildStudy(view, muscle) {
   g.center()
   g.computeBoundingBox()
   mesh.name = view
-  mesh.userData.pins = landmarks(view, g)
+  mesh.userData.bounds = g.boundingBox
+  mesh.userData.pins = landmarks(view, g.boundingBox, [g])
   mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
   return mesh
 }

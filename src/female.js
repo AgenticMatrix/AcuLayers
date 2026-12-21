@@ -21,9 +21,12 @@ export function femalePoint(p, skin = false) {
     const jaw = front * smooth(y, 1462, 1494) * (1 - smooth(y, 1498, 1583))
     p.x *= 0.72 + 0.234 * head + 0.16 * smooth(a, 48, 132) * (1 - head) - 0.045 * jaw
     p.x -= sign * 5 * smooth(a, 64, 87) * (1 - smooth(z, 0, 40)) * bell((y - 1570) / 55)
-    const chin = smooth(z, -33, 35) * smooth(y, 1445, 1477) * (1 - smooth(y, 1488, 1544))
-    p.y = y + 5 * jaw + 16 * chin
-    p.z = z * (0.89 + 0.055 * head) - 4.3 * jaw
+    // Taper the chin lift out below the mouth so the lower lip and
+    // the groove beneath it keep the spacing of the source mesh.
+    const chin = smooth(z, -33, 35) * smooth(y, 1445, 1477) * (1 - smooth(y, 1478, 1518))
+    p.x += 0.07 * x * chin * bell(a / 38)
+    p.y = y + 5 * jaw + (6.5 - 2 * smooth(a, 11, 31)) * chin
+    p.z = z * (0.89 + 0.055 * head) - (2.4 + 1.9 * smooth(y, 1511, 1536)) * jaw
     if (front && y > 1475 && y < 1650) {
       // Rounded malar contour, tapered chin and a small lift at the corners
       // of the mouth. Carry these landmarks through to the facial muscles.
@@ -31,10 +34,9 @@ export function femalePoint(p, skin = false) {
       const smile = smooth(a, 10, 28) * (1 - smooth(a, 26, 42)) * bell((y - 1527) / 16)
       const tip = bell((y - 1558) / 14) * bell(a / 20)
       const eye = bell((a - 32) / 18) * bell((y - 1596) / 11)
-      const lip = bell((y - 1527) / 14) * bell(a / 27)
-      p.x += front * (sign * (1.7 * cheek + 2.7 * smile) - 0.16 * x * tip)
-      p.y += front * (4.5 * smile + (0.2 * (y - 1596) + 0.09 * (a - 32)) * eye - 2.1 * tip - 2.1 * lip)
-      p.z += front * (2.9 * cheek - 3.9 * tip - 1.2 * smile + 2.0 * lip)
+      p.x += front * (sign * (1.7 * cheek + 1.15 * smile) - 0.16 * x * tip)
+      p.y += front * (1.65 * smile + (0.2 * (y - 1596) + 0.09 * (a - 32)) * eye - 2.1 * tip)
+      p.z += front * (2.9 * cheek - 3.9 * tip)
     }
     p.x *= 0.91
     p.z *= 0.92
@@ -120,21 +122,13 @@ function fitChest(p) {
 export const femaleLandmark = (point) => femalePoint(new T.Vector3(...point)).toArray()
 
 function facialTone(x, y, z, tone) {
-  if (z < 40 || y < 1500 || y > 1642) return tone
+  if (z < 40 || y <= 1605 || y > 1642) return tone
   const a = Math.abs(x)
-  if (y > 1605) {
-    const line = 1614 + 1.65 * bell((a - 37) / 13) - 0.04 * Math.max(0, a - 40) ** 2
-    const width = 1.7 + 0.65 * bell((a - 27) / 11)
-    const brow =
-      (1 - smooth(Math.abs(y - line), width - 1.3, width + 1.3)) * smooth(a, 10, 20) * (1 - smooth(a, 40, 54))
-    return T.MathUtils.lerp(tone, 0.515 * brow, smooth(y, 1605, 1609))
-  }
-  if (y > 1510 && y < 1546) {
-    const t = y - 1527.35 - 0.44 * bell((a - 7) / 6) + 0.38 * bell(a / 2.9) + 0.62 * bell((a - 22) / 5)
-    const lip = (1 - smooth(a, 19, 26)) * (1 - smooth(Math.abs(t), 4, 9))
-    return Math.min(0.96, tone + 0.14 * lip)
-  }
-  return tone
+  const line = 1614 + 1.65 * bell((a - 37) / 13) - 0.04 * Math.max(0, a - 40) ** 2
+  const width = 1.7 + 0.65 * bell((a - 27) / 11)
+  const brow =
+    (1 - smooth(Math.abs(y - line), width - 1.3, width + 1.3)) * smooth(a, 10, 20) * (1 - smooth(a, 40, 54))
+  return T.MathUtils.lerp(tone, 0.515 * brow, smooth(y, 1605, 1609))
 }
 
 // Keep local skin folds clear of the high and low muscle meshes.

@@ -77,6 +77,9 @@ export async function loadHeart(name, overview) {
 const vertexShader = `
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
+  #ifdef MUSCLE_BODY
+    varying vec2 atlasPoint;
+  #endif
   varying vec2 tex;
   varying vec3 norm, vView;
   varying float occlusion,wall;
@@ -84,6 +87,12 @@ const vertexShader = `
     tex=uv;
     occlusion=ambient;
     wall=lumen;
+    #ifdef MUSCLE_BODY
+    atlasPoint=position.xy;
+    norm=normalMatrix*normal;
+    vView=(modelViewMatrix*vec4(position,1.)).xyz;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    #else
     vec3 p=position;
     float base=1.-smoothstep(-22.,14.,p.y);
     float apex=1.-smoothstep(-60.,-8.,p.y);
@@ -101,6 +110,7 @@ const vertexShader = `
     vec4 mv=modelViewMatrix*vec4(p,1.);
     vView=mv.xyz;
     gl_Position=projectionMatrix*mv;
+    #endif
   }`
 const fragmentShader = `
   varying vec2 tex;
@@ -108,6 +118,10 @@ const fragmentShader = `
   varying float occlusion,wall;
   uniform sampler2D albedo,normalMap,roughness;
   uniform float alpha, glow;
+  #ifdef MUSCLE_BODY
+    varying vec2 atlasPoint;
+    uniform float context;
+  #endif
   vec3 perturb(vec3 n){
     vec3 px=dFdx(vView),py=dFdy(vView);
     vec2 tx=dFdx(tex),ty=dFdy(tex);
@@ -149,7 +163,14 @@ const fragmentShader = `
     color=mix(color,tissue*(.036+occlusion*.96)*(.46+.64*max(0.,dot(face,key))),lum);
     #endif
     color+=glow*base*.4;
-    gl_FragColor=vec4(color,alpha);
+    float opacity=alpha;
+    #ifdef MUSCLE_BODY
+      // In X-ray mode keep the trunk light enough to read the organs behind it.
+      float trunk=(1.-smoothstep(103.,165.,abs(atlasPoint.x)))*smoothstep(720.,880.,atlasPoint.y)
+        *(1.-smoothstep(1382.,1455.,atlasPoint.y));
+      opacity*=mix(1.,mix(1.15,.234,trunk)*(.94+.28*rim),context*(1.-smoothstep(.52,.98,alpha)));
+    #endif
+    gl_FragColor=vec4(color,min(1.,opacity));
   }`
 
 export function heartMesh(source, full = true) {

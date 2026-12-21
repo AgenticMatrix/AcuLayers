@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
+import { PNG } from 'pngjs'
 import { defaultLayers, layerNames, presets } from '../src/layers.js'
 
 const dev = process.argv.includes('dev')
@@ -49,6 +50,35 @@ try {
   await preset('combined')
   await solid()
   assert(Object.values(defaultLayers()).every((v) => v > 0))
+  assert.equal(defaultLayers().muscle, 100)
+  // The muscle preset and the first layer under the skin should both show
+  // the same face, including after disposing the separate back-view study.
+  const muscleFace = async () => {
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(850)
+    const { width, height, data } = PNG.sync.read(await page.locator('#main3d').screenshot())
+    const span = height - 189
+    let warm = 0, total = 0
+    for (let y = Math.round(90 + span * .05); y < 90 + span * .1; y++) {
+      for (let x = Math.round(width / 2 - span * .026); x < width / 2 + span * .026; x++) {
+        const i = (y * width + x) * 4
+        if (data[i] > 70 && data[i] > data[i + 2] * 1.3) warm++
+        total++
+      }
+    }
+    assert(warm > total * .75, 'expected textured facial muscles instead of the blue skin patch')
+  }
+  await click('[data-layer=shell]')
+  await click('#close-layers')
+  await muscleFace()
+  await click('[data-select=muscle]')
+  await muscleFace()
+  await click('#observe')
+  await click('[data-study="1"]')
+  await page.waitForSelector('#study-loading', { state: 'hidden' })
+  await click('#back')
+  await muscleFace()
+  await click('#layers')
   for (const id of Object.keys(presets)) {
     await click('[data-preset=' + id + ']')
     await preset(id)

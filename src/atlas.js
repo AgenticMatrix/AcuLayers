@@ -10,6 +10,11 @@ export async function loadGeometry() {
   const out = {}
   let off = 4 + size
   for (const [key, [n, k, v, f]] of Object.entries(index)) {
+    // The textured study replaces the old atlas muscle groups.
+    if (key === 'muscle') {
+      off += v + f
+      continue
+    }
     const pts = new Uint8Array(n * 12),
       tri = new Uint32Array(k)
     MeshoptDecoder.decodeVertexBuffer(pts, n, 12, new Uint8Array(data, off, v))
@@ -27,6 +32,16 @@ export async function loadGeometry() {
       }
       extra[j * 2] = pts[j * 12 + 9] / 255
       extra[j * 2 + 1] = (xyz[j * 6 + 5] & 65535) / 32
+    }
+    if (key === 'skeleton') {
+      // Leave space under the fitted pectoral surface. The lower sternum
+      // originally extended a fraction of a millimetre beyond the skin.
+      const smooth = T.MathUtils.smoothstep
+      for (let i = 0; i < pos.length; i += 3) {
+        const midline = 1 - smooth(Math.abs(pos[i]), 12, 40)
+        const chest = 1 - smooth(Math.abs(pos[i + 1] - 1264), 12, 64)
+        pos[i + 2] -= 3.25 * midline * chest * smooth(pos[i + 2], 85, 102)
+      }
     }
     const g = new T.BufferGeometry()
     g.setIndex(new T.BufferAttribute(tri, 1))
@@ -194,7 +209,7 @@ void main(){
 }`
 const fShader = `
 uniform vec3 base;
-uniform float alpha,clock,glow,flow,signDir,context,cover;
+uniform float alpha,clock,glow,flow,signDir,context;
 varying vec3 vN,vP;
 varying vec2 vS;
 float hash(vec3 p){
@@ -228,36 +243,14 @@ void main(){
     c=mix(c,skin,solid);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
     op*=mix(min(1.6,contour),1.,solid);
-    // The muscle atlas stops below the face and has a gap between deep
-    // pelvic fibres. Feather the edges of these two patches into the muscle.
-    if(cover>.5){
-      if(vP.y>1458.){
-        c=skin;
-        op=smoothstep(1458.,1524.,vP.y);
-      }else{
-        float width=mix(24.,57.,smoothstep(758.,906.,vP.y));
-        op=(1.-smoothstep(width*.4,width,abs(vP.x)))*smoothstep(710.,810.,vP.y)
-          *(1.-smoothstep(866.,930.,vP.y))*smoothstep(-22.,23.,vP.z);
-        if(op<=0.) discard;
-        c=vec3(.86,.39,.29)*(.37+.78*light+.085*noise(vP*.38)+.05*sin(1.14*vP.x+.14*vP.y));
-      }
-    }
   #elif defined(ANATOMY)
     float focus=1.-smoothstep(.52,.98,alpha);
     float trunk=(1.-smoothstep(103.,165.,abs(vP.x)))*smoothstep(720.,880.,vP.y)*(1.-smoothstep(1382.,1455.,vP.y));
     float head=smoothstep(1475.,1570.,vP.y);
     float shading=(.32+.86*light)*(.28+.72*pow(ao,.77));
-    #ifdef MUSCLE
-      float along=vP.x*.93+vP.z*.68+2.5*sin(.05*vP.y+.033*vP.x);
-      float fibres=sin(3.4*along+.64*noise(vP*.15));
-      vec3 flesh=mix(vec3(.56,.138,.12),vec3(.88,.394,.296),.22+.64*noise(vP*.075));
-      c=flesh*shading*(1.+.06*fibres)+pow(spec,18.)*.17+rim*vec3(.24,.115,.09);
-      op*=mix(1.,mix(1.15,.234,trunk)*(.94+.28*rim),context*focus);
-    #else
-      c=mix(vec3(.99,.89,.72),vec3(.83,.89,.93),.48*focus)*shading;
-      c+=.12*pow(spec,16.)+.16*rim;
-      op*=mix(1.,mix(1.23,.81,trunk)*(1.-head*.64),context*focus);
-    #endif
+    c=mix(vec3(.99,.89,.72),vec3(.83,.89,.93),.48*focus)*shading;
+    c+=.12*pow(spec,16.)+.16*rim;
+    op*=mix(1.,mix(1.23,.81,trunk)*(1.-head*.64),context*focus);
   #elif defined(VESSEL)
     float phase=fract(vS.y*.009*signDir-clock*1.20);
     float moving=flow*(pow(phase,7.)+.33*pow(phase,27.));
@@ -293,10 +286,8 @@ void main(){
 export function material(k, type = 'normal') {
   const defines = {}
   if (type === 'shell') defines.SHELL = 1
-  else if (type === 'anatomy') {
-    defines.ANATOMY = 1
-    if (k === 'muscle') defines.MUSCLE = 1
-  } else if (vessels.includes(k) || ['topV', 'topA', 'pBase'].includes(k)) defines.VESSEL = 1
+  else if (type === 'anatomy') defines.ANATOMY = 1
+  else if (vessels.includes(k) || ['topV', 'topA', 'pBase'].includes(k)) defines.VESSEL = 1
   else if (k.startsWith('lung')) defines.LUNG = 1
   else if (k === 'heart') defines.HEART = 1
   return new T.ShaderMaterial({
@@ -307,7 +298,6 @@ export function material(k, type = 'normal') {
       base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
       alpha: { value: 1 },
       context: { value: 1 },
-      cover: { value: 0 },
       glow: { value: 0 },
       flow: { value: 0 },
       clock: { value: 0 },

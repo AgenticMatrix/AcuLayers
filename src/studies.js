@@ -161,7 +161,7 @@ export function destroyStudy(m) {
   m.removeFromParent()
   m.geometry.dispose()
   for (const u of Object.values(m.material.uniforms))
-    if (u.value?.isTexture) {
+    if (!m.userData.sharedTextures && u.value?.isTexture) {
       u.value.image.close?.()
       u.value.dispose()
     }
@@ -188,10 +188,16 @@ function landmarks(key, g) {
     return { name, point: Array.from(pos.subarray(hit, hit + 3)), side, dy, desc }
   })
 }
-export async function buildStudy(view) {
+export async function buildStudy(view, muscle) {
   const [key, angle] = orientations[view] || [view, 0]
   const scan = scans[key]
-  const mesh = scan ? heartMesh(await loadHeart(key)) : await loadTissue(key)
+  const shared = key === 'muscle' && muscle
+  const mesh = scan ? heartMesh(shared || (await loadHeart(key))) : await loadTissue(key)
+  if (shared) {
+    // Rotation and centring below must never mutate the source or its body pose.
+    mesh.geometry = mesh.geometry.clone()
+    mesh.userData.sharedTextures = true
+  }
   const g = mesh.geometry
   if (angle) g.rotateY(T.MathUtils.degToRad(angle))
   g.computeBoundingBox()

@@ -5,6 +5,7 @@ import {
   layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers, solidLayers,
 } from './layers'
 import { loadGeometry } from './atlas'
+import { loadMuscle } from './muscle'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
 import { Body } from './body'
@@ -181,7 +182,7 @@ async function loadStudy() {
   if (!view) return
   loading.textContent = '正在载入精细模型'
   try {
-    const mesh = await buildStudy(view)
+    const mesh = await buildStudy(view, body.muscle.study)
     if (request !== sequence) {
       destroyStudy(mesh)
       return
@@ -1099,13 +1100,15 @@ async function init() {
     alpha: true,
     powerPreference: 'high-performance',
   })
-  const [geo, heart, open, assembly] = await Promise.all([
+  const [geo, heart, open, assembly, muscle] = await Promise.all([
     loadGeometry(),
     loadHeart('heart'),
     loadHeart('open'),
     loadAssembly(),
+    loadMuscle(),
   ])
-  body = new Body(geo, { heart, open }, assembly, invalidate)
+  geo.muscle = muscle.high
+  body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
   micro = new Micro()
   pics = previews(geo, micro, { heart, open }, body.network)
   resize()

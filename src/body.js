@@ -33,7 +33,7 @@ function sprite() {
   return sp
 }
 export class Body {
-  constructor(geometry, hearts, assembly, redraw) {
+  constructor(geometry, hearts, assembly, muscle, redraw) {
     this.geometry = geometry
     this.scene = new T.Scene()
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 8500)
@@ -44,24 +44,32 @@ export class Body {
     // A few neck meshes extend past the surface and would otherwise show through.
     this.interior = new T.Group()
     this.root.add(this.interior)
+    this.muscle = muscle
+    this.deep = new T.Group()
+    this.interior.add(this.deep)
     this.nodes = {}
     for (const [k, g] of Object.entries(geometry)) {
-      const m = new T.Mesh(g, material(k))
+      const m = k === 'muscle' ? heartMesh(muscle.study) : new T.Mesh(g, material(k))
+      if (k === 'muscle') {
+        m.geometry = muscle.high
+        m.material.defines.MUSCLE_BODY = 1
+        m.material.uniforms.context = { value: 1 }
+      }
       m.name = k
       this.nodes[k] = m
-      const parent = k === 'skin' ? this.root : this.interior
+      const parent = k === 'skin' ? this.root : k === 'muscle' ? this.interior : this.deep
       parent.add(m)
     }
-    this.network = new Vasculature(this.interior)
+    this.network = new Vasculature(this.deep)
     this.assembly = assembly
-    assembly.attach(this.interior)
+    assembly.attach(this.deep)
     this.redraw = redraw
     this.view = 'torso'
     this.hearts = hearts
     this.heartView = 'heart'
     this.detailHeart = heartMesh(hearts.heart)
     this.detailHeart.name = 'heart'
-    this.interior.add(this.detailHeart)
+    this.deep.add(this.detailHeart)
     // Each transparent layer needs only its closest surface. A depth pass
     // prevents stacked muscle groups and overlapping ribs from turning opaque.
     this.depthPasses = {}
@@ -77,8 +85,10 @@ export class Body {
     })
     for (const [key, layer] of Object.entries({ ...outerLayers, skull: 'bones' })) {
       const m = this.nodes[key]
-      m.material.dispose()
-      m.material = material(key, layer === 'shell' ? 'shell' : 'anatomy')
+      if (key !== 'muscle') {
+        m.material.dispose()
+        m.material = material(key, layer === 'shell' ? 'shell' : 'anatomy')
+      }
       const mask = new T.Mesh(m.geometry, depthMaterial)
       this.depthPasses[key] = mask
       m.renderOrder = { bones: 23, muscle: 25, shell: 27 }[layer]
@@ -271,12 +281,11 @@ export class Body {
           const fade = layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
           strength *= this.vascularView ? fade * 0.6 : fade
         }
-        const muscleCover = layer === 'shell' && !cycle && !focus && !xray && layers.muscle === 100 && !strength
-        m.visible = strength > 0 || muscleCover
-        mask.visible = strength > 0
+        m.visible = strength > 0
+        mask.visible = m.visible && strength < 1
+        m.material.depthWrite = strength === 1
         m.material.uniforms.alpha.value = strength
         m.material.uniforms.context.value = fadeOuter ? 0 : 1
-        if (layer === 'shell') m.material.uniforms.cover.value = muscleCover ? 1 : 0
         continue
       }
       // The assembled studies and the registered vessel tree replace the
@@ -292,6 +301,7 @@ export class Body {
       m.renderOrder = 1
     }
     this.interior.visible = this.nodes.skin.material.uniforms.alpha.value < 1
+    this.deep.visible = this.nodes.muscle.material.uniforms.alpha.value < 1
     this.network.show(this)
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
@@ -364,6 +374,12 @@ export class Body {
     camera.updateProjectionMatrix()
     this.root.rotation.set(this.angles.y, this.angles.x, 0, 'YXZ')
     this.root.position.copy(this.center).applyQuaternion(this.root.quaternion).negate()
+    // The mask must track the exact same triangles as the colour pass.
+    const muscle = this.nodes.muscle
+    if (this.interior.visible && muscle.visible) {
+      const detailed = !this.deep.visible || this.span < 750
+      muscle.geometry = this.depthPasses.muscle.geometry = detailed ? this.muscle.high : this.muscle.low
+    }
     const beat = this.state.flow ? beats(t) : 0
     for (const k of cardiac) {
       const m = this.nodes[k]

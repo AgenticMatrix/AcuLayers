@@ -102,6 +102,11 @@ mesh compression, interactive landmarks and rendered thumbnails.
 - skull.bin — https://grab3d.com/models/anatomy/human-skull/
 - ribs.bin — https://grab3d.com/models/anatomy/human-rib-cage/
 
+The whole-body muscle layer reuses the Grab3D muscle study's triangles and
+textures. `muscle-fit.bin` stores positions and normals fitted to the
+BodyParts3D skin and skeleton credited above (CC BY 4.0). The lower sternum
+is slightly recessed for clearance.
+
 BodyParts3D and open-anatomy-3d geometry credited above is also used in
 the spleen, intestinal, gallbladder, stomach exterior, diaphragm, paired
 kidney, ureter, adrenal, hindbrain, thymus and bronchial studies (CC BY 4.0).

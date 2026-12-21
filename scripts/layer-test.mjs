@@ -21,6 +21,15 @@ try {
   const click = (selector) => page.click(selector)
   const pressed = async (selector, expected = true) =>
     assert.equal(await page.getAttribute(selector, 'aria-pressed'), String(expected), selector)
+  const solid = async () => {
+    await pressed('#xray-view', false)
+    await pressed('#vascular-view', false)
+    for (const id of ['shell', 'bones']) {
+      const slider = page.locator('[data-opacity=' + id + ']')
+      assert(await slider.isDisabled())
+      assert(['0', '100'].includes(await slider.inputValue()))
+    }
+  }
   const preset = async (id) => {
     await pressed('[data-preset=' + id + ']')
     const values = await page
@@ -38,10 +47,12 @@ try {
   await checkPelvis()
   await click('#layers')
   await preset('combined')
+  await solid()
   assert(Object.values(defaultLayers()).every((v) => v > 0))
   for (const id of Object.keys(presets)) {
     await click('[data-preset=' + id + ']')
     await preset(id)
+    await solid()
     await pressed('[data-body-view=full]')
     await checkPelvis()
   }
@@ -57,6 +68,27 @@ try {
   await pressed('[data-layer=muscle]', false)
   await click('[data-layer=muscle]')
   assert.equal(await page.inputValue('[data-opacity=muscle]'), '73')
+  await click('#xray-view')
+  await pressed('#xray-view')
+  await click('#layers')
+  for (const key of ['shell', 'bones']) {
+    const slider = page.locator('[data-opacity=' + key + ']')
+    assert(await slider.isEnabled())
+    assert(Number(await slider.inputValue()) < 100)
+    await slider.fill('31')
+  }
+  await click('#xray-view')
+  await click('#layers')
+  await solid()
+  assert.equal(await page.inputValue('[data-opacity=muscle]'), '73')
+  await click('[data-preset=skeleton]')
+  await click('#xray-view')
+  await click('#vascular-view')
+  await pressed('#xray-view', false)
+  await click('#vascular-view')
+  await click('#layers')
+  await preset('skeleton')
+  await solid()
   await click('[data-preset=skin]')
   await click('#vascular-view')
   await pressed('#vascular-view')
@@ -68,6 +100,10 @@ try {
   await pressed('#vascular-view', false)
   await click('[data-select=uterus]')
   await pressed('[data-sex=female]')
+  await click('#layers')
+  await solid()
+  await preset('combined')
+  await click('#close-layers')
   await checkPelvis()
   await click('[data-sex=male]')
   assert.equal(await page.textContent('#title-cn'), '前列腺')
@@ -80,6 +116,9 @@ try {
     [320, 638],
   ]) {
     await page.setViewportSize({ width, height })
+    const views = await page.locator('#body-views').boundingBox()
+    const catalogue = await page.locator('#open-list').boundingBox()
+    assert(views.x > catalogue.x + catalogue.width && views.x + views.width <= width)
     const menu = await page.locator('#layer-menu').boundingBox()
     const tools = await page.locator('#tools').boundingBox()
     assert(

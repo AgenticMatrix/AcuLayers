@@ -222,21 +222,26 @@ void main(){
     c*=.91+.10*n.y; c+=vec3(.22,.41,.42)*soft+vec3(.42,.55,.66)*pow(spec,21.)*.52;
     // Preserve the silhouette at lower opacities. The end of the slider
     // transitions continuously to a solid, cool-toned teaching model.
-    float headCover=smoothstep(.67,1.,cover)*smoothstep(1458.,1534.,vP.y)*smoothstep(.0,.21,alpha);
-    float solid=max(headCover*.65,smoothstep(.60,1.,alpha));
+    float solid=smoothstep(.60,1.,alpha);
     vec3 skin=vec3(.67,.82,.9)*(.36+.73*light)*(.39+.61*ao);
     skin+=pow(spec,20.)*.11+rim*vec3(.09,.15,.17);
     c=mix(c,skin,solid);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
-    op=max(headCover*.95,op*mix(min(1.6,contour),1.,solid));
-    // The muscle atlas contains disjoint deep pelvic fibres. Continue the
-    // superficial layer across their midline in the muscle preset.
-    float width=mix(24.,57.,smoothstep(758.,906.,vP.y));
-    float bridge=(1.-smoothstep(width*.4,width,abs(vP.x)))*smoothstep(710.,810.,vP.y)
-      *(1.-smoothstep(866.,930.,vP.y))*smoothstep(-22.,23.,vP.z);
-    float fascia=bridge*smoothstep(.68,1.,cover)*smoothstep(.0,.21,alpha)*(1.-solid);
-    c=mix(c,vec3(.93,.61,.49)*(.40+.67*light+.044*noise(vP*.38)+.021*sin(1.14*vP.x+.14*vP.y)),min(1.,fascia*2.4));
-    op=max(op,fascia);
+    op*=mix(min(1.6,contour),1.,solid);
+    // The muscle atlas stops below the face and has a gap between deep
+    // pelvic fibres. Feather the edges of these two patches into the muscle.
+    if(cover>.5){
+      if(vP.y>1458.){
+        c=skin;
+        op=smoothstep(1458.,1524.,vP.y);
+      }else{
+        float width=mix(24.,57.,smoothstep(758.,906.,vP.y));
+        op=(1.-smoothstep(width*.4,width,abs(vP.x)))*smoothstep(710.,810.,vP.y)
+          *(1.-smoothstep(866.,930.,vP.y))*smoothstep(-22.,23.,vP.z);
+        if(op<=0.) discard;
+        c=vec3(.86,.39,.29)*(.37+.78*light+.085*noise(vP*.38)+.05*sin(1.14*vP.x+.14*vP.y));
+      }
+    }
   #elif defined(ANATOMY)
     float focus=1.-smoothstep(.52,.98,alpha);
     float trunk=(1.-smoothstep(103.,165.,abs(vP.x)))*smoothstep(720.,880.,vP.y)*(1.-smoothstep(1382.,1455.,vP.y));

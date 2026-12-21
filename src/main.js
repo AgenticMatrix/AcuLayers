@@ -1,7 +1,9 @@
 import './style.css'
 import * as T from 'three'
 import { loadHeart } from './heart'
-import { layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset } from './layers'
+import {
+  layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers, solidLayers,
+} from './layers'
 import { loadGeometry } from './atlas'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
@@ -228,11 +230,11 @@ function info(keepLayers = false) {
           : detail
             ? '#' + o.id + (tabIndex ? '/' + detail[0] : '')
             : bodyMode() && body.view === 'local'
-              ? '#body/' + o.id + (body.state.xray ? '/vessels' : '')
+              ? '#body/' + o.id + (body.vascularView ? '/vessels' : '')
               : bodyMode() && body.view === 'full'
                 ? '#body/full' +
                   (body.state.sex === 'female' ? '/female' : '') +
-                  (body.state.xray ? '/vessels' : '')
+                  (body.vascularView ? '/vessels' : '')
                 : ''
     if (location.hash !== hash) {
       // A fragment-only change keeps the offline file URL and its origin.
@@ -245,7 +247,8 @@ function info(keepLayers = false) {
     }
   }
   $('#body-views').hidden = !bodyMode()
-  $('#vascular-view').setAttribute('aria-pressed', String(body.state.xray))
+  $('#xray-view').setAttribute('aria-pressed', String(body.state.xray === 'organs'))
+  $('#vascular-view').setAttribute('aria-pressed', String(body.vascularView))
   for (const b of all('[data-body-view]')) {
     b.setAttribute('aria-pressed', String(body.view === b.dataset.bodyView))
   }
@@ -270,7 +273,7 @@ function info(keepLayers = false) {
     $('#system').textContent = detail[1]
     $('#desc').textContent = o.desc + ' 点击标注查看细节。'
   }
-  if (bodyMode() && body.state.xray) {
+  if (bodyMode() && body.vascularView) {
     $('#system').textContent = '血管透视'
     $('#desc').textContent =
       {
@@ -323,7 +326,6 @@ function sync(frame = true) {
     else micro.configure(item.id, focus)
   } else {
     if (mode === 0) {
-      if (wholeSystem(item.id)) body.state.xray = false
       setSex(item.id)
       if (focus || body.view === 'local') item.parts.forEach((k) => body.state.hidden.delete(k))
     }
@@ -341,6 +343,7 @@ function hideDrawers() {
 function switchMode(next, heartView) {
   if (!ready) return
   hideDrawers()
+  if (next !== 0) setXray(null)
   mode = next
   focus = mode === 0 && !!heartView
   if (mode === 0) body.view = 'torso'
@@ -544,9 +547,43 @@ function drawPins() {
 }
 // Single source of truth for the catalogue, presets and individual sliders.
 const previous = defaultLayers()
+let beforeXray
+// A projection has its own opacity settings. Going back restores even a
+// custom layer mix and the values remembered by the eye buttons.
+function setXray(next) {
+  const state = body.state
+  if (state.xray === next) return
+  if (!next) {
+    state.layers = beforeXray.layers
+    state.hidden = beforeXray.hidden
+    Object.assign(previous, beforeXray.previous)
+    if (beforeXray.outer && !body.located && chosen[0] === 'heart') chosen[0] = beforeXray.outer
+    else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer) state.layers = defaultLayers()
+    beforeXray = null
+  } else if (!state.xray) {
+    const outer = wholeSystem(chosen[0]) ? chosen[0] : null
+    beforeXray = { layers: state.layers, hidden: state.hidden, previous: { ...previous }, outer }
+    if (outer) chosen[0] = 'heart'
+    state.layers = { ...state.layers }
+    for (const layer of Object.values(outerLayers)) {
+      state.layers[layer] = Math.min(state.layers[layer], xrayLayers[layer])
+    }
+    if (outer) state.layers.organs = state.layers.vascular = 100
+    state.hidden = new Set(state.hidden)
+    Object.assign(previous, xrayLayers)
+  }
+  state.xray = next
+  if (body.vascularView) {
+    state.layers.vascular = 100
+    state.layers.organs = 100
+    state.hidden.delete('aorta')
+    state.hidden.delete('cava')
+  }
+}
 function setPreset(id) {
+  beforeXray = null
   body.state.layers = defaultLayers(id)
-  body.state.xray = false
+  body.state.xray = null
   body.state.hidden.clear()
   Object.assign(
     previous,
@@ -599,6 +636,8 @@ function layers() {
       label.querySelector('span').innerHTML = ic(visible ? 'Eye' : 'EyeOff', 16)
     }
     const slider = row.querySelector('input')
+    slider.disabled = solidLayers.includes(id) && !body.state.xray
+    slider.title = slider.disabled ? '点击上方「透视」后可调节不透明度' : ''
     slider.value = value
     slider.setAttribute('aria-valuetext', value + '%')
     row.style.setProperty('--strength', value + '%')
@@ -624,11 +663,17 @@ function applyPreset(id) {
 }
 function setStrength(key, value) {
   const state = body.state
+  const stopVascular = !value && body.vascularView && ['organs', 'vascular'].includes(key)
+  if (stopVascular) setXray(null)
   const old = state.layers[key]
-  if (old === value) return
-  if (!value) previous[key] = old
+  if (old === value && !stopVascular) return
+  if (!value && old) previous[key] = old
   state.layers[key] = value
-  if (!value && ['organs', 'vascular'].includes(key)) state.xray = false
+  if (stopVascular) {
+    sync(false)
+    showLayerMenu(true)
+    return
+  }
   invalidate()
   body.configure()
   if (!old || !value) info(true)
@@ -819,22 +864,16 @@ function bind() {
     tags = !tags
     $('#tags').classList.toggle('active', tags)
   })
-  on('#vascular-view', () => {
-    if (wholeSystem(chosen[0])) {
-      setPreset('combined')
-      chosen[0] = 'heart'
-    }
-    body.state.xray = !body.state.xray
-    if (body.state.xray) {
-      body.state.layers.vascular = 100
-      body.state.layers.organs = 100
-      body.state.hidden.delete('aorta')
-      body.state.hidden.delete('cava')
+  function toggleXray(view) {
+    setXray(body.state.xray === view ? null : view)
+    if (body.vascularView) {
       tags = true
       $('#tags').classList.add('active')
     }
     sync(false)
-  })
+  }
+  on('#xray-view', () => toggleXray('organs'))
+  on('#vascular-view', () => toggleXray('vessels'))
   function changeView(view) {
     focus = false
     body.view = view
@@ -1080,7 +1119,7 @@ async function init() {
       body.frame(false)
       return
     }
-    body.state.xray = location.hash.endsWith('/vessels')
+    setXray(location.hash.endsWith('/vessels') ? 'vessels' : null)
     if (['#body/full', '#body/full/female'].includes(location.hash.replace(/\/vessels$/, ''))) {
       body.state.sex = location.hash.includes('/female') ? 'female' : 'male'
       chosen[0] = 'heart'

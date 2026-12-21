@@ -1049,6 +1049,10 @@ main:not([data-mode='0']) #list {
   accent-color: var(--tone);
   touch-action: none;
 }
+.layer-row input:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
 .layer-row input::-webkit-slider-thumb {
   appearance: none;
   background: var(--tone);
@@ -1791,6 +1795,9 @@ dialog summary {
 #body-views button:hover {
   color: var(--aqua);
 }
+#body-views #xray-view {
+  box-shadow: -6px 0 0 -5px #557088;
+}
 @media (max-width: 1100px) {
   #body-views button {
     padding: 6px 8px;
@@ -1872,9 +1879,17 @@ dialog summary {
     min-width: 48px;
   }
 }
-@media (max-width: 365px) {
+@media (max-width: 380px) {
+  #body-views button {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 355px) {
+  #body-views > div {
+    gap: 0;
+    padding-inline: 2px;
+  }
   #body-views button {
     font-size: 10px;
-    padding-inline: 2px;
   }
 }

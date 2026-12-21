@@ -354,7 +354,7 @@ export class Assembly {
           alpha = name === 'lung' && id === 'trachea' ? 0.18 : 0.83
         if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
         if (on) alpha = 1
-        if (body.state.xray && anatomy) alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
+        if (body.vascularView && anatomy) alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         else alpha *= layers.organs / 100
         const mat = m.material
@@ -363,7 +363,7 @@ export class Assembly {
         mat.depthWrite = alpha > 0.98
         mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
         m.renderOrder =
-          body.state.xray && !cycle
+          body.vascularView && !cycle
             ? on || !selected
               ? 6
               : 0

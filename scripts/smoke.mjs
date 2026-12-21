@@ -36,7 +36,9 @@ const frame = () =>
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   )
 const visible = (selector) => page.locator(selector).isVisible()
-const snap = async () => PNG.sync.read(await page.locator('#main3d').screenshot()).data
+// The view buttons overlap the canvas. Finish their CSS transitions before
+// comparing pixels while leaving the WebGL animation running.
+const snap = async () => PNG.sync.read(await page.locator('#main3d').screenshot({ animations: 'disabled' })).data
 function changed(a, b) {
   assert.equal(a.length, b.length)
   let changedPixels = 0
@@ -66,7 +68,18 @@ try {
   await click('#play')
   await page.mouse.move(0, 0)
   await page.waitForTimeout(410)
-  assert(changed(paused, await snap()) > 500, 'blood circulation animates')
+  assert(changed(paused, await snap()) < 20, 'solid skin occludes the heartbeat and blood flow')
+  await click('#xray-view')
+  await page.mouse.move(0, 0)
+  await frame()
+  const internal = await snap()
+  assert(changed(paused, internal) > 10000, 'explicit X-ray reveals the interior')
+  await page.waitForTimeout(410)
+  assert(changed(internal, await snap()) > 500, 'blood circulation animates')
+  await click('#xray-view')
+  await page.mouse.move(0, 0)
+  await frame()
+  assert(changed(paused, await snap()) < 20, 'switching off X-ray restores the solid model')
   await click('[data-rate="2"]')
   await click('#flow')
   assert.equal(await page.getAttribute('#flow', 'aria-checked'), 'false')

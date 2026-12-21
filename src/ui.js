@@ -110,7 +110,11 @@ export function buildUI() {
     <div id="loading"><i></i>正在载入人体模型</div>
     <div id="markers"></div>
     <div id="body-views" hidden>
-      <div class="panel" role="group" aria-label="人体观察范围"><button data-body-view="full">全身</button><button data-body-view="torso">躯干</button><button data-body-view="local">定位</button><button id="vascular-view" aria-pressed="false" data-tip="透过器官查看血管连接">血管透视</button></div>
+      <div class="panel" role="group" aria-label="人体观察范围">
+        <button data-body-view="full">全身</button><button data-body-view="torso">躯干</button><button data-body-view="local">定位</button>
+        <button id="xray-view" aria-pressed="false" data-tip="透过皮肤、肌肉和骨骼查看器官">透视</button>
+        <button id="vascular-view" aria-pressed="false" data-tip="透过器官查看血管连接">血管透视</button>
+      </div>
       <div class="panel" role="group" aria-label="盆腔结构"><button data-sex="male">男性盆腔</button><button data-sex="female">女性盆腔</button></div>
     </div>
     <div id="heart-tabs" class="panel" hidden role="group" aria-label="心脏观察方式">
@@ -169,7 +173,7 @@ export function buildUI() {
   <div class="heading"><h2>${ic('BookOpen', 21)}使用指南</h2>${tool('close', 'X', '关闭')}</div>
   <section>${ic('Move', 22)}<div><b>转动与缩放</b><p>拖动旋转，滚轮或双指缩放。按住 Shift 或鼠标右键拖动平移。点击底部人形按钮查看全身。</p></div></section>
   <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部可切换全身、躯干、定位和两组盆腔结构。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 搜索。</p></div></section>
-  <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>点击底部「图层」切换综合、皮肤、肌肉、骨骼、内脏或血管。点击眼睛可以单独开关，拖动滑块调整不透明度。定位器官时外层会自动淡化。</p></div></section>
+  <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>皮肤和骨骼默认不透明，定位器官时也会保持原样。点击顶部「透视」查看内部，再次点击恢复。底部「图层」可切换展示状态，点击眼睛控制显隐。开启透视后可调节皮肤和骨骼的不透明度。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <details><summary>模型来源与教学说明</summary>

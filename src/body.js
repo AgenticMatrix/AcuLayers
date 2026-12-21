@@ -40,23 +40,28 @@ export class Body {
     this.camera.position.z = 4000
     this.root = new T.Group()
     this.scene.add(this.root)
+    // Skip the whole interior behind solid skin, including the animated vessels.
+    // A few neck meshes extend past the surface and would otherwise show through.
+    this.interior = new T.Group()
+    this.root.add(this.interior)
     this.nodes = {}
     for (const [k, g] of Object.entries(geometry)) {
       const m = new T.Mesh(g, material(k))
       m.name = k
       this.nodes[k] = m
-      this.root.add(m)
+      const parent = k === 'skin' ? this.root : this.interior
+      parent.add(m)
     }
-    this.network = new Vasculature(this.root)
+    this.network = new Vasculature(this.interior)
     this.assembly = assembly
-    assembly.attach(this.root)
+    assembly.attach(this.interior)
     this.redraw = redraw
     this.view = 'torso'
     this.hearts = hearts
     this.heartView = 'heart'
     this.detailHeart = heartMesh(hearts.heart)
     this.detailHeart.name = 'heart'
-    this.root.add(this.detailHeart)
+    this.interior.add(this.detailHeart)
     // Each transparent layer needs only its closest surface. A depth pass
     // prevents stacked muscle groups and overlapping ribs from turning opaque.
     this.depthPasses = {}
@@ -80,7 +85,7 @@ export class Body {
       mask.renderOrder = m.renderOrder - 1
       m.material.depthWrite = false
       m.material.depthTest = true
-      this.root.add(mask)
+      m.parent.add(mask)
     }
     this.halo = sprite()
     this.root.add(this.halo)
@@ -101,7 +106,7 @@ export class Body {
       hidden: new Set(),
       flow: true,
       layers: defaultLayers(),
-      xray: false,
+      xray: null,
     }
     this.configure()
   }
@@ -211,6 +216,9 @@ export class Body {
   get located() {
     return this.view === 'local' && !this.state.focus && this.state.mode === 0
   }
+  get vascularView() {
+    return this.state.xray === 'vessels'
+  }
   anchor(id) {
     const anchors = {
       aorta: [23, 1369, 9],
@@ -250,24 +258,25 @@ export class Body {
   configure() {
     const { id, mode, focus, hidden, layers, xray } = this.state
     const cycle = mode === 1
+    const fadeOuter = this.vascularView || (xray && this.located)
     const selected = lookup[id].parts
     for (const [key, m] of Object.entries(this.nodes)) {
       const mask = this.depthPasses[key]
       if (mask) {
         const layer = key === 'skull' ? 'bones' : outerLayers[key]
         let strength = layers[layer] / 100
-        if (cycle) strength = { shell: 0.33, bones: 0.048, muscle: 0 }[layer]
+        if (cycle) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
-        else if (this.located || xray) {
+        else if (fadeOuter) {
           const fade = layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
-          strength *= xray ? fade * 0.6 : fade
+          strength *= this.vascularView ? fade * 0.6 : fade
         }
-        m.visible = strength > 0
-        mask.visible = m.visible
+        const muscleCover = layer === 'shell' && !cycle && !focus && !xray && layers.muscle === 100 && !strength
+        m.visible = strength > 0 || muscleCover
+        mask.visible = strength > 0
         m.material.uniforms.alpha.value = strength
-        m.material.uniforms.context.value = cycle || this.located || xray ? 0 : 1
-        if (layer === 'shell')
-          m.material.uniforms.cover.value = cycle || this.located || xray ? 0 : layers.muscle / 100
+        m.material.uniforms.context.value = fadeOuter ? 0 : 1
+        if (layer === 'shell') m.material.uniforms.cover.value = muscleCover ? 1 : 0
         continue
       }
       // The assembled studies and the registered vessel tree replace the
@@ -282,6 +291,7 @@ export class Body {
       m.material.uniforms.expand.value = 0
       m.renderOrder = 1
     }
+    this.interior.visible = this.nodes.skin.material.uniforms.alpha.value < 1
     this.network.show(this)
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
@@ -300,7 +310,7 @@ export class Body {
       if (!cycle && !detailed) {
         if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
         if (['aorta', 'cava'].includes(id)) alpha = 0.56
-        if (xray && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
+        if (this.vascularView && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
         alpha *= layers.organs / 100
       }
       mesh.material.uniforms.alpha.value = alpha
@@ -322,7 +332,7 @@ export class Body {
       !cycle &&
       !focus &&
       !!lookup[id].point &&
-      (!this.covered || Boolean(outerLayers[id])) &&
+      (!this.coveringLayer || id === this.coveringLayer) &&
       (this.assembly.visible.has(id) ||
         (this.network.visible.has(id) && ['aorta', 'cava'].includes(id)) ||
         selected.some((k) => this.nodes[k].visible) ||
@@ -424,10 +434,8 @@ export class Body {
     let ids
     if (this.located) {
       ids = pelvic.includes(id) ? [id, ...pelvic.filter((key) => key !== id)] : [id]
-    } else if (!this.state.xray && this.state.layers.shell === 100) {
-      ids = ['skin']
-    } else if (!this.state.xray && this.state.layers.muscle === 100) {
-      ids = ['muscle']
+    } else if (this.coveringLayer) {
+      ids = [this.coveringLayer]
     } else if (this.state.layers.organs < 20 && this.state.layers.vascular > 0) {
       ids = ['aorta', 'cava']
     } else if (outerLayers[id] && this.nodes[id].visible) {
@@ -448,7 +456,7 @@ export class Body {
         point: this.anchor(key),
         side: { bladder: -1, prostate: 1, uterus: -1, ovary: 1 }[key],
       }))
-    if (this.state.xray && this.state.layers.vascular && labels.length) {
+    if (this.vascularView && this.state.layers.vascular && labels.length) {
       const pins = vesselPins(id, this.located).filter(
         (p) =>
           !(
@@ -463,12 +471,13 @@ export class Body {
     }
     return labels
   }
-  get covered() {
-    const { layers, xray } = this.state
-    return !this.located && !xray && (layers.shell === 100 || layers.muscle === 100)
+  get coveringLayer() {
+    if (!this.interior.visible) return 'skin'
+    if (this.nodes.muscle.material.uniforms.alpha.value === 1) return 'muscle'
+    return null
   }
   pick(x, y) {
-    if (this.covered) return
+    if (this.coveringLayer) return
     const ray = new T.Raycaster()
     ray.setFromCamera({ x: (x / this.width) * 2 - 1, y: 1 - (y / this.height) * 2 }, this.camera)
     const hits = ray.intersectObjects(
@@ -477,7 +486,7 @@ export class Body {
         this.detailHeart,
         ...this.assembly.meshes,
         ...this.network.pickable,
-      ].filter((m) => m.visible && !['skin', 'skull', 'skeleton', 'muscle'].includes(m.name)),
+      ].filter((m) => m.visible && (!this.depthPasses[m.name] || m.material.uniforms.alpha.value === 1)),
       false,
     )
     for (const hit of hits) {

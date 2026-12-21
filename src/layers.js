@@ -1,4 +1,11 @@
-export const layerNames = { shell: '皮肤', muscle: '肌肉', bones: '骨骼', organs: '内脏', vascular: '血管' }
+export const layerNames = {
+  shell: '皮肤',
+  muscle: '肌肉',
+  bones: '骨骼',
+  organs: '内脏',
+  vascular: '血管',
+  meridians: '经络穴位',
+}
 export const presets = {
   combined: { name: '综合', shell: 70, muscle: 70, bones: 70, organs: 100, vascular: 100 },
   skin: { name: '皮肤', shell: 100, muscle: 0, bones: 0, organs: 0, vascular: 0 },
@@ -10,7 +17,9 @@ export const presets = {
 export const xrayLayers = { shell: 58, muscle: 48, bones: 36, organs: 100, vascular: 100 }
 export const outerLayers = { skin: 'shell', muscle: 'muscle', skeleton: 'bones' }
 export const layerFor = (id) => outerLayers[id] || (['aorta', 'cava'].includes(id) ? 'vascular' : 'organs')
+// The surface overlay is independent of the anatomical presets.
+const anatomy = Object.keys(layerNames).filter((key) => key !== 'meridians')
 export const defaultLayers = (preset = 'combined') =>
-  Object.fromEntries(Object.keys(layerNames).map((key) => [key, presets[preset][key]]))
+  Object.fromEntries(Object.keys(layerNames).map((key) => [key, presets[preset][key] ?? 0]))
 export const matchPreset = (layers) =>
-  Object.keys(presets).find((id) => Object.keys(layerNames).every((key) => presets[id][key] === layers[key]))
+  Object.keys(presets).find((id) => anatomy.every((key) => presets[id][key] === layers[key]))

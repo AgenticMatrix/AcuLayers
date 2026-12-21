@@ -212,3 +212,15 @@ export function pointView(tree, pin) {
   }
   return best
 }
+
+// The anatomy camera looks down -Z. Rotate the selected surface direction
+// to +Z using Body's YXZ order and take the shorter turn from the current yaw.
+export function pointRotation(tree, pin, currentYaw) {
+  const { x, y, z } = pointView(tree, pin)
+  const back = z < 0 ? -1 : 1
+  const delta = Math.atan2(-x, back * Math.hypot(y, z)) - currentYaw
+  return new T.Vector2(
+    currentYaw + Math.atan2(Math.sin(delta), Math.cos(delta)),
+    Math.atan2(y * back, Math.abs(z)),
+  )
+}

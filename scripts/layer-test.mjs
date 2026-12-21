@@ -45,7 +45,14 @@ try {
   await checkPelvis()
   await click('#layers')
   await preset('combined')
-  assert.deepEqual(defaultLayers(), { shell: 70, muscle: 70, bones: 70, organs: 100, vascular: 100 })
+  assert.deepEqual(defaultLayers(), {
+    shell: 70,
+    muscle: 70,
+    bones: 70,
+    organs: 100,
+    vascular: 100,
+    meridians: 0,
+  })
   // Drag from the default position without enabling either X-ray mode.
   for (const key of Object.keys(layerNames)) {
     const slider = page.locator('[data-opacity=' + key + ']')
@@ -62,6 +69,62 @@ try {
   await manualLayers()
   await click('#all-visible')
   await preset('combined')
+  // The meridian layer shares the anatomy camera, body and opacity controls.
+  const overlay = '[data-opacity=meridians]'
+  const enabled = async (value) => {
+    assert.equal(await page.inputValue(overlay), String(value))
+    assert.equal(await page.isVisible('#acu-overlay'), value > 0)
+    if (value)
+      assert.equal(
+        await page.locator('#acu-overlay').evaluate((c) => Number(getComputedStyle(c).opacity)),
+        value / 100,
+      )
+    await pressed('[data-view="0"]')
+  }
+  await enabled(0)
+  await click('[data-layer=meridians]')
+  await enabled(100)
+  await pressed('[data-body-view=full]')
+  await page.fill(overlay, '48')
+  await enabled(48)
+  await click('[data-layer=meridians]')
+  await enabled(0)
+  await click('[data-layer=meridians]')
+  await enabled(48)
+  await click('[data-preset=muscle]')
+  await enabled(48)
+  assert.equal(await page.inputValue('[data-opacity=shell]'), '0')
+  await click('#close-layers')
+  await click('#change-catalogue')
+  assert(await page.isVisible('[data-select=heart]'))
+  await enabled(48)
+  await click('#change-catalogue')
+  await click('#xray-view')
+  await click('#layers')
+  await enabled(48)
+  await page.fill(overlay, '66')
+  await click('#xray-view')
+  await click('#layers')
+  await enabled(66)
+  await click('#all-visible')
+  await enabled(0)
+  await preset('combined')
+  const bronze = '#layer-menu [data-bronze]'
+  await page.fill('[data-opacity=shell]', '43')
+  await click(bronze)
+  await pressed(bronze)
+  await enabled(100)
+  assert.equal(await page.inputValue('[data-opacity=shell]'), '100')
+  await page.fill('[data-opacity=shell]', '53')
+  await click(bronze)
+  await pressed(bronze, false)
+  assert.equal(await page.inputValue('[data-opacity=shell]'), '43')
+  await click(bronze)
+  await click('[data-layer=meridians]')
+  await enabled(0)
+  await pressed(bronze, false)
+  assert.equal(await page.inputValue('[data-opacity=shell]'), '43')
+  await click('#all-visible')
   // The muscle preset and the first layer under the skin should both show
   // the same face, including after disposing the separate back-view study.
   const muscleFace = async () => {
@@ -69,15 +132,16 @@ try {
     await page.waitForTimeout(850)
     const { width, height, data } = PNG.sync.read(await page.locator('#main3d').screenshot())
     const span = height - 189
-    let warm = 0, total = 0
-    for (let y = Math.round(90 + span * .05); y < 90 + span * .1; y++) {
-      for (let x = Math.round(width / 2 - span * .026); x < width / 2 + span * .026; x++) {
+    let warm = 0,
+      total = 0
+    for (let y = Math.round(90 + span * 0.05); y < 90 + span * 0.1; y++) {
+      for (let x = Math.round(width / 2 - span * 0.026); x < width / 2 + span * 0.026; x++) {
         const i = (y * width + x) * 4
         if (data[i] > 70 && data[i] > data[i + 2] * 1.3) warm++
         total++
       }
     }
-    assert(warm > total * .75, 'expected textured facial muscles instead of the blue skin patch')
+    assert(warm > total * 0.75, 'expected textured facial muscles instead of the blue skin patch')
   }
   await click('[data-layer=shell]')
   await page.fill('[data-opacity=muscle]', '100')
@@ -103,7 +167,8 @@ try {
   const reference = await bones()
   const checkBones = async () => {
     const { width, height, data } = await bones()
-    let total = 0, matches = 0
+    let total = 0,
+      matches = 0
     // Exclude the top and bottom controls, which change between views.
     for (let i = 90 * width * 4; i < (height - 100) * width * 4; i += 4) {
       if (Math.max(data[i], reference.data[i]) < 75) continue
@@ -207,6 +272,9 @@ try {
       menu.y >= tools.y + tools.height && menu.x >= 0 && menu.x + menu.width <= width,
       'phone panel bounds',
     )
+    const copperButton = await page.locator(bronze).boundingBox()
+    const resetButton = await page.locator('#all-visible').boundingBox()
+    assert(copperButton.x + copperButton.width <= resetButton.x, 'bronze and reset controls overlap')
     await click('[data-preset=muscle]')
     await preset('muscle')
     await click('#all-visible')
@@ -218,7 +286,7 @@ try {
   await page.waitForSelector('#loading', { state: 'detached' })
   await checkPelvis()
   assert.deepEqual(errors, [])
-  console.log('Verified all five layers, six presets, catalogue sync, pelvic views, mobile layout and reset.')
+  console.log('Verified all six layers, six presets, catalogue sync, pelvic views, mobile layout and reset.')
 } finally {
   await browser.close()
 }

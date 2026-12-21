@@ -119,6 +119,7 @@ export class Body {
       hidden: new Set(),
       flow: true,
       layers: defaultLayers(),
+      bronze: false,
       xray: null,
     }
     this.configure()
@@ -318,6 +319,7 @@ export class Body {
     this.selectModel(this.state.sex)
     const { id, mode, focus, hidden, layers, xray } = this.state
     const cycle = mode === 1
+    this.nodes.skin.material.uniforms.bronze.value = this.state.bronze && !cycle && !focus
     const fadeOuter = this.vascularView || (xray && this.located)
     const selected = lookup[id].parts
     for (const [key, m] of Object.entries(this.nodes)) {

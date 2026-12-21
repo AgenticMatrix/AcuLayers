@@ -2,23 +2,22 @@ import * as T from 'three'
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
-import { material } from './atlas'
-import { registerSurface, fitSurface, exposed, pointView } from './meridian-surface'
+import { registerSurface, fitSurface, exposed, pointRotation } from './meridian-surface'
 import atlas from './meridians.json'
 const { points, channels } = atlas
 const colors = Object.fromEntries(channels.map((c) => [c.code, c.color]))
 const clamp = T.MathUtils.clamp
 const vector = (...args) => new T.Vector3(...args)
-const direction = (yaw, pitch) => vector(0, 0, 1).applyEuler(new T.Euler(pitch, yaw, 0, 'YXZ'))
 
-function createModel(registration, skin, female) {
+function createModel(registration, body) {
+  const skin = body.geometry.skin
   const model = fitSurface(registration, skin)
-  const body = material('skin', 'shell')
-  body.uniforms.female.value = Number(female)
-  // A slate surface keeps all fourteen channel colors legible.
-  body.uniforms.shellColor.value.setRGB(0.26, 0.43, 0.57)
-  body.transparent = false
-  const mesh = new T.Mesh(skin, body)
+  // Render after the anatomical layers. A depth-only copy of the skin
+  // prevents back-facing paths showing through even with the skin hidden.
+  const group = new T.Group()
+  group.renderOrder = 50
+  const mask = new T.Mesh(skin, body.depthPasses.skin.material)
+  group.add(mask)
   model.routes = new Map()
   for (const c of channels) {
     const positions = []
@@ -34,144 +33,103 @@ function createModel(registration, skin, female) {
     }
     if (!positions.length) continue
     const geometry = new LineSegmentsGeometry().setPositions(positions)
-    const line = new LineSegments2(
-      geometry,
-      new LineMaterial({ color: c.color, linewidth: 2, transparent: true, depthWrite: false }),
-    )
-    mesh.add(line)
-    model.routes.set(c.code, line)
+    const pair = [0x081c32, c.color].map((color, i) => {
+      const line = new LineSegments2(
+        geometry,
+        new LineMaterial({ color, transparent: true, depthWrite: false }),
+      )
+      line.renderOrder = i + 1
+      group.add(line)
+      return line
+    })
+    model.routes.set(c.code, pair)
   }
-  return { ...model, mesh }
+  return { group, mask, pins: model.pins, tree: model.tree, routes: model.routes, skin }
 }
 
-export class MeridianView {
-  constructor(skin, overlay) {
-    this.registration = registerSurface(skin, points)
+export class MeridianLayer {
+  constructor(body, overlay) {
+    this.body = body
+    this.registration = registerSurface(body.models.male.geometry.skin, points)
     this.models = new Map()
     this.showLines = true
-    this.scene = new T.Scene()
-    this.camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 6500)
     this.canvas = overlay
     this.ctx = overlay.getContext('2d')
-    this.target = vector()
-    this.center = vector()
-    this.pitch = this.yaw = this.tx = this.ty = 0
-    this.span = this.start = this.desired = 2000
+    this.lastWorld = new T.Matrix4()
     this.hits = []
     this.labels = []
   }
-  setBody(body) {
+  attach() {
+    const body = this.body
     const skin = body.geometry.skin
-    if (this.model) this.scene.remove(this.model.mesh)
-    if (!this.models.has(skin)) this.models.set(skin, createModel(this.registration, skin, body.female))
-    this.model = this.models.get(skin)
-    this.scene.add(this.model.mesh)
-    this.stature = body.modelHeight
-    this.resize(this.canvas.clientWidth, this.canvas.clientHeight)
+    if (this.model?.skin !== skin) {
+      this.model?.group.removeFromParent()
+      if (!this.models.has(skin)) this.models.set(skin, createModel(this.registration, body))
+      this.model = this.models.get(skin)
+    }
+    body.root.add(this.model.group)
+    this.resize(body.width, body.height)
   }
-  // Keep the user's rotation and zoom when comparing the two bodies.
-  swapBody(body, point, side) {
-    const previous = this.active,
-      tree = this.model.tree
-    const height = this.stature
-    this.setBody(body)
-    this.filter(this.channel, point, side)
-    if (this.local) {
-      this.target.sub(previous.position).add(this.active.position)
-      const dir = direction(this.tx, this.ty)
-      if (exposed(tree, previous, dir) && !exposed(this.model.tree, this.active, dir)) {
-        const zoom = this.desired
-        this.locate()
-        this.desired = zoom
-      }
-    } else this.target.multiplyScalar(this.stature / height)
-    this.update(0, true)
+  detach() {
+    this.model?.group.removeFromParent()
+    this.hits = []
+    this.labels = []
+    this.replayStart = null
   }
   filter(channel, point, side) {
-    this.replayStart = null
     this.channel = channel
     this.active = this.model.pins.find((p) => p.point === point && (!point.bilateral || p.side === side))
     this.pins = this.model.pins.filter((p) => !channel || p.point.channel === channel)
-    for (const [code, line] of this.model.routes) {
-      line.visible = this.showLines && (!channel || code === channel)
-      line.material.linewidth = channel ? 2.6 : 1.65
-      line.material.opacity = channel ? 0.98 : 0.83
+    this.model.mask.visible = this.showLines && !this.body.state.layers.shell
+    for (const [code, [outline, line]] of this.model.routes) {
+      outline.visible = line.visible = this.showLines && (!channel || code === channel)
+      line.material.linewidth = channel ? 2.7 : 1.8
+      outline.material.linewidth = line.material.linewidth + 1.8
+    }
+    this.opacity(this.body.state.layers.meridians)
+  }
+  opacity(value) {
+    this.canvas.style.opacity = value / 100
+    for (const [outline, line] of this.model.routes.values()) {
+      line.material.opacity = value / 100
+      outline.material.opacity = (0.7 * value) / 100
     }
   }
   resize(w, h) {
-    if (!w || !h || !this.stature) return
-    const oldFit = this.fitScale
-    this.fitScale = Math.max(1, (0.75 * h) / w)
+    if (!w || !h || (w === this.width && h === this.height && this.ratio === devicePixelRatio)) return
+    this.lastPins = null
     this.width = w
     this.height = h
-    const ratio = Math.min(devicePixelRatio || 1, 2)
+    this.ratio = devicePixelRatio
+    const ratio = Math.min(this.ratio || 1, 2)
     this.canvas.width = Math.round(w * ratio)
     this.canvas.height = Math.round(h * ratio)
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    const next = Math.max((this.stature * h) / Math.max(h * 0.56, h - 164), (810 * h) / w)
-    this.desired *= this.local ? this.fitScale / oldFit : next / this.start
-    this.start = next
-  }
-  frame(back = false) {
-    this.local = false
-    this.target.set(0, this.stature * 0.5, 0)
-    this.desired = this.start
-    this.face(back ? Math.PI : 0, 0)
-  }
-  face(yaw, pitch) {
-    this.tx = this.yaw + Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw))
-    this.ty = pitch
   }
   locate() {
     const pin = this.active
     if (!pin) return
-    this.local = true
-    const dir = pointView(this.model.tree, pin)
-    this.face(Math.atan2(dir.x, dir.z), -Math.asin(dir.y))
-    this.target.copy(pin.position)
-    this.desired =
-      ({ 头颈: 225, 手部: 225, 足部: 255, 上肢: 320, 下肢: 365 }[pin.point.region] || 425) * this.fitScale
+    const body = this.body
+    body.targetRotation.copy(pointRotation(this.model.tree, pin, body.angles.x))
+    body.target.copy(pin.position)
+    body.desired =
+      ({ 头颈: 225, 手部: 225, 足部: 255, 上肢: 320, 下肢: 365 }[pin.point.region] || 425) *
+      Math.max(1, (0.75 * body.height) / body.width)
+    body.manual = true
+  }
+  retarget(prior) {
+    const body = this.body
+    body.target.sub(prior.position).add(this.active.position)
+    const dir = vector(0, 0, 1).applyQuaternion(body.root.quaternion.clone().invert())
+    if (!exposed(this.model.tree, this.active, dir)) {
+      const span = body.desired
+      this.locate()
+      body.desired = span
+    }
   }
   replay() {
     this.replayStart = performance.now()
-    this.span = Math.max(this.span, this.desired * 1.7)
-  }
-  update(dt, immediate = false) {
-    const f = immediate ? 1 : 1 - Math.exp(-(this.replayStart == null ? 11 : 4.5) * dt)
-    this.yaw += (this.tx - this.yaw) * f
-    this.pitch += (this.ty - this.pitch) * f
-    this.span += (this.desired - this.span) * f
-    this.center.lerp(this.target, f)
-    const camera = this.camera
-    const height = this.span / 2,
-      width = (height * this.width) / this.height
-    Object.assign(camera, { left: -width, right: width, top: height, bottom: -height })
-    camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
-    this.dir = direction(this.yaw, this.pitch)
-    camera.position.copy(this.center).addScaledVector(this.dir, 3100)
-    camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
-  }
-  drag(dx, dy, pan) {
-    if (pan)
-      this.target.add(
-        vector(-dx, dy, 0)
-          .multiplyScalar(this.span / this.height)
-          .applyQuaternion(this.camera.quaternion),
-      )
-    else {
-      this.tx -= dx * 0.009
-      this.ty = clamp(this.ty - dy * 0.007, -Math.PI / 2, Math.PI / 2)
-    }
-  }
-  zoomBy(f, x = this.width / 2, y = this.height / 2) {
-    const next = clamp(this.desired / f, 70, this.start * 1.4)
-    this.target.add(
-      vector(x - this.width / 2, this.height / 2 - y, 0)
-        .multiplyScalar((this.desired - next) / this.height)
-        .applyQuaternion(this.camera.quaternion),
-    )
-    this.desired = next
+    this.body.span = Math.max(this.body.span, this.body.desired * 1.7)
   }
   pick(x, y) {
     const label = this.labels.find((r) => Math.abs(r.x - x) < r.w / 2 && Math.abs(r.y - y) < 15)
@@ -188,6 +146,21 @@ export class MeridianView {
     return nearest
   }
   draw(tags) {
+    // A heartbeat doesn't move the skin. Reuse its occlusion checks and labels
+    // until the body, camera, selection or tag visibility actually changes.
+    const { root, camera } = this.body
+    if (
+      this.replayStart == null &&
+      this.lastPins === this.pins &&
+      this.lastTags === tags &&
+      this.lastSpan === this.body.span &&
+      this.lastWorld.equals(root.matrixWorld)
+    )
+      return
+    this.lastPins = this.pins
+    this.lastTags = tags
+    this.lastSpan = this.body.span
+    this.lastWorld.copy(root.matrixWorld)
     const ctx = this.ctx,
       w = this.width,
       h = this.height,
@@ -195,10 +168,11 @@ export class MeridianView {
     ctx.clearRect(0, 0, w, h)
     this.labels = []
     this.hits = []
+    const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
-      pixel.copy(pin.position).project(this.camera)
-      if (Math.abs(pixel.x) > 1 || Math.abs(pixel.y) > 1 || !exposed(this.model.tree, pin, this.dir)) continue
+      pixel.copy(pin.position).applyMatrix4(root.matrixWorld).project(camera)
+      if (Math.abs(pixel.x) > 1 || Math.abs(pixel.y) > 1 || !exposed(this.model.tree, pin, dir)) continue
       const x = ((1 + pixel.x) * w) / 2,
         y = ((1 - pixel.y) * h) / 2
       const selected = pin === this.active
@@ -260,7 +234,7 @@ export class MeridianView {
     if (this.replayStart != null) this.drawGuide(ctx)
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const { x, y, selected, color, rank } = this.hits[i]
-      const radius = selected ? 5.2 : this.channel || this.span < 800 ? 4 : rank > 1 ? 3.35 : 2.45
+      const radius = selected ? 5.2 : this.channel || this.body.span < 800 ? 4 : rank > 1 ? 3.35 : 2.45
       ctx.fillStyle = color
       ctx.strokeStyle = '#09182b'
       ctx.lineWidth = 1.2

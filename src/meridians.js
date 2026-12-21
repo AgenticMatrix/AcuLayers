@@ -1,7 +1,7 @@
 import { $, ic } from './ui'
 import atlas from './meridians.json'
 import { guideContent } from './meridian-guide'
-import { MeridianView } from './meridian-view'
+import { MeridianLayer } from './meridian-view'
 import './meridians.css'
 
 const { points, channels } = atlas
@@ -27,10 +27,10 @@ export class Meridians {
     this.refresh = refresh
     this.close = close
     this.stopSpin = stopSpin
-    this.view = new MeridianView(body.models.male.geometry.skin, $('#acu-overlay'))
+    this.view = new MeridianLayer(body, $('#acu-overlay'))
     this.point = byCode.get('CV17')
     this.side = 1
-    this.angle = 'front'
+    this.angle = 'body'
     this.all = true
     $('#acu-summary span').innerHTML = '三维穴位 <b>' + modeledCount + '</b> / ' + points.length
     $('#search').addEventListener('focus', () => this.stop())
@@ -43,7 +43,10 @@ export class Meridians {
     }
     $('#acu-views').onclick = (e) => {
       const value = e.target.closest('button')?.dataset.acuView
-      if (value) this.setAngle(value)
+      if (value) {
+        this.setAngle(value)
+        this.close()
+      }
     }
     $('#acu-info').onclick = (e) => {
       const b = e.target.closest('button')
@@ -86,27 +89,37 @@ export class Meridians {
   get group() {
     return groups.get(this.point.channel)
   }
-  enter(key, options = []) {
-    this.view.setBody(this.body)
-    if (key) {
-      this.all = !byCode.has(key)
-      this.point = byCode.get(key) || byCode.get('CV17')
-      this.side = options.includes('right') ? -1 : 1
-      this.angle = options.includes('back')
-        ? 'back'
-        : !this.all && this.point.pos && !options.includes('full')
-          ? 'local'
-          : 'front'
+  attach() {
+    const layer = this.view
+    const prior = layer.active
+    const changed = layer.model?.skin !== this.body.geometry.skin
+    if (changed || !layer.model.group.parent) layer.attach()
+    layer.filter(this.all ? null : this.point.channel, this.point, this.side)
+    if (changed && prior && this.angle === 'local') {
+      layer.retarget(prior)
     }
-    this.apply()
-    this.view.update(0, true)
   }
-  changeBody(sex) {
-    this.body.state.sex = sex
-    this.body.selectModel(sex)
-    this.view.swapBody(this.body, this.point, this.side)
-    this.render(this.pane)
-    this.refresh()
+  detach() {
+    this.stop()
+    this.caption?.cancel()
+    this.view.detach()
+  }
+  open(key, options) {
+    this.all = !byCode.has(key)
+    this.point = byCode.get(key) || byCode.get('CV17')
+    this.side = options.includes('right') ? -1 : 1
+    this.angle = options.includes('back')
+      ? 'back'
+      : !this.all && this.point.pos && !options.includes('full')
+        ? 'local'
+        : 'front'
+    this.apply()
+  }
+  releaseCamera() {
+    this.stop()
+    this.caption?.cancel()
+    this.view.replayStart = null
+    this.angle = 'body'
   }
   setAngle(angle) {
     this.stop()
@@ -196,8 +209,16 @@ export class Meridians {
     this.caption?.cancel()
     if (this.all) this.point = byCode.get(this.angle === 'back' ? 'BL23' : 'CV17')
     this.view.filter(this.all ? null : this.point.channel, this.point, this.side)
+    const body = this.body
+    const reconfigure = body.located || body.view === 'face'
+    body.view = 'full'
+    if (reconfigure) body.configure()
+    body.frame()
     if (this.angle === 'local') this.view.locate()
-    else this.view.frame(this.angle === 'back')
+    if (this.angle === 'back') {
+      body.targetRotation.x = Math.PI
+      body.manual = true
+    }
     this.render()
     this.refresh()
   }
@@ -215,10 +236,11 @@ export class Meridians {
     const local = this.angle === 'local'
     const action = local ? '返回全身' : '定位穴位'
     const hash =
-      '#meridians/' +
+      '#body/meridians/' +
       (this.all ? 'all' : p.code) +
       (this.angle === 'back' ? '/back' : !local && !this.all ? '/full' : '') +
       (!this.all && p.bilateral && this.side < 0 ? '/right' : '') +
+      (this.body.state.bronze ? '/bronze' : '') +
       (this.body.female ? '/female' : '')
     if (location.hash !== hash) {
       try {
@@ -233,6 +255,9 @@ export class Meridians {
       b.setAttribute('aria-pressed', this.angle === b.dataset.acuView)
       b.disabled = !p.pos && b.dataset.acuView === 'local'
     }
+    $('[data-body-view=local]').disabled = !p.pos
+    for (const b of document.querySelectorAll('[data-body-view]'))
+      b.setAttribute('aria-pressed', (local ? 'local' : this.body.view) === b.dataset.bodyView)
     for (const b of document.querySelectorAll('[data-sex]'))
       b.setAttribute('aria-pressed', this.body.state.sex === b.dataset.sex)
     $('#acu-info').style.setProperty('--c', c.color)

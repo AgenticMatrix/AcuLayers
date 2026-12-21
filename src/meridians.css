@@ -1,43 +1,47 @@
-@media (min-width: 851px) {
-  nav {
-    gap: clamp(14px, 2.6vw, 50px);
-  }
-}
-@media (min-width: 851px) and (max-width: 1050px) {
-  nav {
-    gap: 10px;
-  }
-  nav button {
-    gap: 5px;
-    padding: 0 3px;
-  }
-  .actions span,
-  .actions i {
-    display: none;
-  }
-}
-@media (max-width: 390px) {
-  nav button {
-    font-size: 13px;
-    letter-spacing: 0;
-    gap: 4px;
-    padding: 0 2px;
-  }
-  nav svg {
-    width: 16px;
-  }
-}
-@media (max-width: 342px) {
-  nav button svg {
-    display: none;
-  }
-}
-main:not([data-mode='3']) :is(#acu-views, #acu-info, #acu-index, #acu-overlay, #acu-summary),
-main[data-mode='3'] :is(#lesson, #detail, #sim, #mobile-play, #mobile-info img),
-main[data-mode='3'] #body-views > div:first-child {
+main:not(.has-meridians) :is(#acu-overlay, #change-catalogue),
+main:not(.inspecting-points) :is(#acu-views, #acu-info, #acu-index, #acu-summary, #acu-caption),
+main.inspecting-points :is(#lesson, #detail, #sim, #mobile-play, #mobile-info img, #markers) {
   display: none;
 }
-main[data-mode='3'] #main3d {
+#change-catalogue {
+  margin-left: auto;
+  margin-right: 6px;
+  gap: 3px;
+  color: var(--aqua);
+  font-size: 12px;
+  border: 1px solid #42d7cc44;
+  padding: 3px 6px;
+  border-radius: 7px;
+}
+main.has-meridians #catalogue > .heading {
+  margin-inline: 14px 10px;
+}
+main.has-meridians #catalogue h2 {
+  font-size: 15px;
+  gap: 5px;
+}
+#acu-views {
+  display: flex;
+  gap: 4px;
+  margin: 0 12px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #07152788;
+  padding: 3px;
+}
+#acu-views button {
+  flex: 1;
+  color: #adc1d8;
+  font-size: 13px;
+  padding: 5px 1px;
+  border-radius: 6px;
+}
+#acu-views button[aria-pressed='true'],
+#acu-views button:hover {
+  background: #1b4954;
+  color: var(--aqua);
+}
+main.has-meridians #main3d {
   mask-image: none;
 }
 #acu-overlay {
@@ -47,7 +51,7 @@ main[data-mode='3'] #main3d {
   height: 100%;
   pointer-events: none;
 }
-main[data-mode='3'] #list {
+main.inspecting-points #list {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -250,7 +254,7 @@ main[data-mode='3'] #list {
   margin-top: 9px;
   border-top: 1px solid var(--border);
 }
-main[data-mode='3'] #right {
+main.inspecting-points #right {
   overflow-y: auto;
 }
 #acu-views button:disabled {
@@ -270,20 +274,7 @@ main[data-mode='3'] #right {
   }
 }
 @media (max-width: 850px) {
-  main[data-mode='3'] #body-views {
-    left: calc(50% + 22px);
-    right: auto;
-    transform: translateX(-50%);
-    width: max-content;
-    top: 13px;
-    gap: 5px;
-    flex-direction: row;
-  }
-  main[data-mode='3'] #body-views button {
-    font-size: 13px;
-    padding: 6px 9px;
-  }
-  main[data-mode='3'] #mobile-info {
+  main.inspecting-points #mobile-info {
     flex: 1;
     justify-content: flex-start;
     gap: 11px;
@@ -295,13 +286,8 @@ main[data-mode='3'] #right {
     margin: 10px 0;
   }
 }
-@media (max-width: 375px) {
-  main[data-mode='3'] #body-views button {
-    padding: 6px;
-  }
-}
 /* The tabs stay available while the method or the channel directory scrolls. */
-main[data-mode='3'] #right #acu-index {
+main.inspecting-points #right #acu-index {
   padding: clamp(12px, 1.2vw, 19px);
   min-height: 260px;
 }
@@ -555,6 +541,50 @@ main[data-mode='3'] #right #acu-index {
   padding: 8px 15px;
   border-radius: 10px;
 }
-main:not([data-mode='3']) #acu-caption {
-  display: none;
+[data-bronze] i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 25%, #fff1af, #cc924a 26%, #87502b 56%, #53311b 74%, #d5a264);
+  border: 1px solid #e1b97880;
+  box-shadow: 0 1px 4px #050915;
+}
+#layer-menu [data-bronze],
+#acu-views [data-bronze] {
+  color: #ffda98;
+  border: 1px solid #f9c97947;
+  border-radius: 7px;
+  background: #bc8b4212;
+  font-size: 12px;
+  gap: 5px;
+  padding: 4px 7px;
+}
+#layer-menu [data-bronze] {
+  margin-left: auto;
+  margin-right: 9px;
+}
+#acu-views [data-bronze] {
+  flex: 0 0 auto;
+  padding: 3px 5px;
+}
+#layer-menu [data-bronze][aria-pressed='true'],
+#acu-views [data-bronze][aria-pressed='true'] {
+  background: #60411f;
+  border-color: #e7b461;
+  color: #ffe8b8;
+}
+@media (max-width: 850px) {
+  #layer-menu [data-bronze] {
+    margin-left: 9px;
+    margin-right: auto;
+  }
+}
+@media (max-width: 355px), (max-width: 850px) and (max-height: 530px) {
+  #layer-menu [data-bronze] i {
+    display: none;
+  }
+  #layer-menu [data-bronze] {
+    margin-left: 5px;
+    padding: 3px 5px;
+  }
 }

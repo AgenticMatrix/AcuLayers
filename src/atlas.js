@@ -212,7 +212,8 @@ void main(){
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*expand,1.);
 }`
 const fShader = `
-uniform vec3 base, shellColor;
+uniform vec3 base;
+uniform bool bronze;
 uniform float alpha,clock,glow,flow,signDir,context;
 varying vec3 vN,vP;
 varying vec2 vS;
@@ -244,11 +245,32 @@ void main(){
     // Preserve the silhouette at lower opacities. The end of the slider
     // transitions continuously to a solid, cool-toned teaching model.
     float solid=smoothstep(.60,1.,alpha);
-    vec3 skin=shellColor*(.36+.73*light)*(.39+.61*ao);
+    vec3 skin=vec3(.67,.82,.9)*(.36+.73*light)*(.39+.61*ao);
     skin+=pow(spec,20.)*.11+rim*vec3(.09,.15,.17);
     c=mix(c,skin,mix(solid,1.,.55*face*alpha))*(1.-vS.y);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
     op*=mix(min(1.6,contour),1.,solid);
+    if(bronze){
+      // Metal reflects a broad overhead light and narrower studio strips.
+      // Cast texture and patina are fixed to the surface while it turns.
+      float grain=noise(vP*1.8)-.5;
+      float castingGrain=noise(vP*.28+grain*.24)-.5;
+      float aging=noise(vP*.039+castingGrain*.36);
+      float patina=smoothstep(.75,.99,aging+castingGrain*.2+.38*(1.-ao))*(1.-.58*face);
+      vec3 r=reflect(vec3(0.,0.,-1.),n);
+      float sky=smoothstep(-.56,.79,r.y);
+      float key=pow(max(0.,dot(r,normalize(vec3(-.62,.74,.40)))),8.);
+      float band=pow(max(0.,dot(normalize(vec3(r.x,r.y*.35,r.z)),normalize(vec3(.94,.1,-.38)))),16.);
+      float edge=pow(1.-abs(n.z),3.);
+      vec3 alloy=mix(vec3(.235,.112,.042),vec3(.86,.54,.222),.62*light+.38*sky);
+      alloy*=.82+.18*aging+.12*castingGrain+.055*grain;
+      alloy=mix(alloy,vec3(.12,.305,.268)*(.42+.68*light),patina*.44);
+      vec3 shine=vec3(1.,.85,.52)*(.42*key+.22*pow(spec,76.));
+      shine+=vec3(.98,.68,.38)*.39*band;
+      shine+=vec3(.27,.39,.39)*edge;
+      c=(alloy+shine*(1.-.74*patina)*(.95+.13*grain))*(.24+.76*ao)*(1.-.67*vS.y);
+      op=alpha;
+    }
   #elif defined(ANATOMY)
     float focus=1.-smoothstep(.52,.98,alpha);
     float trunk=(1.-smoothstep(103.,165.,abs(vP.x)))*smoothstep(720.,880.,vP.y)*(1.-smoothstep(1382.,1455.,vP.y));
@@ -310,7 +332,7 @@ export function material(k, type = 'normal') {
     defines,
     uniforms: {
       base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
-      shellColor: { value: new T.Color(0.67, 0.82, 0.9) },
+      bronze: { value: false },
       alpha: { value: 1 },
       context: { value: 1 },
       glow: { value: 0 },

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { Euler, Quaternion, Vector3 } from 'three'
 import { loadGeometry } from '../src/atlas.js'
 import { femaleGeometry } from '../src/female.js'
-import { registerSurface, fitSurface, pointView, exposed } from '../src/meridian-surface.js'
+import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
 
 const { points, channels, cunReference } = JSON.parse(readFileSync('src/meridians.json'))
 const modeled = points.filter((p) => p.pos)
@@ -42,7 +43,11 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
       assert(pin, key)
       if (p.bilateral) assert(pin.position.x * side > 0, key)
       assert(tree.closestPointToPoint(pin.position).distance < 0.001, key + ' detached')
-      assert(exposed(tree, pin, pointView(tree, pin)), key + ' blocked')
+      const { x, y } = pointRotation(tree, pin, 4.5)
+      const rotation = new Quaternion().setFromEuler(new Euler(y, x, 0, 'YXZ'))
+      const direction = new Vector3(0, 0, 1).applyQuaternion(rotation.invert())
+      assert(Math.abs(x - 4.5) <= Math.PI, key + ' long turn')
+      assert(exposed(tree, pin, direction), key + ' blocked')
     }
   }
   for (const { channel, from, to, side, path } of lines) {

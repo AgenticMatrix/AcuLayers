@@ -29,6 +29,7 @@ let mode = 0,
   rotating = false,
   tags = true
 let engine, body, micro, pics, renderer, meridians
+let pointDirectory = false
 let t = 0,
   last = performance.now(),
   notice,
@@ -39,6 +40,36 @@ const wholeSystem = (id) => Object.hasOwn(outerLayers, id)
 const hiddenInBody = (o) =>
   !body.state.layers[layerFor(o.id)] || o.parts.every((k) => body.state.hidden.has(k))
 const bodyMode = () => mode === 0 && !focus
+const hasMeridians = () => bodyMode() && body.state.layers.meridians > 0
+const inspectingPoints = () => hasMeridians() && pointDirectory
+
+function updateDirectory() {
+  for (const b of all('[data-bronze]')) b.setAttribute('aria-pressed', String(body.state.bronze))
+  const active = hasMeridians()
+  const inspect = inspectingPoints()
+  const changed = main.classList.contains('inspecting-points') !== inspect
+  main.classList.toggle('has-meridians', active)
+  main.classList.toggle('inspecting-points', inspect)
+  if (active) {
+    meridians ??= new Meridians(body, invalidate, hideDrawers, stopSpin)
+    meridians.attach()
+    const swap = $('#change-catalogue')
+    swap.innerHTML = ic(inspect ? 'Heart' : 'Waypoints', 14) + (inspect ? '器官' : '经络')
+    swap.setAttribute('aria-label', inspect ? '切换到器官目录' : '切换到经络目录')
+  } else meridians?.detach()
+  $('#cat-title').textContent = inspect ? '经络目录' : ['器官目录', '循环路线', '血液成分'][mode]
+  $('#cat-icon').innerHTML = ic(inspect ? 'Waypoints' : ['Layers3', 'HeartPulse', 'Microscope'][mode], 20)
+  $('#find').hidden = mode !== 0
+  const hint = inspect ? '穴名、拼音或编号' : '搜索器官或系统'
+  $('#search').placeholder = hint
+  $('#search').setAttribute('aria-label', hint)
+  if (changed) {
+    $('#search').value = ''
+    $('#list').scrollTop = 0
+    canvas.style.cursor = ''
+    if (!inspect) list()
+  }
+}
 function inBodyAddress() {
   const [, key] = location.hash.slice(1).split('/')
   return location.hash.startsWith('#body/') && groups[0].some((o) => o.id === key) ? key : null
@@ -80,7 +111,7 @@ function illustration(o, large, detail, section = false) {
   return thumb(o.id, detail ? tabIndex : 0) || pics.render(o, large, section)
 }
 function list() {
-  if (mode === 3) return meridians.search()
+  if (inspectingPoints()) return meridians?.search()
   const root = $('#list')
   const term = $('#search').value.trim().toLowerCase()
   const rows = entries().filter((o) => (o.name + o.en + o.system).toLowerCase().includes(term))
@@ -225,6 +256,7 @@ function lessonAddress(o, detail) {
   return '#body/' + key + (sexFor(key) ? '' : model) + (body.vascularView ? '/vessels' : '')
 }
 function info(keepLayers = false) {
+  updateDirectory()
   const o = current()
   $('#inspect-landmark').hidden = true
   $('#title-cn').textContent = o.name
@@ -234,12 +266,13 @@ function info(keepLayers = false) {
   const tabs = catalogue[o.id],
     detail = studyView()
   if (
-    mode === 1 ||
-    location.hash.startsWith('#flow/') ||
-    isStudy() ||
-    route() ||
-    location.hash.startsWith('#body/') ||
-    bodyMode()
+    !inspectingPoints() &&
+    (mode === 1 ||
+      location.hash.startsWith('#flow/') ||
+      isStudy() ||
+      route() ||
+      location.hash.startsWith('#body/') ||
+      bodyMode())
   ) {
     const hash = lessonAddress(o, detail)
     if (location.hash !== hash) {
@@ -253,6 +286,7 @@ function info(keepLayers = false) {
     }
   }
   $('#body-views').hidden = !bodyMode()
+  $('[data-body-view=local]').disabled = false
   $('#xray-view').setAttribute('aria-pressed', String(body.state.xray === 'organs'))
   $('#vascular-view').setAttribute('aria-pressed', String(body.vascularView))
   for (const b of all('[data-body-view]')) {
@@ -331,6 +365,7 @@ function info(keepLayers = false) {
   lesson()
   highlight()
   createPins()
+  if (inspectingPoints()) meridians.render(meridians.pane)
 }
 function sync(frame = true) {
   invalidate()
@@ -366,10 +401,10 @@ function stopSpin() {
   rotating = false
   $('#spin').classList.remove('active')
 }
-function switchMode(next, heartView, pointKey, options) {
+function switchMode(next, heartView) {
   if (!ready) return
   hideDrawers()
-  if (mode === 3) meridians.stop()
+  meridians?.releaseCamera()
   if (next !== 0) setXray(null)
   mode = next
   focus = mode === 0 && !!heartView
@@ -391,27 +426,6 @@ function switchMode(next, heartView, pointKey, options) {
     b.classList.toggle('current', +b.dataset.view === mode)
     b.setAttribute('aria-pressed', String(+b.dataset.view === mode))
   })
-  $('#cat-title').textContent = ['器官目录', '循环路线', '血液成分', '经络目录'][mode]
-  $('#cat-icon').innerHTML = ic(['Layers3', 'HeartPulse', 'Microscope', 'Waypoints'][mode], 20)
-  $('#find').hidden = mode !== 0 && mode !== 3
-  const hint = mode === 3 ? '穴名、拼音或编号' : '搜索器官或系统'
-  $('#search').placeholder = hint
-  $('#search').setAttribute('aria-label', hint)
-  if (mode === 3) {
-    loadStudy()
-    body.assembly.detail(null)
-    body.selectModel(body.state.sex)
-    main.classList.remove('focus', 'cardiac-study')
-    $('#markers').replaceChildren()
-    pinNodes = []
-    for (const id of ['markers', 'heart-tabs', 'study-tabs', 'back', 'deeper', 'layers', 'fit', 'scale'])
-      $('#' + id).hidden = true
-    for (const id of ['body-views', 'tags', 'spin']) $('#' + id).hidden = false
-    meridians ??= new Meridians(body, invalidate, hideDrawers, stopSpin)
-    engine = meridians.view
-    meridians.enter(pointKey, options)
-    return
-  }
   if (mode === 2) micro.frame()
   if (mode) {
     body.state.flow = true
@@ -423,6 +437,7 @@ function switchMode(next, heartView, pointKey, options) {
 }
 function choose(id) {
   if (!entries().some((o) => o.id === id)) return
+  if (bodyMode()) meridians?.releaseCamera()
   if (mode === 0) {
     if (wholeSystem(id)) setPreset(id)
     else {
@@ -456,7 +471,7 @@ function observe() {
 function reset() {
   invalidate()
   stopSpin()
-  if (mode === 3) return meridians.setAngle('front')
+  if (inspectingPoints()) return meridians.setAngle('front')
   engine.frame()
 }
 let pinNodes = []
@@ -489,7 +504,7 @@ function drawPins() {
   const inStudy = isStudy()
   const hideOnTurn =
     inStudy && (Math.cos(body.angles.x) * Math.cos(body.angles.y) < 0.69 || body.span > body.start * 1.6)
-  $('#markers').hidden = !tags || (focus && !inStudy) || hideOnTurn
+  $('#markers').hidden = inspectingPoints() || !tags || (focus && !inStudy) || hideOnTurn
   if ($('#markers').hidden) return
   const { width: w, height: h } = engine,
     small = mobile()
@@ -595,7 +610,7 @@ function drawPins() {
   }
 }
 // Single source of truth for the catalogue, presets and individual sliders.
-const previous = defaultLayers()
+const previous = { ...defaultLayers(), meridians: 100 }
 let beforeXray
 // A projection has its own opacity settings. Going back restores even a
 // custom layer mix and the values remembered by the eye buttons.
@@ -608,7 +623,7 @@ function setXray(next) {
     Object.assign(previous, beforeXray.previous)
     if (beforeXray.outer && !body.located && chosen[0] === 'heart') chosen[0] = beforeXray.outer
     else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer)
-      state.layers = defaultLayers()
+      state.layers = { ...defaultLayers(), meridians: state.layers.meridians }
     beforeXray = null
   } else if (!state.xray) {
     const outer = wholeSystem(chosen[0]) ? chosen[0] : null
@@ -630,14 +645,46 @@ function setXray(next) {
     state.hidden.delete('cava')
   }
 }
-function setPreset(id) {
+let beforeBronze
+function setBronze(on) {
+  const state = body.state
+  if (state.bronze === on) return
+  state.bronze = on
+  if (on) {
+    const xray = state.xray
+    setXray(null)
+    beforeBronze = { shell: state.layers.shell, previous: previous.shell, xray }
+    state.layers.shell = 100
+    state.layers.meridians ||= previous.meridians
+    pointDirectory = true
+  } else {
+    // Restore the original opacity even when the layer is hidden during X-ray.
+    const { shell, previous: strength, xray } = beforeBronze
+    if (beforeXray) {
+      beforeXray.layers.shell = shell
+      beforeXray.previous.shell = strength
+    }
+    state.layers.shell = state.xray ? Math.min(shell, xrayLayers.shell) : shell
+    previous.shell = strength
+    if (!state.xray && xray) setXray(xray)
+    beforeBronze = null
+  }
+}
+function setPreset(id, reset = false) {
   beforeXray = null
-  body.state.layers = defaultLayers(id)
+  body.state.bronze = false
+  beforeBronze = null
+  const opacity = reset ? 0 : body.state.layers.meridians
+  body.state.layers = { ...defaultLayers(id), meridians: opacity }
+  if (reset) {
+    pointDirectory = false
+    meridians?.releaseCamera()
+  }
   body.state.xray = null
   body.state.hidden.clear()
   Object.assign(
     previous,
-    defaultLayers(),
+    { ...defaultLayers(), meridians: reset ? 100 : previous.meridians },
     Object.fromEntries(Object.entries(body.state.layers).filter(([, v]) => v > 0)),
   )
 }
@@ -697,8 +744,8 @@ function showLayerMenu(open) {
   $('#layers').setAttribute('aria-expanded', String(open))
   if (open) layers()
 }
-function applyPreset(id) {
-  setPreset(id)
+function applyPreset(id, reset = false) {
+  setPreset(id, reset)
   const wasWhole = wholeSystem(chosen[0])
   const isOuter = wholeSystem(id)
   if (isOuter) chosen[0] = id
@@ -717,6 +764,28 @@ function setStrength(key, value) {
   if (old === value && !stopVascular) return
   if (!value && old) previous[key] = old
   state.layers[key] = value
+  if (key === 'meridians') {
+    // This is an independent overlay, including during either X-ray view.
+    if (beforeXray) {
+      beforeXray.layers.meridians = value
+      beforeXray.previous.meridians = previous.meridians
+    }
+    if (!old || !value) {
+      pointDirectory = value > 0
+      if (!value) {
+        meridians?.releaseCamera()
+        if (state.bronze) {
+          setBronze(false)
+          body.state.id = chosen[0]
+          body.configure()
+        }
+      }
+      info(true)
+    } else meridians.view.opacity(value)
+    layers()
+    invalidate()
+    return
+  }
   if (stopVascular) {
     sync(false)
     showLayerMenu(true)
@@ -750,7 +819,7 @@ function zoom(f, x, y) {
     lastJump = stamp
     return
   }
-  if (mode === 3) meridians.stop()
+  if (inspectingPoints()) meridians.stop()
   engine.zoomBy(f, x, y)
 }
 function scaleBar() {
@@ -776,31 +845,13 @@ function invalidate() {
 function animate(now) {
   const dt = Math.min(0.08, (now - last) * 0.001)
   last = now
-  if (mode === 3) {
-    if (rotating) engine.drag(dt * 40, 0, false)
-    if (
-      rotating ||
-      engine.replayStart != null ||
-      now < redrawUntil ||
-      Math.abs(engine.desired - engine.span) > 0.01 ||
-      engine.center.distanceToSquared(engine.target) > 0.001 ||
-      Math.abs(engine.tx - engine.yaw) + Math.abs(engine.ty - engine.pitch) > 0.0001
-    ) {
-      engine.update(dt)
-      renderer.render(engine.scene, engine.camera)
-      engine.draw(tags)
-      $('#percent').textContent = Math.round((engine.start / engine.span) * 100) + '%'
-    }
-    requestAnimationFrame(animate)
-    return
-  }
   const moving = playing && body.state.flow
   const settling =
     mode !== 2 &&
     (Math.abs(body.desired - body.span) > 0.01 ||
       body.target.distanceToSquared(body.center) > 0.001 ||
       body.targetRotation.distanceToSquared(body.angles) > 0.000001)
-  if (!moving && !rotating && !settling && now > redrawUntil) {
+  if (!moving && !rotating && !settling && meridians?.view.replayStart == null && now > redrawUntil) {
     requestAnimationFrame(animate)
     return
   }
@@ -811,6 +862,7 @@ function animate(now) {
   const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
   $('#deeper').hidden =
+    inspectingPoints() ||
     mode === 2 ||
     (bodyMode() && body.view === 'face') ||
     (bodyMode() && body.located ? body.span > body.minSpan * 1.35 : zoomRatio < (isStudy() ? 6.5 : 3.28))
@@ -818,6 +870,7 @@ function animate(now) {
     const action = body.desired < body.start * 0.66 ? '查看整体' : '放大此处'
     if ($('#inspect-landmark span').textContent !== action) $('#inspect-landmark span').textContent = action
   }
+  if (hasMeridians()) meridians.view.draw(tags && inspectingPoints())
   drawPins()
   scaleBar()
   if (mode !== 2) pulse()
@@ -866,7 +919,7 @@ function resize() {
   renderer.setSize(w, h, false)
   body.resize(w, h)
   micro.resize(w, h)
-  if (mode === 3) engine.resize(w, h)
+  if (hasMeridians()) meridians?.view.resize(w, h)
 }
 function bind() {
   document.addEventListener('click', invalidate, true)
@@ -874,7 +927,7 @@ function bind() {
   on('#observe', observe)
   on('#preview', observe)
   on('#back', observe)
-  on('#mobile-view', () => (mode === 3 ? meridians.toggleFocus() : observe()))
+  on('#mobile-view', () => (inspectingPoints() ? meridians.toggleFocus() : observe()))
   on('#play', togglePlay)
   on('#mobile-play', togglePlay)
   on('#flow', () => {
@@ -926,7 +979,7 @@ function bind() {
   on('#percent', reset)
   on('#reset', reset)
   on('#spin', () => {
-    if (mode === 3) meridians.stop()
+    if (inspectingPoints()) meridians.stop()
     rotating = !rotating
     $('#spin').classList.toggle('active', rotating)
   })
@@ -946,8 +999,10 @@ function bind() {
   on('#vascular-view', () => toggleXray('vessels'))
   function changeView(view) {
     focus = false
+    if (inspectingPoints() && view === 'local') return meridians.toggleFocus(true)
+    meridians?.releaseCamera()
     body.view = view
-    if (view === 'face') {
+    if (view === 'face' && !hasMeridians()) {
       chosen[0] = 'skin'
       setPreset('skin')
     }
@@ -959,17 +1014,27 @@ function bind() {
     $('#spin').classList.remove('active')
     sync()
   }
-  on('#fit', () => changeView(!focus && body.view === 'full' ? 'torso' : 'full'))
+  on('#fit', () =>
+    changeView(
+      !focus && body.view === 'full' && !(inspectingPoints() && meridians.angle === 'local')
+        ? 'torso'
+        : 'full',
+    ),
+  )
   for (const b of all('[data-body-view]')) b.onclick = () => changeView(b.dataset.bodyView)
   for (const b of all('[data-sex]'))
     b.onclick = () => {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
-      if (mode === 3) {
-        meridians.changeBody(sex)
+      const specific = sexFor(chosen[0])
+      if (inspectingPoints() && meridians.angle === 'local') {
+        if (specific) chosen[0] = 'heart'
+        body.state.sex = sex
+        sync(false)
+        body.center.copy(body.target)
+        body.angles.copy(body.targetRotation)
         return
       }
-      const specific = sexFor(chosen[0])
       const leaveLocal = specific && body.located
       if (leaveLocal) body.view = 'full'
       if (specific) chosen[0] = 'heart'
@@ -997,8 +1062,25 @@ function bind() {
     }
   initLayers()
   on('#layers', () => showLayerMenu($('#layer-menu').hidden))
+  for (const b of all('[data-bronze]'))
+    b.onclick = () => {
+      const inMenu = b.closest('#layer-menu')
+      setBronze(!body.state.bronze)
+      body.state.id = chosen[0]
+      body.configure()
+      info(true)
+      layers()
+      if (!inMenu && mobile()) hideDrawers()
+      invalidate()
+    }
   on('#close-layers', () => showLayerMenu(false))
-  on('#all-visible', () => applyPreset('combined'))
+  on('#all-visible', () => applyPreset('combined', true))
+  on('#change-catalogue', () => {
+    pointDirectory = !pointDirectory
+    meridians.stop()
+    info()
+    invalidate()
+  })
   on('#layer-presets', (e) => {
     const b = e.target.closest('[data-preset]')
     if (b) applyPreset(b.dataset.preset)
@@ -1015,7 +1097,7 @@ function bind() {
     else main.classList.add('collapsed')
   })
   on('#open-list', () => {
-    if (mode === 3) meridians.stop()
+    if (inspectingPoints()) meridians.stop()
     main.classList.remove('collapsed')
     if (mobile()) {
       main.classList.add('show-list')
@@ -1024,15 +1106,15 @@ function bind() {
   })
   on('#scrim', hideDrawers)
   on('#mobile-info', () => {
-    if (mode === 3) meridians.stop()
+    if (inspectingPoints()) meridians.stop()
     main.classList.add('show-info')
     $('#scrim').hidden = false
   })
   on('#list', (e) => {
     const b = e.target.closest('button')
     if (!b) return
-    if (mode === 3 && b.dataset.channel) return meridians.channel(b.dataset.channel)
-    if (mode === 3 && b.dataset.acuPoint) return meridians.choose(b.dataset.acuPoint)
+    if (inspectingPoints() && b.dataset.channel) return meridians.channel(b.dataset.channel)
+    if (inspectingPoints() && b.dataset.acuPoint) return meridians.choose(b.dataset.acuPoint)
     if (b.dataset.select) choose(b.dataset.select)
     if (b.id === 'clear') {
       $('#search').value = ''
@@ -1057,6 +1139,7 @@ function bind() {
         info()
       }
       body.configure()
+      if (hasMeridians()) meridians.attach()
       highlight(false)
       createPins()
     }
@@ -1084,20 +1167,20 @@ function bind() {
         $('#search').value = ''
         list()
         e.target.blur()
-      } else if (mode === 3 && e.key === 'Enter' && !e.isComposing) {
+      } else if (inspectingPoints() && e.key === 'Enter' && !e.isComposing) {
         $('#list [data-acu-point]')?.click()
         e.target.blur()
       }
       return
     }
-    if (e.key === '/' && (!mode || mode === 3)) {
+    if (e.key === '/' && !mode) {
       e.preventDefault()
       $('#open-list').click()
       $('#search').focus()
     }
     if (e.code === 'Space' && (e.target.tagName !== 'BUTTON' || !e.target.matches(':focus-visible'))) {
       e.preventDefault()
-      if (mode === 3) meridians.tour()
+      if (inspectingPoints()) meridians.tour()
       else togglePlay()
     }
     if (e.key === 'Escape') {
@@ -1126,16 +1209,16 @@ function bind() {
     zoom(Math.exp(-T.MathUtils.clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.002), -0.26, 0.26)), x, y)
   }
   canvas.onpointerdown = (e) => {
-    if (mode === 3) meridians.stop()
+    if (inspectingPoints()) meridians.stop()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, local(e))
     moved = pointers.size > 1
   }
   canvas.onpointermove = (e) => {
     if (!pointers.has(e.pointerId)) {
-      if (mode === 3) {
+      if (hasMeridians()) {
         const { x, y } = local(e)
-        canvas.style.cursor = engine.pick(x, y) ? 'pointer' : ''
+        canvas.style.cursor = meridians.view.pick(x, y) ? 'pointer' : ''
       }
       return
     }
@@ -1160,9 +1243,20 @@ function bind() {
     pointers.delete(e.pointerId)
     if (!moved && !focus && mode !== 1) {
       const { x, y } = local(e)
+      const pin = hasMeridians() && meridians.view.pick(x, y)
+      if (pin) {
+        if (!pointDirectory) {
+          pointDirectory = true
+          updateDirectory()
+        }
+        return meridians.choose(pin.point.code, pin.side)
+      }
       const id = engine.pick(x, y)
-      if (id && mode === 3) return meridians.choose(id.point.code, id.side)
       if (id) {
+        if (inspectingPoints()) {
+          pointDirectory = false
+          meridians.releaseCamera()
+        }
         choose(id)
         if (mode === 2) observe()
       }
@@ -1224,7 +1318,21 @@ async function init() {
     const [section, key, ...options] = location.hash.slice(1).split('/')
     const female = key === 'female' || options.includes('female')
     body.state.sex = sexFor(section === 'body' ? key : section) || (female ? 'female' : 'male')
-    if (section === 'meridians') return switchMode(3, null, key || 'all', options)
+    if (section === 'meridians' || (section === 'body' && key === 'meridians')) {
+      const code = section === 'meridians' ? key : options.shift()
+      setXray(null)
+      body.state.layers.meridians = body.state.layers.meridians || previous.meridians
+      pointDirectory = true
+      setBronze(options.includes('bronze'))
+      switchMode(0)
+      meridians.open(code || 'all', options)
+      body.center.copy(body.target)
+      body.angles.copy(body.targetRotation)
+      body.span = body.desired
+      return
+    }
+    pointDirectory = false
+    setBronze(false)
     if (section === 'flow' && groups[1].some((o) => o.id === key)) {
       chosen[1] = key
       switchMode(1)

@@ -1,9 +1,7 @@
 import './style.css'
 import * as T from 'three'
 import { loadHeart } from './heart'
-import {
-  layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers, solidLayers,
-} from './layers'
+import { layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers } from './layers'
 import { loadGeometry } from './atlas'
 import { loadMuscle } from './muscle'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
@@ -637,8 +635,6 @@ function layers() {
       label.querySelector('span').innerHTML = ic(visible ? 'Eye' : 'EyeOff', 16)
     }
     const slider = row.querySelector('input')
-    slider.disabled = solidLayers.includes(id) && !body.state.xray
-    slider.title = slider.disabled ? '点击上方「透视」后可调节不透明度' : ''
     slider.value = value
     slider.setAttribute('aria-valuetext', value + '%')
     row.style.setProperty('--strength', value + '%')

@@ -1049,10 +1049,6 @@ main:not([data-mode='0']) #list {
   accent-color: var(--tone);
   touch-action: none;
 }
-.layer-row input:disabled {
-  opacity: .55;
-  cursor: not-allowed;
-}
 .layer-row input::-webkit-slider-thumb {
   appearance: none;
   background: var(--tone);

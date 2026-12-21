@@ -22,16 +22,13 @@ try {
   const click = (selector) => page.click(selector)
   const pressed = async (selector, expected = true) =>
     assert.equal(await page.getAttribute(selector, 'aria-pressed'), String(expected), selector)
-  const solid = async () => {
+  const manualLayers = async () => {
     await pressed('#xray-view', false)
     await pressed('#vascular-view', false)
-    for (const id of ['shell', 'bones']) {
-      const slider = page.locator('[data-opacity=' + id + ']')
-      assert(await slider.isDisabled())
-      assert(['0', '100'].includes(await slider.inputValue()))
-    }
+    assert.equal(await page.locator('[data-opacity]:enabled').count(), Object.keys(layerNames).length)
   }
   const preset = async (id) => {
+    await manualLayers()
     await pressed('[data-preset=' + id + ']')
     const values = await page
       .locator('[data-opacity]')
@@ -48,9 +45,23 @@ try {
   await checkPelvis()
   await click('#layers')
   await preset('combined')
-  await solid()
-  assert(Object.values(defaultLayers()).every((v) => v > 0))
-  assert.equal(defaultLayers().muscle, 100)
+  assert.deepEqual(defaultLayers(), { shell: 70, muscle: 70, bones: 70, organs: 100, vascular: 100 })
+  // Drag from the default position without enabling either X-ray mode.
+  for (const key of Object.keys(layerNames)) {
+    const slider = page.locator('[data-opacity=' + key + ']')
+    const { x, y, width, height } = await slider.boundingBox()
+    const start = Number(await slider.inputValue()) / 100
+    await page.mouse.move(x + 6 + (width - 12) * start, y + height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: 4 })
+    await page.mouse.up()
+    const value = Number(await slider.inputValue())
+    assert(Math.abs(value - 50) <= 1, key + ' should follow dragging')
+    assert.equal(await page.textContent('[data-row=' + key + '] output'), value + '%')
+  }
+  await manualLayers()
+  await click('#all-visible')
+  await preset('combined')
   // The muscle preset and the first layer under the skin should both show
   // the same face, including after disposing the separate back-view study.
   const muscleFace = async () => {
@@ -69,6 +80,7 @@ try {
     assert(warm > total * .75, 'expected textured facial muscles instead of the blue skin patch')
   }
   await click('[data-layer=shell]')
+  await page.fill('[data-opacity=muscle]', '100')
   await click('#close-layers')
   await muscleFace()
   await click('[data-select=muscle]')
@@ -82,7 +94,6 @@ try {
   for (const id of Object.keys(presets)) {
     await click('[data-preset=' + id + ']')
     await preset(id)
-    await solid()
     await pressed('[data-body-view=full]')
     await checkPelvis()
   }
@@ -98,6 +109,9 @@ try {
   await pressed('[data-layer=muscle]', false)
   await click('[data-layer=muscle]')
   assert.equal(await page.inputValue('[data-opacity=muscle]'), '73')
+  await page.fill('[data-opacity=shell]', '42')
+  await page.fill('[data-opacity=bones]', '65')
+  await manualLayers()
   await click('#xray-view')
   await pressed('#xray-view')
   await click('#layers')
@@ -109,7 +123,9 @@ try {
   }
   await click('#xray-view')
   await click('#layers')
-  await solid()
+  await manualLayers()
+  assert.equal(await page.inputValue('[data-opacity=shell]'), '42')
+  assert.equal(await page.inputValue('[data-opacity=bones]'), '65')
   assert.equal(await page.inputValue('[data-opacity=muscle]'), '73')
   await click('[data-preset=skeleton]')
   await click('#xray-view')
@@ -118,7 +134,6 @@ try {
   await click('#vascular-view')
   await click('#layers')
   await preset('skeleton')
-  await solid()
   await click('[data-preset=skin]')
   await click('#vascular-view')
   await pressed('#vascular-view')
@@ -131,7 +146,6 @@ try {
   await click('[data-select=uterus]')
   await pressed('[data-sex=female]')
   await click('#layers')
-  await solid()
   await preset('combined')
   await click('#close-layers')
   await checkPelvis()

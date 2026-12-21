@@ -38,7 +38,8 @@ const frame = () =>
 const visible = (selector) => page.locator(selector).isVisible()
 // The view buttons overlap the canvas. Finish their CSS transitions before
 // comparing pixels while leaving the WebGL animation running.
-const snap = async () => PNG.sync.read(await page.locator('#main3d').screenshot({ animations: 'disabled' })).data
+const snap = async () =>
+  PNG.sync.read(await page.locator('#main3d').screenshot({ animations: 'disabled' })).data
 function changed(a, b) {
   assert.equal(a.length, b.length)
   let changedPixels = 0
@@ -161,10 +162,50 @@ try {
   await click('[data-view="0"]')
   await checkZoomLimit()
   await click('[data-view="0"]')
+  await click('[data-view="3"]')
+  assert(await visible('#acu-overlay'))
+  assert.equal(await page.locator('#list [data-channel]').count(), 16)
+  await click('[data-channel=BL]')
+  assert.equal(await page.getAttribute('[data-acu-view=back]', 'aria-pressed'), 'true')
+  await page.fill('#search', 'hé gǔ')
+  await click('#list [data-acu-point=LI4]')
+  assert.equal(await page.textContent('#acu-info h2'), '合谷LI4')
+  await click('[data-side="-1"]')
+  await click('[data-sex=female]')
+  assert.equal(await page.getAttribute('[data-side="-1"]', 'aria-pressed'), 'true')
+  assert.equal(await page.getAttribute('[data-acu-view=local]', 'aria-pressed'), 'true')
+  await click('#acu-lines')
+  assert.equal(await page.getAttribute('#acu-lines', 'aria-pressed'), 'false')
+  await click('#acu-lines')
+  await page.fill('#search', '侠白')
+  await page.press('#search', 'Enter')
+  assert.equal(await page.textContent('#acu-info h2'), '侠白LU4')
+  assert(await page.isDisabled('[data-acu-view=local]'))
+  assert(!(await visible('#acu-locate')))
+  await click('#acu-tour')
+  assert.equal(await page.textContent('#acu-tour'), '暂停')
+  await click('#acu-tour')
+  assert.equal(await page.textContent('#acu-tour'), '巡览')
+  await click('[data-sex=male]')
+  await click('[data-view="0"]')
+  assert(!(await visible('#acu-overlay')))
+  assert(await visible('#layers'))
   await click('#help')
   assert(await visible('dialog'))
   await click('#close')
   await page.setViewportSize({ width: 390, height: 844 })
+  await click('[data-view="3"]')
+  await click('#open-list')
+  await page.fill('#search', 'EX-HN3')
+  await click('#list [data-acu-point="EX-HN3"]')
+  const sexButton = await page.locator('[data-sex=female]').boundingBox()
+  assert(sexButton.x + sexButton.width <= 390)
+  await click('#mobile-info')
+  assert(await visible('#acu-index'))
+  assert.equal(await page.textContent('#acu-info h2'), '印堂EX-HN3')
+  await click('#acu-locate')
+  assert(!(await visible('#acu-index')))
+  await click('[data-view="0"]')
   await click('#open-list')
   await click('[data-select="lung"]')
   await checkZoomLimit()
@@ -180,7 +221,7 @@ try {
   assert.equal(await page.getAttribute('#mobile-play', 'aria-label'), '播放')
   assert.equal(errors.length, 0, JSON.stringify(errors))
   console.log(
-    'Offline Chrome checks passed for anatomy, heart views and landmarks, flow, microscopic observation and mobile controls.',
+    'Offline Chrome checks passed for anatomy, heart views and landmarks, flow, microscopic observation, meridians and mobile controls.',
   )
 } finally {
   if (errors.length) console.error(errors)

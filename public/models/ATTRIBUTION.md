@@ -133,3 +133,32 @@ sutures traced from plate boundaries, rejoined upper costal cartilages,
 modeled extensions of the costal margins for rib pairs 8–10 and individually
 fitted vertebrae, discs and limb bones. The separate skull and rib cage
 close-ups retain the Grab3D studies credited above.
+
+## 观穴 · GuanXue 3D Acupoint & Meridian Atlas
+
+The channel index, point names, codes, regional descriptions and color scheme
+are adapted from GuanXue 2.4.0 (6885e32). Positions and surface connections
+have been adapted to the standing atlas meshes for educational visualization.
+https://github.com/aicuc/3d-acupoint-atlas
+
+MIT License
+
+Copyright (c) 2026 aicuc & GuanXue Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -3,6 +3,7 @@ import {
   PersonStanding,
   HeartPulse,
   Microscope,
+  Waypoints,
   CircleHelp,
   Maximize,
   Minimize,
@@ -40,6 +41,7 @@ const icons = {
   PersonStanding,
   HeartPulse,
   Microscope,
+  Waypoints,
   CircleHelp,
   Maximize,
   Minimize,
@@ -98,7 +100,7 @@ export function buildUI() {
 <header>
   <div class="brand"><img alt="" src="./logo.svg"><b>人体图谱</b><span>3D</span></div>
   <nav aria-label="教学视图">
-    ${['人体解剖', '血液循环', '微观细胞'].map((name, i) => '<button data-view="' + i + '">' + ic(['PersonStanding', 'HeartPulse', 'Microscope'][i], 21) + name + '</button>').join('')}
+    ${['人体解剖', '血液循环', '微观细胞', '经络穴位'].map((name, i) => '<button data-view="' + i + '">' + ic(['PersonStanding', 'HeartPulse', 'Microscope', 'Waypoints'][i], 21) + name + '</button>').join('')}
   </nav>
   <div class="actions"><button id="help">${ic('CircleHelp')}<span>使用指南</span></button><i></i>${tool('fullscreen', 'Maximize', '全屏显示')}</div>
 </header>
@@ -109,12 +111,14 @@ export function buildUI() {
     <canvas id="main3d" aria-label="可旋转缩放的三维教学模型" tabindex="0"></canvas>
     <div id="loading"><i></i>正在载入人体模型</div>
     <div id="markers"></div>
+    <canvas id="acu-overlay" aria-hidden="true"></canvas>
     <div id="body-views" hidden>
       <div class="panel" role="group" aria-label="人体观察范围">
         <button data-body-view="full">全身</button><button data-body-view="torso">躯干</button><button data-body-view="face">面部</button><button data-body-view="local">定位</button>
         <button id="xray-view" aria-pressed="false" data-tip="透过皮肤、肌肉和骨骼查看器官">透视</button>
         <button id="vascular-view" aria-pressed="false" data-tip="透过器官查看血管连接">血管透视</button>
       </div>
+      <div id="acu-views" class="panel" role="group" aria-label="经络观察角度"><button data-acu-view="front">正面</button><button data-acu-view="back">背面</button><button data-acu-view="local">定位</button></div>
       <div class="panel" role="group" aria-label="人体模型"><button data-sex="male">男性</button><button data-sex="female">女性</button></div>
     </div>
     <div id="heart-tabs" class="panel" hidden role="group" aria-label="心脏观察方式">
@@ -145,9 +149,12 @@ export function buildUI() {
     <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"><kbd>/</kbd></label></div>
     <div id="list"></div>
     <div id="lesson"></div>
+    <div id="acu-summary"><span></span><button id="acu-lines" aria-pressed="true">${ic('Waypoints', 15)}连线</button></div>
   </aside>
   <button id="open-list" class="panel icon" aria-label="打开目录">${ic('PanelLeftOpen')}</button>
   <div id="right">
+    <section id="acu-info" class="panel"></section>
+    <section id="acu-index" class="panel"></section>
     <section id="detail" class="panel">
       <div class="heading"><h2 id="item-heading"><span id="title-cn"></span><span id="title-en"></span></h2><div class="switch">${tool('prev', 'ChevronLeft', '上一项', '', 17)}${tool('next', 'ChevronRight', '下一项', '', 17)}</div></div>
       <div class="system-row"><span id="system"></span><button id="inspect-landmark" hidden>${ic('ZoomIn', 15)}<span>放大此处</span></button></div>
@@ -176,6 +183,7 @@ export function buildUI() {
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
+  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>

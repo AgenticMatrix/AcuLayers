@@ -1,10 +1,10 @@
-import { meshBytes } from './asset'
+import { meshBytes } from './asset.js'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
-export async function loadGeometry() {
-  const [data] = await Promise.all([meshBytes('atlas'), MeshoptDecoder.ready])
+export async function loadGeometry(source = meshBytes('atlas')) {
+  const [data] = await Promise.all([source, MeshoptDecoder.ready])
   const size = new DataView(data).getUint32(0, true)
   const index = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size)))
   const out = {}
@@ -212,7 +212,7 @@ void main(){
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*expand,1.);
 }`
 const fShader = `
-uniform vec3 base;
+uniform vec3 base, shellColor;
 uniform float alpha,clock,glow,flow,signDir,context;
 varying vec3 vN,vP;
 varying vec2 vS;
@@ -244,7 +244,7 @@ void main(){
     // Preserve the silhouette at lower opacities. The end of the slider
     // transitions continuously to a solid, cool-toned teaching model.
     float solid=smoothstep(.60,1.,alpha);
-    vec3 skin=vec3(.67,.82,.9)*(.36+.73*light)*(.39+.61*ao);
+    vec3 skin=shellColor*(.36+.73*light)*(.39+.61*ao);
     skin+=pow(spec,20.)*.11+rim*vec3(.09,.15,.17);
     c=mix(c,skin,mix(solid,1.,.55*face*alpha))*(1.-vS.y);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
@@ -310,6 +310,7 @@ export function material(k, type = 'normal') {
     defines,
     uniforms: {
       base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
+      shellColor: { value: new T.Color(0.67, 0.82, 0.9) },
       alpha: { value: 1 },
       context: { value: 1 },
       glow: { value: 0 },

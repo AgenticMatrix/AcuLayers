@@ -8,7 +8,7 @@ const jsFile = page.match(/<script[^>]*src="([^"]+)"[^>]*><\/script>/)
 const cssFile = page.match(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/)
 const script = read(jsFile[1]).replaceAll('</script', '<\\/script')
 const credits = read('models/ATTRIBUTION.md') + '\n\n' + read('models/LICENSE-MODELS.md')
-const licences = ['three/LICENSE', 'lucide/LICENSE', 'meshoptimizer/LICENSE.md']
+const licences = ['three/LICENSE', 'three-mesh-bvh/LICENSE', 'lucide/LICENSE', 'meshoptimizer/LICENSE.md']
   .map((f) => readFileSync(join('node_modules', f), 'utf8'))
   .join('\n\n')
 const thumbs = Object.fromEntries(

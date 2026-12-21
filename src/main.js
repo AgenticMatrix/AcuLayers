@@ -8,6 +8,7 @@ import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
 import { Body } from './body'
 import { sexFor } from './female'
+import { Meridians } from './meridians'
 import { Micro } from './micro'
 import { previews } from './previews'
 import { groups, lookup } from './data'
@@ -27,7 +28,7 @@ let mode = 0,
   speed = 1,
   rotating = false,
   tags = true
-let engine, body, micro, pics, renderer
+let engine, body, micro, pics, renderer, meridians
 let t = 0,
   last = performance.now(),
   notice,
@@ -79,6 +80,7 @@ function illustration(o, large, detail, section = false) {
   return thumb(o.id, detail ? tabIndex : 0) || pics.render(o, large, section)
 }
 function list() {
+  if (mode === 3) return meridians.search()
   const root = $('#list')
   const term = $('#search').value.trim().toLowerCase()
   const rows = entries().filter((o) => (o.name + o.en + o.system).toLowerCase().includes(term))
@@ -360,9 +362,14 @@ function hideDrawers() {
   $('#scrim').hidden = true
   showLayerMenu(false)
 }
-function switchMode(next, heartView) {
+function stopSpin() {
+  rotating = false
+  $('#spin').classList.remove('active')
+}
+function switchMode(next, heartView, pointKey, options) {
   if (!ready) return
   hideDrawers()
+  if (mode === 3) meridians.stop()
   if (next !== 0) setXray(null)
   mode = next
   focus = mode === 0 && !!heartView
@@ -375,18 +382,36 @@ function switchMode(next, heartView) {
     activeId = chosen[0]
     tabIndex = heartView.index
   }
-  rotating = false
-  $('#spin').classList.remove('active')
+  stopSpin()
   $('#search').value = ''
+  canvas.style.cursor = ''
   main.dataset.mode = mode
   main.classList.toggle('micro', mode === 2)
   all('[data-view]').forEach((b) => {
     b.classList.toggle('current', +b.dataset.view === mode)
     b.setAttribute('aria-pressed', String(+b.dataset.view === mode))
   })
-  $('#cat-title').textContent = ['器官目录', '循环路线', '血液成分'][mode]
-  $('#cat-icon').innerHTML = ic(['Layers3', 'HeartPulse', 'Microscope'][mode], 20)
-  $('#find').hidden = mode !== 0
+  $('#cat-title').textContent = ['器官目录', '循环路线', '血液成分', '经络目录'][mode]
+  $('#cat-icon').innerHTML = ic(['Layers3', 'HeartPulse', 'Microscope', 'Waypoints'][mode], 20)
+  $('#find').hidden = mode !== 0 && mode !== 3
+  const hint = mode === 3 ? '穴名、拼音或编号' : '搜索器官或系统'
+  $('#search').placeholder = hint
+  $('#search').setAttribute('aria-label', hint)
+  if (mode === 3) {
+    loadStudy()
+    body.assembly.detail(null)
+    body.selectModel(body.state.sex)
+    main.classList.remove('focus', 'cardiac-study')
+    $('#markers').replaceChildren()
+    pinNodes = []
+    for (const id of ['markers', 'heart-tabs', 'study-tabs', 'back', 'deeper', 'layers', 'fit', 'scale'])
+      $('#' + id).hidden = true
+    for (const id of ['body-views', 'tags', 'spin']) $('#' + id).hidden = false
+    meridians ??= new Meridians(body, invalidate, hideDrawers, stopSpin)
+    engine = meridians.view
+    meridians.enter(pointKey, options)
+    return
+  }
   if (mode === 2) micro.frame()
   if (mode) {
     body.state.flow = true
@@ -430,8 +455,8 @@ function observe() {
 }
 function reset() {
   invalidate()
-  rotating = false
-  $('#spin').classList.remove('active')
+  stopSpin()
+  if (mode === 3) return meridians.setAngle('front')
   engine.frame()
 }
 let pinNodes = []
@@ -725,6 +750,7 @@ function zoom(f, x, y) {
     lastJump = stamp
     return
   }
+  if (mode === 3) meridians.stop()
   engine.zoomBy(f, x, y)
 }
 function scaleBar() {
@@ -750,6 +776,23 @@ function invalidate() {
 function animate(now) {
   const dt = Math.min(0.08, (now - last) * 0.001)
   last = now
+  if (mode === 3) {
+    if (rotating) engine.drag(dt * 40, 0, false)
+    if (
+      rotating ||
+      now < redrawUntil ||
+      Math.abs(engine.desired - engine.span) > 0.01 ||
+      engine.center.distanceToSquared(engine.target) > 0.001 ||
+      Math.abs(engine.tx - engine.yaw) + Math.abs(engine.ty - engine.pitch) > 0.0001
+    ) {
+      engine.update(dt)
+      renderer.render(engine.scene, engine.camera)
+      engine.draw(tags)
+      $('#percent').textContent = Math.round((engine.start / engine.span) * 100) + '%'
+    }
+    requestAnimationFrame(animate)
+    return
+  }
   const moving = playing && body.state.flow
   const settling =
     mode !== 2 &&
@@ -822,6 +865,7 @@ function resize() {
   renderer.setSize(w, h, false)
   body.resize(w, h)
   micro.resize(w, h)
+  if (mode === 3) engine.resize(w, h)
 }
 function bind() {
   document.addEventListener('click', invalidate, true)
@@ -829,7 +873,7 @@ function bind() {
   on('#observe', observe)
   on('#preview', observe)
   on('#back', observe)
-  on('#mobile-view', observe)
+  on('#mobile-view', () => (mode === 3 ? meridians.toggleFocus() : observe()))
   on('#play', togglePlay)
   on('#mobile-play', togglePlay)
   on('#flow', () => {
@@ -881,6 +925,7 @@ function bind() {
   on('#percent', reset)
   on('#reset', reset)
   on('#spin', () => {
+    if (mode === 3) meridians.stop()
     rotating = !rotating
     $('#spin').classList.toggle('active', rotating)
   })
@@ -919,6 +964,10 @@ function bind() {
     b.onclick = () => {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
+      if (mode === 3) {
+        meridians.changeBody(sex)
+        return
+      }
       const specific = sexFor(chosen[0])
       const leaveLocal = specific && body.located
       if (leaveLocal) body.view = 'full'
@@ -965,6 +1014,7 @@ function bind() {
     else main.classList.add('collapsed')
   })
   on('#open-list', () => {
+    if (mode === 3) meridians.stop()
     main.classList.remove('collapsed')
     if (mobile()) {
       main.classList.add('show-list')
@@ -973,12 +1023,15 @@ function bind() {
   })
   on('#scrim', hideDrawers)
   on('#mobile-info', () => {
+    if (mode === 3) meridians.stop()
     main.classList.add('show-info')
     $('#scrim').hidden = false
   })
   on('#list', (e) => {
     const b = e.target.closest('button')
     if (!b) return
+    if (mode === 3 && b.dataset.channel) return meridians.channel(b.dataset.channel)
+    if (mode === 3 && b.dataset.acuPoint) return meridians.choose(b.dataset.acuPoint)
     if (b.dataset.select) choose(b.dataset.select)
     if (b.id === 'clear') {
       $('#search').value = ''
@@ -1030,17 +1083,21 @@ function bind() {
         $('#search').value = ''
         list()
         e.target.blur()
+      } else if (mode === 3 && e.key === 'Enter' && !e.isComposing) {
+        $('#list [data-acu-point]')?.click()
+        e.target.blur()
       }
       return
     }
-    if (e.key === '/' && !mode) {
+    if (e.key === '/' && (!mode || mode === 3)) {
       e.preventDefault()
       $('#open-list').click()
       $('#search').focus()
     }
     if (e.code === 'Space' && (e.target.tagName !== 'BUTTON' || !e.target.matches(':focus-visible'))) {
       e.preventDefault()
-      togglePlay()
+      if (mode === 3) meridians.tour()
+      else togglePlay()
     }
     if (e.key === 'Escape') {
       if (main.matches('.show-info,.show-list') || !$('#layer-menu').hidden) hideDrawers()
@@ -1068,12 +1125,19 @@ function bind() {
     zoom(Math.exp(-T.MathUtils.clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.002), -0.26, 0.26)), x, y)
   }
   canvas.onpointerdown = (e) => {
+    if (mode === 3) meridians.stop()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, local(e))
     moved = pointers.size > 1
   }
   canvas.onpointermove = (e) => {
-    if (!pointers.has(e.pointerId)) return
+    if (!pointers.has(e.pointerId)) {
+      if (mode === 3) {
+        const { x, y } = local(e)
+        canvas.style.cursor = engine.pick(x, y) ? 'pointer' : ''
+      }
+      return
+    }
     invalidate()
     const point = local(e),
       prev = pointers.get(e.pointerId)
@@ -1096,6 +1160,7 @@ function bind() {
     if (!moved && !focus && mode !== 1) {
       const { x, y } = local(e)
       const id = engine.pick(x, y)
+      if (id && mode === 3) return meridians.choose(id.point.code, id.side)
       if (id) {
         choose(id)
         if (mode === 2) observe()
@@ -1158,6 +1223,7 @@ async function init() {
     const [section, key, ...options] = location.hash.slice(1).split('/')
     const female = key === 'female' || options.includes('female')
     body.state.sex = sexFor(section === 'body' ? key : section) || (female ? 'female' : 'male')
+    if (section === 'meridians') return switchMode(3, null, key || 'all', options)
     if (section === 'flow' && groups[1].some((o) => o.id === key)) {
       chosen[1] = key
       switchMode(1)

@@ -262,15 +262,6 @@ const definitions = [
     'prostate',
   ],
   [
-    'testis',
-    '睾丸',
-    'Testes',
-    '男性生殖系统',
-    '睾丸位于阴囊中，负责产生精子，并分泌睾酮等激素。',
-    [19, 781, 50],
-    'testis',
-  ],
-  [
     'skeleton',
     '骨骼',
     'Skeleton',

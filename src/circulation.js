@@ -882,7 +882,7 @@ function pelvis(draw, s, a, v, leftRenal) {
     [s > 0 ? leftRenal : v[10], 5],
   ]) {
     const g = branch(
-      'ovary testis',
+      'ovary',
       [base, off ? 2.09 : 1.48],
       [21 + off, 1072, off ? -7 : -22, off ? 1.91 : 1.42],
       [31 + off, 1050, off ? -8 : 6, off ? 1.86 : 1.38],
@@ -896,16 +896,6 @@ function pelvis(draw, s, a, v, leftRenal) {
       [53 + off, 912, -6, 1.21],
       [s > 0 ? 34 : 39, 884, -20, 0.99],
     )
-    branch(
-      'testis',
-      [g[4], off ? 1.77 : 1.26],
-      [54 + off, 917, 19, 1.34],
-      [47 + off, 873, 47, 1.32],
-      [26 + off, 848, 40, 1.27],
-      [s > 0 ? 10 + off * 0.5 : 12 + off * 0.5, 821 - s * 2, 52, 1.17],
-      [s > 0 ? 14 : 16, 805 - s * 2, 52, 0.95],
-      [s > 0 ? 15 : 17, 793 - s * 2, 50, 0.48],
-    )
   }
   for (const [base, off] of [
     [ia[2], 0],
@@ -917,9 +907,7 @@ function pelvis(draw, s, a, v, leftRenal) {
       [43, 955, -24 + off * 3, 3.49],
       [41, 927, -44 + off * 1.92, 3.11],
       [38 + off, 902, -50 + off * 0.69, 2.91],
-      [42, 883, -39 + off, 2.64],
-      [38, 862, -25 + off, 2.15],
-      [21, 848, -5 + off, 1.13],
+      [42, 883 + off * 0.65, -39 + off, 2.18],
     )
     branch(
       'bladder',
@@ -929,7 +917,13 @@ function pelvis(draw, s, a, v, leftRenal) {
       [17, 890, 10 + off, 0.69],
     )
     branch('bladder', [inner[4], 1.53], [33, 875, -12 + off, 1.24], [14, 872, 9 + off, 0.65])
-    branch('prostate', [inner[5], 1.35], [25, 861, -14 + off, 1.14], [12, 860, off, 0.55])
+    branch(
+      'prostate',
+      [inner[4], 1.66],
+      [38, 866 + off * 0.65, -25 + off, 1.35],
+      [25, 861 + off * 0.65, -14 + off, 1.14],
+      [12, 860 + off * 0.56, off, 0.55],
+    )
     const ut = branch(
       'uterus',
       [inner[4], 1.94],
@@ -1106,10 +1100,6 @@ const supply = {
   heart: [...mainPins, ...lungPins],
   lung: [...lungPins, ['心脏', [21, 1300, 55], 1, 0.15]],
   kidney: renalPins,
-  testis: [
-    ['睾丸动脉', [26, 848, 40], 1, -0.055, 'red'],
-    ['睾丸静脉', [-31, 848, 40], -1, -0.075, 'blue'],
-  ],
   uterus: [
     ['子宫动脉', [29, 873, -34], 1, 0.082, 'red'],
     ['子宫静脉', [-29, 868.45, -41], -1, 0.065, 'blue'],

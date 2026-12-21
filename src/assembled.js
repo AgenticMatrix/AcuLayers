@@ -22,8 +22,8 @@ const poses = {
     [0, 180, 0],
   ],
   eyes: [
-    [31.4, 1590, 52],
-    [0.212, 0.207, 0.221],
+    [31.4, 1593, 40],
+    [0.197, 0.197, 0.185],
   ],
   pancreas: [
     [9, 1121, 19],
@@ -68,10 +68,6 @@ const poses = {
   bladder: [
     [0, 883, 10],
     [0.42, 0.31, 0.46],
-  ],
-  testis: [
-    [-1, 792, 51],
-    [0.336, 0.32, 0.31],
   ],
   prostate: [
     [0, 862, 0],
@@ -318,7 +314,7 @@ export class Assembly {
     }
   }
   show(body) {
-    const { id, hidden, mode, focus, sex, organs, shell } = body.state
+    const { id, hidden, mode, focus, sex, layers } = body.state
     const cycle = mode === 1
     const anatomy = !focus && (mode === 0 || cycle)
     const selected = body.located
@@ -334,16 +330,11 @@ export class Assembly {
       for (const m of group) {
         const name = m.name
         const on = name === id
-        const gender = ['ovary', 'uterus'].includes(name)
-          ? 'female'
-          : ['testis', 'prostate'].includes(name)
-            ? 'male'
-            : null
+        const gender = ['ovary', 'uterus'].includes(name) ? 'female' : name === 'prostate' ? 'male' : null
         m.visible =
           anatomy &&
           (!gender || gender === sex) &&
-          (cycle || (organs && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name))) &&
-          !(id === 'skin' && shell && !hidden.has('skin'))
+          (cycle || (layers.organs > 0 && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name)))
         if (!m.visible) continue
         active.add(name)
         if ((name === 'hindbrain' && pairedBrain) || (name === 'trachea' && pairedLung)) {
@@ -363,9 +354,9 @@ export class Assembly {
           alpha = name === 'lung' && id === 'trachea' ? 0.18 : 0.83
         if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
         if (on) alpha = 1
-        if (!selected && ['muscle', 'skeleton'].includes(id)) alpha = 0.13
         if (body.state.xray && anatomy) alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
+        else alpha *= layers.organs / 100
         const mat = m.material
         mat.uniforms.alpha.value = alpha
         mat.uniforms.glow.value = on ? 0.07 : 0

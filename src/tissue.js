@@ -90,6 +90,11 @@ void main(){
    bump+=.015*stripe;
    if(tissue==2.){base=mix(base,vec3(.95,.75,.58),smoothstep(.65,1.,detail));shadow=0.;}
  }
+ if(tissue==3. && abs(slot-19.)<.4){
+    base=mix(base,vec3(.96,.72,.57),detail*.71);
+    bump+=detail*.1;
+    shadow=0.;
+ }
  if(slot>5.5&&slot<20.5&&abs(slot-9.)>1.1){
     float field=noise(.087*p+vec3(.22*medium,0.,.026*fine))+.084*medium;
     float trace=1.-smoothstep(.0,.011,abs(field-.49));
@@ -158,7 +163,7 @@ export async function loadTissue(key, overview) {
       alpha: { value: 1 },
       glow: { value: 0 },
       palette: { value: palette },
-      tissue: { value: key === 'diaphragm' ? 2 : 0 },
+      tissue: { value: key === 'diaphragm' ? 2 : key === 'colon' ? 3 : 0 },
     },
     vertexShader,
     fragmentShader,

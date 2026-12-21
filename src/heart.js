@@ -122,6 +122,12 @@ const fragmentShader = `
     vec3 n=perturb(face);
     vec3 base=texture2D(albedo,tex).rgb;
     float r=texture2D(roughness,tex).g;
+    #ifdef MUSCLE_STUDY
+      float fibres=.018*sin(129.*tex.x+122.*tex.y)+.012*sin(732.*tex.x-459.*tex.y);
+      base=mix(base,vec3(.87,.67,.59)+fibres,wall);
+      n=normalize(mix(n,face,wall));
+      r=mix(r,.72,wall);
+    #endif
     vec3 key=normalize(vec3(-.49,.72,.64));
     vec3 fill=normalize(vec3(.89,.23,.32));
     vec3 edge=normalize(vec3(.67,.7,-.54));
@@ -137,15 +143,18 @@ const fragmentShader = `
     color+=vec3(1.,.88,.76)*sheen*(.28-.18*r)+.09*broad*vec3(.74,.83,1.);
     color+=vec3(.25,.31,.42)*(pow(back,3.)+.42*rim);
     color*=ao;
+    #ifndef MUSCLE_STUDY
     float lum=abs(wall);
     vec3 tissue=mix(vec3(.62,.65,.76),vec3(.96,.54,.40),step(0.,wall));
     color=mix(color,tissue*(.036+occlusion*.96)*(.46+.64*max(0.,dot(face,key))),lum);
+    #endif
     color+=glow*base*.4;
     gl_FragColor=vec4(color,alpha);
   }`
 
 export function heartMesh(source, full = true) {
   const mat = new T.ShaderMaterial({
+    defines: source.name === 'muscle' ? { MUSCLE_STUDY: 1 } : {},
     vertexShader,
     fragmentShader,
     uniforms: {

@@ -30,7 +30,6 @@ for (const key of ['brain', 'lung', 'liver', 'eyes', 'pancreas']) {
   store(key, Buffer.concat([Buffer.from(sizes.buffer), model, ...maps]))
 }
 const targets = {
-  testis: 22,
   bladder: 19,
   prostate: 18,
   uterus: 37,
@@ -62,7 +61,20 @@ for (const [key, thousands] of Object.entries(targets)) {
   const pos = new Float32Array(n * 3)
   const ints = new Int16Array(data.buffer)
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) pos[3 * i + j] = ints[6 * i + j] / 256
-  const [indices] = simp.simplify(tri, pos, 3, 3000 * thousands, 0.012, ['Prune'])
+  const target = 3000 * thousands
+  let indices
+  if (key === 'bowel' || key === 'colon') {
+    // Retain the changes in normal along tight folds. Reducing by position
+    // alone can collapse both sides of a crease onto the same edge.
+    const signed = new Int8Array(data.buffer)
+    const normals = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) normals[3 * i + j] = signed[12 * i + 6 + j] / 127
+    indices = simp.simplifyWithAttributes(tri, pos, 3, normals, 3, [0.06, 0.06, 0.06], null, target, 0.012, [
+      'Prune',
+    ])[0]
+  } else {
+    indices = simp.simplify(tri, pos, 3, target, 0.012, ['Prune'])[0]
+  }
   const [order, count] = enc.reorderMesh(indices, true, true)
   const vertices = new Uint8Array(count * 12)
   for (let i = 0; i < n; i++)

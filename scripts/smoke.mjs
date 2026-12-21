@@ -20,6 +20,17 @@ page.on('request', (req) => {
 page.setDefaultTimeout(18000)
 const click = async (selector) => page.locator(selector).click()
 const active = () => page.locator('#title-cn').textContent()
+const checkZoomLimit = async () => {
+  const before = await active()
+  const url = page.url()
+  await page.evaluate(() => {
+    for (let j = 0; j < 24; j++) document.querySelector('#plus').click()
+  })
+  await page.keyboard.press('=')
+  assert.equal(await active(), before)
+  assert.equal(page.url(), url)
+  assert.equal(await page.getAttribute('[data-view="2"]', 'aria-pressed'), 'false')
+}
 const frame = () =>
   page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -38,7 +49,7 @@ function changed(a, b) {
 try {
   await page.goto(pathToFileURL('人体图谱.html').href)
   await page.waitForSelector('#loading', { state: 'detached' })
-  assert.equal(await page.locator('#list .row').count(), 33)
+  assert.equal(await page.locator('#list .row').count(), 32)
   assert.equal(await active(), '心脏')
   assert(
     await page.evaluate(
@@ -75,6 +86,8 @@ try {
   await page.waitForFunction(() => parseInt(document.getElementById('percent').textContent) > 255)
   for (let i = 0; i < 5; i++) await click('#plus')
   await page.waitForFunction(() => document.getElementById('percent').textContent === '800%')
+  await checkZoomLimit()
+  assert.equal(await page.textContent('#percent'), '800%')
   await click('#inspect-landmark')
   await click('#back')
   assert(!(await visible('#heart-tabs')))
@@ -109,6 +122,7 @@ try {
   await click('[data-view="1"]')
   await click('[data-select="pulm"]')
   assert.equal(await active(), '肺循环')
+  await checkZoomLimit()
   await click('#observe')
   assert.equal(await active(), '红细胞')
   await click('[data-select="white"]')
@@ -118,10 +132,7 @@ try {
   assert.equal(await active(), '血小板')
   await click('#back')
   await click('[data-view="0"]')
-  await page.evaluate(() => {
-    for (let j = 0; j < 12; j++) document.querySelector('#plus').click()
-  })
-  assert.equal(await active(), '血小板')
+  await checkZoomLimit()
   await click('[data-view="0"]')
   await click('#help')
   assert(await visible('dialog'))
@@ -129,6 +140,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await click('#open-list')
   await click('[data-select="lung"]')
+  await checkZoomLimit()
   await click('#mobile-info')
   assert(await visible('#detail'))
   assert.equal(await active(), '肺')

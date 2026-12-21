@@ -1,0 +1,17 @@
+// Display strengths in percent. The skin provides a contour for the
+// muscular study, whose atlas geometry stops below most of the face.
+export const layerNames = { shell: '皮肤', muscle: '肌肉', bones: '骨骼', organs: '内脏', vascular: '血管' }
+export const presets = {
+  combined: { name: '综合', shell: 58, muscle: 48, bones: 36, organs: 100, vascular: 100 },
+  skin: { name: '皮肤', shell: 100, muscle: 0, bones: 0, organs: 0, vascular: 0 },
+  muscle: { name: '肌肉', shell: 23, muscle: 100, bones: 0, organs: 0, vascular: 0 },
+  skeleton: { name: '骨骼', shell: 0, muscle: 0, bones: 100, organs: 0, vascular: 0 },
+  organs: { name: '内脏', shell: 18, muscle: 0, bones: 0, organs: 100, vascular: 0 },
+  vascular: { name: '血管', shell: 28, muscle: 0, bones: 0, organs: 12, vascular: 100 },
+}
+export const outerLayers = { skin: 'shell', muscle: 'muscle', skeleton: 'bones' }
+export const layerFor = (id) => outerLayers[id] || (['aorta', 'cava'].includes(id) ? 'vascular' : 'organs')
+export const defaultLayers = (preset = 'combined') =>
+  Object.fromEntries(Object.keys(layerNames).map((key) => [key, presets[preset][key]]))
+export const matchPreset = (layers) =>
+  Object.keys(presets).find((id) => Object.keys(layerNames).every((key) => presets[id][key] === layers[key]))

@@ -1,6 +1,7 @@
 import './style.css'
 import * as T from 'three'
 import { loadHeart } from './heart'
+import { layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset } from './layers'
 import { loadGeometry } from './atlas'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
@@ -31,9 +32,10 @@ let t = 0,
   ready = false
 const current = () => lookup[chosen[mode]]
 const entries = () => groups[mode]
-const sexFor = (id) =>
-  ['uterus', 'ovary'].includes(id) ? 'female' : ['testis', 'prostate'].includes(id) ? 'male' : null
-const wholeSystem = (id) => ['skin', 'skeleton', 'muscle'].includes(id)
+const sexFor = (id) => (['uterus', 'ovary'].includes(id) ? 'female' : id === 'prostate' ? 'male' : null)
+const wholeSystem = (id) => Object.hasOwn(outerLayers, id)
+const hiddenInBody = (o) =>
+  !body.state.layers[layerFor(o.id)] || o.parts.every((k) => body.state.hidden.has(k))
 const bodyMode = () => mode === 0 && !focus
 function setSex(id) {
   const sex = sexFor(id)
@@ -75,7 +77,7 @@ function list() {
   root.innerHTML =
     rows
       .map((o) => {
-        const hide = o.parts.every((k) => body.state.hidden.has(k))
+        const hide = !mode && hiddenInBody(o)
         return `<div class="row ${hide ? 'hidden-item' : ''}" data-key="${o.id}">
       <button class="select" data-select="${o.id}"><img id="thumb-${o.id}" alt=""><span>${o.name}<small>${mode === 1 ? o.en : o.system}</small></span></button>
       ${!mode ? '<button class="icon eye" data-eye="' + o.id + '" aria-label="' + (hide ? '显示' : '隐藏') + o.name + '">' + ic(hide ? 'EyeOff' : 'Eye', 17) + '</button>' : ''}
@@ -95,10 +97,7 @@ function highlight(scroll = true) {
     row.classList.toggle('selected', hit)
     row.querySelector('.select').setAttribute('aria-pressed', String(hit))
     const o = lookup[row.dataset.key]
-    const hidden =
-      o.parts.every((k) => body.state.hidden.has(k)) ||
-      (sexFor(o.id) && sexFor(o.id) !== body.state.sex) ||
-      false
+    const hidden = (!mode && hiddenInBody(o)) || (sexFor(o.id) && sexFor(o.id) !== body.state.sex)
     const eye = row.querySelector('.eye')
     if (eye && row.classList.contains('hidden-item') !== hidden) {
       row.classList.toggle('hidden-item', hidden)
@@ -202,7 +201,7 @@ async function loadStudy() {
     if (request === sequence) loading.hidden = true
   }
 }
-function info() {
+function info(keepLayers = false) {
   const o = current()
   $('#inspect-landmark').hidden = true
   $('#title-cn').textContent = o.name
@@ -305,7 +304,7 @@ function info() {
   $('#flow').hidden = mode === 2
   $('#flow').setAttribute('aria-label', '血流模拟开关')
   main.classList.toggle('focus', focus)
-  $('#layer-menu').hidden = true
+  if (!keepLayers) showLayerMenu(false)
   lesson()
   highlight()
   createPins()
@@ -326,8 +325,7 @@ function sync(frame = true) {
     if (mode === 0) {
       if (wholeSystem(item.id)) body.state.xray = false
       setSex(item.id)
-      item.parts.forEach((k) => body.state.hidden.delete(k))
-      if (body.located || body.view === 'local') body.state.organs = true
+      if (focus || body.view === 'local') item.parts.forEach((k) => body.state.hidden.delete(k))
     }
     Object.assign(body.state, { id: item.id, mode, focus })
     body.configure()
@@ -338,7 +336,7 @@ function sync(frame = true) {
 function hideDrawers() {
   main.classList.remove('show-info', 'show-list')
   $('#scrim').hidden = true
-  $('#layer-menu').hidden = true
+  showLayerMenu(false)
 }
 function switchMode(next, heartView) {
   if (!ready) return
@@ -375,10 +373,13 @@ function switchMode(next, heartView) {
 function choose(id) {
   if (!entries().some((o) => o.id === id)) return
   if (mode === 0) {
-    if (id === 'skin') body.state.shell = true
-    else if (id === 'skeleton') body.state.bones = true
-    else if (id === 'aorta' || id === 'cava') body.state.vascular = true
-    else body.state.organs = true
+    if (wholeSystem(id)) setPreset(id)
+    else {
+      if (wholeSystem(chosen[0]) && matchPreset(body.state.layers) === chosen[0]) setPreset('combined')
+      const key = layerFor(id)
+      if (body.state.layers[key] < 20) body.state.layers[key] = 100
+    }
+    lookup[id].parts.forEach((k) => body.state.hidden.delete(k))
   }
 
   chosen[mode] = id
@@ -541,19 +542,98 @@ function drawPins() {
     el.querySelector('button').style.transform = `translate(${tx}px,${ty}px) translate(-50%,-50%)`
   }
 }
+// Single source of truth for the catalogue, presets and individual sliders.
+const previous = defaultLayers()
+function setPreset(id) {
+  body.state.layers = defaultLayers(id)
+  body.state.xray = false
+  body.state.hidden.clear()
+  Object.assign(
+    previous,
+    defaultLayers(),
+    Object.fromEntries(Object.entries(body.state.layers).filter(([, v]) => v > 0)),
+  )
+}
+function initLayers() {
+  const icon = {
+    combined: 'Layers3',
+    skin: 'UserRound',
+    muscle: 'BicepsFlexed',
+    skeleton: 'Bone',
+    organs: 'Heart',
+    vascular: 'Activity',
+  }
+  $('#layer-presets').innerHTML = Object.entries(presets)
+    .map(([id, p]) => '<button data-preset="' + id + '">' + ic(icon[id], 17) + p.name + '</button>')
+    .join('')
+  $('#layer-controls').innerHTML = Object.entries(layerNames)
+    .map(
+      ([id, name]) =>
+        '<div class="layer-row" data-row="' +
+        id +
+        '"><button data-layer="' +
+        id +
+        '"><span></span>' +
+        name +
+        '</button>' +
+        '<input type="range" min="0" max="100" step="1" aria-label="' +
+        name +
+        '不透明度" data-opacity="' +
+        id +
+        '"><output></output></div>',
+    )
+    .join('')
+}
 function layers() {
-  $('#layer-menu').innerHTML =
-    Object.entries({ shell: '皮肤轮廓', bones: '骨骼', organs: '内脏器官', vascular: '血管' })
-      .map(
-        ([key, label]) =>
-          '<button data-layer="' +
-          key +
-          '">' +
-          ic(body.state[key] ? 'Eye' : 'EyeOff', 17) +
-          label +
-          '</button>',
-      )
-      .join('') + '<button id="all-visible">恢复全部显示</button>'
+  const values = body.state.layers
+  const preset = matchPreset(values)
+  for (const el of all('[data-preset]')) el.setAttribute('aria-pressed', String(el.dataset.preset === preset))
+  for (const row of all('.layer-row')) {
+    const id = row.dataset.row,
+      value = values[id]
+    const label = row.querySelector('button')
+    const visible = value > 0
+    if (label.getAttribute('aria-pressed') !== String(visible)) {
+      label.setAttribute('aria-pressed', String(visible))
+      label.setAttribute('aria-label', (visible ? '隐藏' : '显示') + layerNames[id])
+      label.querySelector('span').innerHTML = ic(visible ? 'Eye' : 'EyeOff', 16)
+    }
+    const slider = row.querySelector('input')
+    slider.value = value
+    slider.setAttribute('aria-valuetext', value + '%')
+    row.style.setProperty('--strength', value + '%')
+    row.querySelector('output').textContent = value + '%'
+  }
+}
+function showLayerMenu(open) {
+  $('#layer-menu').hidden = !open
+  $('#layers').setAttribute('aria-expanded', String(open))
+  if (open) layers()
+}
+function applyPreset(id) {
+  setPreset(id)
+  const wasWhole = wholeSystem(chosen[0])
+  const isOuter = wholeSystem(id)
+  if (isOuter) chosen[0] = id
+  else if (id === 'vascular') chosen[0] = 'aorta'
+  else if (wasWhole || layerFor(chosen[0]) === 'vascular') chosen[0] = 'heart'
+  const reframe = body.view === 'local'
+  if (reframe) body.view = isOuter || id === 'vascular' ? 'full' : 'torso'
+  sync(reframe)
+  showLayerMenu(true)
+}
+function setStrength(key, value) {
+  const state = body.state
+  const old = state.layers[key]
+  if (old === value) return
+  if (!value) previous[key] = old
+  state.layers[key] = value
+  if (!value && ['organs', 'vascular'].includes(key)) state.xray = false
+  invalidate()
+  body.configure()
+  if (!old || !value) info(true)
+  else createPins()
+  layers()
 }
 let lastJump = 0
 function zoom(f, x, y) {
@@ -561,12 +641,6 @@ function zoom(f, x, y) {
   invalidate()
   const stamp = performance.now()
   if (stamp - lastJump < 650) return
-  if (mode !== 2 && engine.desired <= engine.minSpan + 0.05 && f > 1) {
-    lastJump = stamp
-    switchMode(2)
-    toast('已进入血管内的微观视野')
-    return
-  }
   if (mode === 2 && f > 1 && micro.zoom >= 3.39 && !focus) {
     observe()
     lastJump = stamp
@@ -747,12 +821,13 @@ function bind() {
   })
   on('#vascular-view', () => {
     if (wholeSystem(chosen[0])) {
+      setPreset('combined')
       chosen[0] = 'heart'
     }
     body.state.xray = !body.state.xray
     if (body.state.xray) {
-      body.state.vascular = true
-      body.state.organs = true
+      body.state.layers.vascular = 100
+      body.state.layers.organs = 100
       body.state.hidden.delete('aorta')
       body.state.hidden.delete('cava')
       tags = true
@@ -763,7 +838,10 @@ function bind() {
   function changeView(view) {
     focus = false
     body.view = view
-    if (wholeSystem(chosen[0]) && view !== 'full') chosen[0] = 'heart'
+    if (wholeSystem(chosen[0]) && view === 'local') {
+      chosen[0] = 'heart'
+      setPreset('combined')
+    }
     rotating = false
     $('#spin').classList.remove('active')
     sync()
@@ -775,32 +853,27 @@ function bind() {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
       body.state.sex = sex
-      if (sexFor(chosen[0])) chosen[0] = sex === 'female' ? 'uterus' : 'testis'
+      if (sexFor(chosen[0])) chosen[0] = sex === 'female' ? 'uterus' : 'prostate'
       body.state.hidden.forEach((k) => {
-        if (['uterus', 'ovary_l', 'ovary_r', 'fallopian_tubes', 'prostate', 'testis'].includes(k))
+        if (['uterus', 'ovary_l', 'ovary_r', 'fallopian_tubes', 'prostate'].includes(k))
           body.state.hidden.delete(k)
       })
       sync()
     }
-  on('#layers', () => {
-    layers()
-    $('#layer-menu').hidden = !$('#layer-menu').hidden
+  initLayers()
+  on('#layers', () => showLayerMenu($('#layer-menu').hidden))
+  on('#close-layers', () => showLayerMenu(false))
+  on('#all-visible', () => applyPreset('combined'))
+  on('#layer-presets', (e) => {
+    const b = e.target.closest('[data-preset]')
+    if (b) applyPreset(b.dataset.preset)
   })
-  on('#layer-menu', (e) => {
-    const b = e.target.closest('button')
-    if (!b) return
-    const key = b.dataset.layer
-    if (key) {
-      body.state[key] = !body.state[key]
-      if (key === 'vascular' && !body.state.vascular) body.state.xray = false
-    } else {
-      Object.assign(body.state, { shell: true, bones: true, organs: true, vascular: true, xray: false })
-      body.state.hidden.clear()
-    }
-    body.configure()
-    info()
-    layers()
-    $('#layer-menu').hidden = false
+  on('#layer-controls', (e) => {
+    const key = e.target.closest('[data-layer]')?.dataset.layer
+    if (key) setStrength(key, body.state.layers[key] ? 0 : previous[key])
+  })
+  $('#layer-controls').addEventListener('input', (e) => {
+    if (e.target.dataset.opacity) setStrength(e.target.dataset.opacity, Number(e.target.value))
   })
   on('#collapse', () => {
     if (mobile()) hideDrawers()
@@ -833,8 +906,15 @@ function bind() {
         choose(o.id)
         return
       }
-      const visible = o.parts.some((k) => !body.state.hidden.has(k))
-      for (const k of o.parts) body.state.hidden[visible ? 'add' : 'delete'](k)
+      const visible = !hiddenInBody(o)
+      const key = layerFor(o.id)
+      if (wholeSystem(o.id)) {
+        if (visible) previous[key] = body.state.layers[key]
+        body.state.layers[key] = visible ? 0 : previous[key]
+      } else {
+        if (!body.state.layers[key]) body.state.layers[key] = previous[key]
+        for (const k of o.parts) body.state.hidden[visible ? 'add' : 'delete'](k)
+      }
       if (focus && visible && o === current()) {
         focus = false
         body.state.focus = false
@@ -856,10 +936,15 @@ function bind() {
       }),
   )
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('#layers,#layer-menu')) $('#layer-menu').hidden = true
+    if (!e.target.closest('#layers,#layer-menu,#main3d')) showLayerMenu(false)
   })
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
+    if (e.key === 'Escape' && !$('#layer-menu').hidden) {
+      showLayerMenu(false)
+      $('#layers').focus()
+      return
+    }
     if (e.target.tagName === 'INPUT') {
       if (e.key === 'Escape') {
         $('#search').value = ''

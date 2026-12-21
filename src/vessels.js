@@ -152,7 +152,7 @@ void main(){
   float pulse=enabled*smoothstep(.4,2.7,span.y)*(.42+.58*facing);
   color+=pulse*((.11+.07*accent)*line*tint+(.42+.21*accent)*head*mix(tint,vec3(1.),.73));
   float attach=fade*(1.-smoothstep(1.,max(15.,9.*span.y),span.z));
-  if(root>.5&&alpha>.2)attach=max(attach,1.-smoothstep(7.,33.,span.z));
+  if(root>.5&&alpha>.2&&accent>.0)attach=max(attach,1.-smoothstep(7.,33.,span.z));
   gl_FragColor=vec4(color,max(attach,alpha));
 }`
 
@@ -213,7 +213,7 @@ export class Vasculature {
     }
   }
   show(body) {
-    const { id, focus, mode, vascular, hidden, sex, shell } = body.state
+    const { id, focus, mode, layers, hidden, sex } = body.state
     const cycle = mode === 1
     const local = body.located
     const selected = new Set(),
@@ -237,11 +237,7 @@ export class Vasculature {
       const main = regions[0]
       const sexOnly =
         regions.length === 1 &&
-        (['ovary', 'uterus'].includes(main)
-          ? 'female'
-          : ['testis', 'prostate'].includes(main)
-            ? 'male'
-            : null)
+        (['ovary', 'uterus'].includes(main) ? 'female' : main === 'prostate' ? 'male' : null)
       let alpha = 1
       if (focus || (sexOnly && sexOnly !== sex)) alpha = 0
       else if (cycle) {
@@ -249,12 +245,7 @@ export class Vasculature {
         else if (['aorta', 'cava'].includes(main)) alpha = 0.35
         else if (['arm', 'neck'].includes(main)) alpha = 0.17
         else alpha = 0.063
-      } else if (
-        !vascular ||
-        (id === 'skin' && shell && !hidden.has('skin')) ||
-        (['aorta', 'cava'].includes(main) && hidden.has(main))
-      )
-        alpha = 0
+      } else if (!layers.vascular || (['aorta', 'cava'].includes(main) && hidden.has(main))) alpha = 0
       else if (local) {
         if (selected.has(b)) alpha = 1
         else if (feeders.has(b)) alpha = 1
@@ -264,12 +255,12 @@ export class Vasculature {
         else if (id === 'heart' && ['arm', 'neck'].includes(main)) alpha = 0.69
         else if (feeders.size && ['iliac', 'neck', 'arm'].includes(main)) alpha = 0.34
         else alpha = 0.095
-      } else if (['muscle', 'skeleton'].includes(id)) alpha = 0.15
-      else if (main === 'thorax' || main === 'gluteal') alpha = 0.55
+      } else if (main === 'thorax' || main === 'gluteal') alpha = 0.55
+      if (!cycle) alpha *= layers.vascular / 100
       const feeds =
         (['iliac', 'leg', 'arm', 'neck', 'pelvic'].includes(main) || (type === 'H' && id === 'liver')) &&
         [...b.parents].some((parent) => selected.has(parent) || feeders.has(parent))
-      mesh.material.uniforms.fade.value = local && feeds && alpha < 0.85 ? 0.96 : 0
+      mesh.material.uniforms.fade.value = local && feeds && alpha < 0.85 ? (0.96 * layers.vascular) / 100 : 0
       mesh.visible = alpha > 0
       if (!mesh.visible) continue
       this.visible.add(main)

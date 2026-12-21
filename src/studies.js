@@ -95,10 +95,6 @@ export const catalogue = {
     ['uterus', '所在位置'],
   ],
   prostate: [['prostate', '前列腺及周围结构']],
-  testis: [
-    ['testis', '外部形态'],
-    ['testisCut', '内部剖面'],
-  ],
   skeleton: [
     ['skeleton', '全身'],
     ['skull', '颅骨'],
@@ -145,7 +141,6 @@ const dimensions = {
   cava: 413,
   uterus: 137,
   prostate: 66,
-  testis: 75,
   arterialWall: 38,
   venousWall: 43,
   gutWall: 80,
@@ -156,7 +151,6 @@ const dimensions = {
   bladderCut: 111,
   spleenCut: 112,
   uterusCut: 72,
-  testisCut: 44,
 }
 export const thumb = (id, tab = 0) => {
   const key = catalogue[id]?.[tab]?.[0]

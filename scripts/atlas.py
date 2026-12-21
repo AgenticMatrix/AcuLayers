@@ -1,8 +1,9 @@
 """Build web meshes from BodyParts3D 4.0 and the open-anatomy-3d meshes."""
 import numpy as np
+from neutral_surface import neutral_surface, neighbor_average
+from intestine import wall
 from pathlib import Path
 import zipfile, collections, re, sys
-from scipy import sparse
 import trimesh
 from embreex.rtcore_scene import EmbreeScene
 from embreex.mesh_construction import TriangleMesh
@@ -56,17 +57,22 @@ def occlusion(v,f,norms,rays):
     return count/rays
 def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     if len(sys.argv)>1 and name not in sys.argv[1:]: return
-    if isinstance(mesh,set): mesh=combine(mesh)
+    bands=None
+    if name in ('bowel', 'colon'):
+        mesh,bands=wall(name,mesh,source)
+    elif isinstance(mesh,set): mesh=combine(mesh)
     if num and len(mesh.faces)>num:mesh=mesh.simplify_quadric_decimation(face_count=num)
     mesh.remove_unreferenced_vertices()
     v=np.array(mesh.vertices)
     f=np.array(mesh.faces,dtype=np.int32)
-    a=sparse.coo_matrix((np.ones(len(f)*3),(f.ravel(),np.roll(f,1,axis=1).ravel())),shape=(len(v),len(v))).tocsr()
-    a=a+a.T
-    avg=sparse.diags(1./np.maximum(1,a.sum(1).A1))@a
+    avg=neighbor_average(len(v),f)
     for _ in range(smooth):
         v+=.51*(avg@v-v)
         v-=.48*(avg@v-v)
+    if name == 'skin':
+        v,f=neutral_surface(v,f)
+        mesh=trimesh.Trimesh(v,f,process=False)
+        avg=neighbor_average(len(v),f)
     mesh.vertices=v
     n=np.asarray(mesh.vertex_normals)
     n=n*.64+.36*(avg@n)
@@ -86,6 +92,10 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     if name=='cava':dist=np.where(y>1330,y-1320,1310-y)
     if name=='trunk':dist=35+(y-1334)*.76+(45-z)*.34
     if name in ('pulmA','pulmV'):dist=72+np.sqrt((x-14)**2+((y-1346)*.77)**2+((z-10)*.6)**2)
+    # Colon vertices use the unused vascular distance channel for band
+    # proximity. This survives compression and can be interpolated in studies.
+    if bands is not None:
+        dist=bands.query(v)[0]
     arr=np.zeros((len(v),12),np.uint8)
     arr[:,:6]=np.rint(v*16).astype('<i2').view(np.uint8).reshape(-1,6)
     arr[:,6:9]=np.rint(n*127).astype('i1').view(np.uint8)
@@ -112,8 +122,8 @@ def build():
     bake('hindbrain',group('cerebellum','brainstem'),18000,2,30)
     bake('heart',set('FJ'+str(i) for i in range(2417,2441))&parts['heart'],54000,2,64)
     bake('liver',set('FJ'+str(i) for i in range(2816,2825))&parts['liver'],26000,3,40)
-    bake('bowel',parts['small intestine'],20000,1,58)
-    bake('colon',parts['large intestine'],26000,2,50)
+    bake('bowel',parts['small intestine'],0,1,58)
+    bake('colon',parts['large intestine'],0,1,50)
     bake('bronchi',group('right lung','left lung','bronchus')-group('artery','vein','pulmonary artery','pulmonary vein'),18500,2,16)
     bake('trachea',parts['trachea'],0,2,20)
     bake('crown',group('coronary artery'),11500,1,10,True)
@@ -125,7 +135,7 @@ def build():
     bake('aorta',parts['aorta']-group('arch of aorta','ascending aorta'),5000,1,10,True)
     for k,n in [('kidney','kidney'),('adrenal','adrenal gland'),('bladder','urinary bladder'),('pancreas','pancreas'),('thymus','thymus'),('stomach','stomach'),('gall','gallbladder'),('food','esophagus'),('ureter','ureter'),('prostate','prostate')]:
         if parts[n]&files.keys():bake(k,parts[n],14000,1,30)
-    for k in ['spleen','testis','pituitary gland']:
+    for k in ['spleen','pituitary gland']:
         if parts[k]&files.keys():bake(k.split()[0],parts[k],9000,1,24)
     for k in ['uterus','ovary_l','ovary_r','fallopian_tubes']:
         bake(k,raw(k,'female'),10000,1,20)

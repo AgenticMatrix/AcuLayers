@@ -4,6 +4,7 @@ await encoder.ready
 const manifest = {}
 const chunks = []
 for (const file of fs.readdirSync('work/processed').sort()) {
+  if (file === 'testis.bin') continue // Skip stale output from older builds.
   const buf = fs.readFileSync('work/processed/' + file)
   const n = buf.readUInt32LE(),
     k = buf.readUInt32LE(4)

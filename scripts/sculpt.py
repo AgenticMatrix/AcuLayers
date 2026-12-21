@@ -81,17 +81,21 @@ def tube(path,r,kind,n=18,steps=0,rings=None,ridge=0,openend=False):
             ff=grid(len(levels),n)
             emit(vv,ff[:,::sign],kind,np.repeat([0,0,0,.23,.72,1,1],n))
     return points
-def read(name):
+def read(name,attributes=None):
     with open(P/(name+'.base'),'rb') as fp:
         n,k=np.fromfile(fp,'<u4',2)
-        v=np.fromfile(fp,'<i2',n*6).reshape(-1,6)[:,:3].astype(float)/16
+        raw=np.fromfile(fp,'<i2',n*6).reshape(-1,6)
+        v=raw[:,:3].astype(float)/16
+        if name=='colon' and attributes is not None:
+            attributes['band']=raw[:,5].view('<u2')/32
         f=np.fromfile(fp,'<i4',k).reshape(-1,3)
     return v,f
 def atlas(name,kind,levels=2,tilt=(0,0,0),grain=0,scale=1,offset=0):
-    v,f=read(name)
+    attributes={}
+    v,f=read(name,attributes)
     v=((v-(v.max(0)+v.min(0))/2)*scale)@rot(tilt)
     for _ in range(levels):
-        v,f=trimesh.remesh.subdivide(v,f)
+        v,f,attributes=trimesh.remesh.subdivide(v,f,vertex_attributes=attributes)
         links=adj(v,f,False)
         avg=sparse.diags(1/np.maximum(1,links.sum(1).A1))@links
         for j in range(3):
@@ -100,7 +104,15 @@ def atlas(name,kind,levels=2,tilt=(0,0,0),grain=0,scale=1,offset=0):
     if grain:
         q=max(np.ptp(v,axis=0))
         v+=normals(v,f)*(grain*(wave(v,q/25)+wave(v,q/77)*.35))[:,None]
-    emit(v+offset,f,kind)
+    relief=0
+    if 'band' in attributes:
+        distance=attributes['band']
+        for _ in range(2):
+            distance=.5*distance+.5*(avg@distance)
+        relief=np.clip((3.4-distance)/2.4,0,1)
+        relief=relief*relief*(3-2*relief)
+        v+=normals(v,f)*(.78*relief[:,None])
+    emit(v+offset,f,kind,relief)
     return pieces[-1]
 def adj(v,f,weighted=True):
     a=np.sort(np.vstack((f[:,[0,1]],f[:,[1,2]],f[:,[0,2]])),1)

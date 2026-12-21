@@ -68,7 +68,7 @@ try {
   }
   console.log('TOTAL', views, labels, 'ERRORS', errors)
   assert.equal(errors.length, 0)
-  assert.equal(views, 57)
+  assert.equal(views, 55)
 } finally {
   await b.close()
 }

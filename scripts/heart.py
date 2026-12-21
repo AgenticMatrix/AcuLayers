@@ -63,6 +63,9 @@ for key,slug in targets:
     if key in options:
         pos-=(pos.max(0)+pos.min(0))/2
         pos*=200/np.ptp(pos,axis=0).max()
+    if key == 'muscle':
+        from neutral_surface import neutral_muscle
+        fascia = neutral_muscle(pos,normals,f)
     ao = occlusion(pos,normals,f)
     print(key,len(f),pos.min(0),pos.max(0),ao.mean(),flush=True)
     # 16-byte stride, millimetre positions encoded at 1/256 mm.
@@ -72,6 +75,8 @@ for key,slug in targets:
     out[:,6:9]=np.rint(normals*127).astype('i1').view('u1')
     out[:,9]=np.rint(ao*255)
     out[:,10:14]=np.ascontiguousarray(np.rint(v[:,6:8]*65535),dtype='<u2').view('u1')
+    if key == 'muscle':
+        out[:,14] = np.rint(fascia * 127)
     out.tofile(work/(key+'.verts'))
     f.tofile(work/(key+'.index'))
     for i,texture in enumerate(gltf['textures']):

@@ -19,6 +19,10 @@ for (const path of paths) {
   }
   assert.equal(path.outward, ['A', 'P'].includes(path.type) || (path.type === 'H' && path.region === 'liver'))
 }
+assert(!paths.some((p) => p.region.includes('testis')))
+for (const branch of paths.filter((p) => p.region === 'pelvic')) {
+  assert(paths.some((p) => p.region === 'bladder' && p.from === branch.points.at(-1)))
+}
 const roots = paths.filter((p) => !p.from).map((p) => p.type)
 assert.deepEqual(roots.sort(), [...'AAAAHPPRRRRVV'])
 for (const [name, pair] of Object.entries({
@@ -30,7 +34,7 @@ for (const [name, pair] of Object.entries({
   stomach: 'AH',
   bowel: 'AH',
   colon: 'AH',
-  testis: 'AV',
+  prostate: 'AV',
   ovary: 'AV',
   uterus: 'AV',
   brain: 'AV',

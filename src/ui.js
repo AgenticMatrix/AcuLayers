@@ -7,6 +7,9 @@ import {
   Maximize,
   Minimize,
   Layers3,
+  Bone,
+  BicepsFlexed,
+  UserRound,
   Search,
   ChevronLeft,
   ChevronRight,
@@ -41,6 +44,9 @@ const icons = {
   Maximize,
   Minimize,
   Layers3,
+  Bone,
+  BicepsFlexed,
+  UserRound,
   Search,
   ChevronLeft,
   ChevronRight,
@@ -117,13 +123,19 @@ export function buildUI() {
     <div id="toast"></div>
     <div id="tools" class="panel">
       ${tool('minus', 'Minus', '缩小')}<button id="percent" data-tip="恢复默认缩放">100%</button>${tool('plus', 'Plus', '放大')}
-      <i></i>${tool('fit', 'PersonStanding', '查看全身')}${tool('spin', 'Rotate3d', '自动旋转')}${tool('tags', 'Tags', '显示或隐藏标注', 'active')}${tool('layers', 'Layers3', '图层设置')}
+      <i></i>${tool('fit', 'PersonStanding', '查看全身')}${tool('spin', 'Rotate3d', '自动旋转')}${tool('tags', 'Tags', '显示或隐藏标注', 'active')}<button id="layers" aria-label="图层设置" aria-controls="layer-menu" aria-expanded="false">${ic('Layers3', 18)}<span>图层</span>${ic('ChevronDown', 13)}</button>
       <i></i>${tool('reset', 'RotateCcw', '重置视角')}
-      <div id="layer-menu" class="popover" hidden></div>
     </div>
     <button id="back" class="panel" hidden>${ic('ArrowLeft', 16)}<span>返回人体</span></button>
     <button id="deeper" hidden>进入血管 ${ic('ArrowRight', 16)}</button>
   </div>
+  <section id="layer-menu" class="panel" aria-label="人体图层" hidden>
+    <div class="heading"><h2>${ic('Layers3', 18)}人体图层</h2>${tool('close-layers', 'X', '关闭图层设置', '', 17)}</div>
+    <div id="layer-presets" role="group" aria-label="展示状态"></div>
+    <div class="layer-caption"><span>图层</span><span>不透明度</span></div>
+    <div id="layer-controls"></div>
+    <button id="all-visible">${ic('RotateCcw', 14)}恢复默认图层</button>
+  </section>
   <aside id="catalogue" class="panel">
     <div class="heading"><h2><span id="cat-icon">${ic('Layers3', 20)}</span><span id="cat-title">器官目录</span></h2>${tool('collapse', 'PanelLeftClose', '收起目录', 'muted', 18)}</div>
     <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"><kbd>/</kbd></label></div>
@@ -157,10 +169,11 @@ export function buildUI() {
   <div class="heading"><h2>${ic('BookOpen', 21)}使用指南</h2>${tool('close', 'X', '关闭')}</div>
   <section>${ic('Move', 22)}<div><b>转动与缩放</b><p>拖动旋转，滚轮或双指缩放。按住 Shift 或鼠标右键拖动平移。点击底部人形按钮查看全身。</p></div></section>
   <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部可切换全身、躯干、定位和两组盆腔结构。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 搜索。</p></div></section>
+  <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>点击底部「图层」切换综合、皮肤、肌肉、骨骼、内脏或血管。点击眼睛可以单独开关，拖动滑块调整不透明度。定位器官时外层会自动淡化。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
-  <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>持续放大模型或点击微观细胞，观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
+  <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
-    <p>人体外轮廓以成年男性为参考。盆腔可切换两组生殖器官，女性盆腔为相对位置示意。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
+    <p>体表采用平滑的教学轮廓，省略外生殖器。两种盆腔视图展示各自的内部结构，女性盆腔为相对位置示意。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>
     <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。搏动为示意动画，瓣膜保持展示姿态。</p>
     <p>BodyParts3D © The Database Center for Life Science · HuBMAP Human Reference Atlas · MakeHuman (CC0) · <a href="https://github.com/MervinR07/open-anatomy-3d" target="_blank" rel="noopener">open-anatomy-3d</a>。模型经重组、简化及着色，遵循 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。<a href="${window.__credits || './models/ATTRIBUTION.md'}" target="_blank">完整署名</a></p>

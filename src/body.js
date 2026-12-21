@@ -4,6 +4,7 @@ import { Vasculature } from './vessels'
 import { heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
+import { defaultLayers, outerLayers } from './layers'
 
 const vec = (...p) => new T.Vector3(...p)
 const clamp = T.MathUtils.clamp
@@ -11,26 +12,6 @@ const pivot = vec(19, 1303, 25)
 const beats = (t) => Math.pow(0.5 + 0.5 * Math.sin(Math.PI * 2 * (1.2 * t - 0.14)), 3)
 const cardiac = ['heart', 'crown', 'cardiac']
 const defaultPins = ['brain', 'lung', 'heart', 'liver', 'stomach', 'kidney', 'bowel']
-const deep = [
-  'pancreas',
-  'kidney',
-  'spleen',
-  'gall',
-  'adrenal',
-  'pituitary',
-  'food',
-  'hindbrain',
-  'ureter',
-  'thymus',
-  'spinal',
-  'bladder',
-  'prostate',
-  'ovary',
-  'uterus',
-  'cava',
-  'aorta',
-  'diaphragm',
-]
 function sprite() {
   const c = document.createElement('canvas')
   c.width = c.height = 128
@@ -76,13 +57,31 @@ export class Body {
     this.detailHeart = heartMesh(hearts.heart)
     this.detailHeart.name = 'heart'
     this.root.add(this.detailHeart)
-    this.socket = material('skin', 'bone')
-    this.socket.uniforms.base.value.setRGB(0.22, 0.44, 0.67)
-    this.shell = material('skin', 'shell')
-    this.bone = material('skeleton', 'bone')
-    this.realEyes = this.nodes.eyes.material
-    this.solid = material('skin')
-    this.skeletal = material('skeleton')
+    // Each transparent layer needs only its closest surface. A depth pass
+    // prevents stacked muscle groups and overlapping ribs from turning opaque.
+    this.depthPasses = {}
+    const depthMaterial = new T.ShaderMaterial({
+      vertexShader: this.nodes.skin.material.vertexShader,
+      fragmentShader: 'void main(){gl_FragColor=vec4(0.);}',
+      uniforms: { expand: { value: 0 } },
+      colorWrite: false,
+      transparent: true,
+      depthWrite: true,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+    })
+    for (const [key, layer] of Object.entries({ ...outerLayers, skull: 'bones' })) {
+      const m = this.nodes[key]
+      m.material.dispose()
+      m.material = material(key, layer === 'shell' ? 'shell' : 'anatomy')
+      const mask = new T.Mesh(m.geometry, depthMaterial)
+      this.depthPasses[key] = mask
+      m.renderOrder = { bones: 23, muscle: 25, shell: 27 }[layer]
+      mask.renderOrder = m.renderOrder - 1
+      m.material.depthWrite = false
+      m.material.depthTest = true
+      this.root.add(mask)
+    }
     this.halo = sprite()
     this.root.add(this.halo)
     this.angles = new T.Vector2()
@@ -101,10 +100,7 @@ export class Body {
       focus: false,
       hidden: new Set(),
       flow: true,
-      bones: true,
-      shell: true,
-      organs: true,
-      vascular: true,
+      layers: defaultLayers(),
       xray: false,
     }
     this.configure()
@@ -112,7 +108,8 @@ export class Body {
   resize(w, h) {
     this.width = w
     this.height = h
-    this.home = Math.max((1000 * h) / Math.max(h - 182, 190), ((w < 550 ? 650 : 630) * h) / w)
+    const margin = h < 372 ? 134 : 182
+    this.home = Math.max((1000 * h) / Math.max(h - margin, 105), ((w < 550 ? 650 : 630) * h) / w)
     if (!this.manual) this.frame(false)
   }
   frame(animate = true) {
@@ -150,7 +147,7 @@ export class Body {
       const size = box.getSize(vec())
       box.getCenter(this.target)
       this.desired = Math.max(size.y * 1.68, (size.x * 1.58 * this.height) / this.width, size.z * 1.55, 34)
-    } else if (this.view === 'full' || ['skeleton', 'muscle', 'skin'].includes(id)) {
+    } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
     } else if (this.located) {
@@ -187,11 +184,10 @@ export class Body {
           uterus: 232,
           ovary: 204,
           prostate: 172,
-          testis: 247,
         }[id] || 440
-      const paired = ['kidney', 'adrenal', 'ovary', 'testis', 'ureter', 'lung', 'eyes'].includes(id)
+      const paired = ['kidney', 'adrenal', 'ovary', 'ureter', 'lung', 'eyes'].includes(id)
       const centre = this.bounds(id).getCenter(vec())
-      this.target.set(paired ? 0 : centre.x, id === 'testis' ? 817 : id === 'ovary' ? 879 : centre.y, z)
+      this.target.set(paired ? 0 : centre.x, id === 'ovary' ? 879 : centre.y, z)
       this.desired = extent * Math.max(1, (this.height / this.width) * 0.84)
     }
     if (!animate) {
@@ -202,10 +198,11 @@ export class Body {
     this.start = !mode && !focus && !this.located ? this.home : this.desired
   }
   fit() {
-    const top = this.state.mode === 0 ? 90 : 32
-    const bottom = this.width < 550 ? 127 : 99
+    const compact = this.height < 440
+    const top = this.state.mode === 0 ? (compact ? 62 : 90) : 32
+    const bottom = compact ? 64 : this.width < 550 ? 127 : 99
     this.desired = Math.max(
-      (1724 * this.height) / Math.max(this.height - top - bottom, 160),
+      (1724 * this.height) / Math.max(this.height - top - bottom, 90),
       (790 * this.height) / this.width,
     )
     this.target.set(0, 860 + (this.desired * (top - bottom) * 0.5) / this.height, 0)
@@ -220,13 +217,12 @@ export class Body {
       cava: [-32, 1386, 28],
       brain: [0, 1662, 55],
       hindbrain: [18, 1585, -70],
-      testis: [-17, 782, 61],
       prostate: [5, 859, 8],
       uterus: [-4, 881, -17],
       ovary: [33, 882, -19],
       bladder: [0, 890, 34],
       thyroid: [14, 1458, 14],
-      eyes: [31, 1590, 74],
+      eyes: [31, 1593, 58],
       gall: [-46, 1149, 65],
       tongue: [0, 1525, 58],
       pancreas: [17, 1122, 35],
@@ -252,128 +248,39 @@ export class Body {
     return box
   }
   configure() {
-    const { id, mode, focus, hidden, bones, shell, organs: show, vascular } = this.state
+    const { id, mode, focus, hidden, layers, xray } = this.state
     const cycle = mode === 1
     const selected = lookup[id].parts
-    const female = this.state.sex === 'female'
-    const dim = this.located || deep.includes(id)
-    for (const [k, m] of Object.entries(this.nodes)) {
-      let opacity = 1,
-        depthWrite = true,
-        depthTest = true,
-        order = 1
-      const stub = ['topA', 'topV', 'pBase'].includes(k)
-      const active = !cycle && (selected.includes(k) || (stub && focus && id === 'heart'))
-      const vessel = vessels.includes(k)
-      if ((vessel || stub) && !focus) {
-        m.visible = false
+    for (const [key, m] of Object.entries(this.nodes)) {
+      const mask = this.depthPasses[key]
+      if (mask) {
+        const layer = key === 'skull' ? 'bones' : outerLayers[key]
+        let strength = layers[layer] / 100
+        if (cycle) strength = { shell: 0.33, bones: 0.048, muscle: 0 }[layer]
+        else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
+        else if (this.located || xray) {
+          const fade = layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
+          strength *= xray ? fade * 0.6 : fade
+        }
+        m.visible = strength > 0
+        mask.visible = m.visible
+        m.material.uniforms.alpha.value = strength
+        m.material.uniforms.context.value = cycle || this.located || xray ? 0 : 1
+        if (layer === 'shell')
+          m.material.uniforms.cover.value = cycle || this.located || xray ? 0 : layers.muscle / 100
         continue
       }
-      const bone = k === 'skeleton' || k === 'skull'
-      const isSurface = k === 'skin'
-      const isLung = k.startsWith('lung')
-      const isCore = k === 'heart'
-      if (isSurface) m.material = active ? this.solid : this.shell
-      if (k === 'eyes') m.material = active ? this.realEyes : this.socket
-      if (bone) m.material = active ? this.skeletal : this.bone
-      if (!active) {
-        if (['uterus', 'fallopian_tubes', 'ovary_l', 'ovary_r'].includes(k) && !female) opacity = 0
-        if (['testis', 'prostate'].includes(k) && female) opacity = 0
-        if (['muscle', 'eyes', 'tongue', 'diaphragm', 'thymus', 'spinal'].includes(k)) opacity = 0
-        if (k === 'eyes' && shell) {
-          opacity = 0.95
-          order = 3
-        }
-        if (isLung) {
-          opacity = 0.92
-          order = 8
-          depthWrite = false
-        }
-        if (isSurface) {
-          opacity = shell ? 0.95 : 0
-          order = 40
-          depthWrite = false
-          depthTest = false
-        }
-        if (bone) {
-          opacity = bones ? (k === 'skull' ? 0.032 : 0.082) : 0
-          order = 23
-          depthWrite = false
-          depthTest = false
-        }
-        if (vessel) {
-          order = 4
-          if (!vascular) opacity = 0
-          if (k === 'artery' || k === 'vein') opacity *= 0.87
-        }
-        if (!show && !bone && !vessel && !isSurface && k !== 'eyes') opacity = 0
-      }
-      if (cycle) {
-        if (isSurface || bone || k === 'eyes') opacity *= 0.72
-        else if (isCore) {
-          opacity = 0.91
-          order = 1
-        } else if (opacity > 0) {
-          opacity = isLung ? 0.13 : 0.055
-          depthWrite = false
-          order = 0
-        }
-      } else if (focus) {
-        if (!active) opacity = 0
-        if (id === 'lung' && isLung) {
-          opacity = 0.92
-          order = 6
-          depthWrite = false
-        }
-        if (vessel) order = 5
-      } else if (active) {
-        if (dim || ['skeleton', 'muscle', 'skin', 'eyes', 'tongue'].includes(id)) {
-          order = 21
-        }
-        if (isLung) {
-          opacity = 0.93
-          order = 7
-          depthWrite = false
-        }
-        if (vessel && !dim) order = 5
-      } else if (
-        (dim || ['skeleton', 'muscle', 'skin', 'eyes', 'tongue'].includes(id)) &&
-        !isSurface &&
-        !bone
-      ) {
-        opacity *= 0.4
-        depthWrite = false
-      }
-      if (stub && !active) opacity = 0
-      if (!focus && id === 'skin' && !active && shell && !hidden.has('skin')) opacity = 0
-      if (!focus && id === 'skeleton' && !active && !isSurface) opacity *= 0.25
-      if (!focus && id === 'muscle' && !active && !isSurface) opacity *= 0.28
-      if (!cycle && !focus) {
-        if (
-          (!show && !vessel && !bone && !isSurface && k !== 'eyes') ||
-          (!bones && bone) ||
-          (!shell && isSurface) ||
-          (!vascular && vessel)
-        )
-          opacity = 0
-      }
-      if (this.located && !active) {
-        if (vessel) {
-          opacity *= 0.26
-          depthWrite = false
-        }
-        if (isSurface) opacity *= 0.26
-        if (bone) opacity *= 0.74
-      }
-      if (!cycle && hidden.has(k)) opacity = 0
-      const mat = m.material
-      m.visible = !!opacity
-      mat.uniforms.alpha.value = opacity
-      mat.uniforms.glow.value = active && !focus ? 0.34 : 0
-      mat.uniforms.expand.value = vessel ? 0.12 : 0
-      mat.depthWrite = depthWrite
-      mat.depthTest = depthTest
-      m.renderOrder = order
+      // The assembled studies and the registered vessel tree replace the
+      // individual atlas meshes. Keep the originals for isolated fallbacks.
+      const active = selected.includes(key)
+      const fallback = focus && !this.study && !this.studyingHeart && active
+      const core = key === 'heart' && !focus && (cycle || (layers.organs > 0 && !hidden.has(key)))
+      m.visible = Boolean(fallback || core)
+      if (!m.visible) continue
+      m.material.uniforms.alpha.value = core && !cycle ? layers.organs / 100 : 1
+      m.material.uniforms.glow.value = 0
+      m.material.uniforms.expand.value = 0
+      m.renderOrder = 1
     }
     this.network.show(this)
     const detailed = this.studyingHeart
@@ -389,17 +296,14 @@ export class Body {
       mesh.geometry = detailed ? model.high : model.low
       mesh.position.fromArray(heartOrigin)
       mesh.scale.setScalar(detailed ? 1 : heartScale)
-      mesh.material.uniforms.alpha.value =
-        detailed || cycle || id === 'heart'
-          ? 1
-          : this.located
-            ? id === 'lung'
-              ? 0.86
-              : 0.19
-            : this.nodes.heart.material.uniforms.alpha.value
-      if (!cycle && !detailed && ['aorta', 'cava'].includes(id)) mesh.material.uniforms.alpha.value = 0.56
-      if (this.state.xray && inBody && !cycle && id !== 'heart')
-        mesh.material.uniforms.alpha.value = id === 'lung' ? 0.65 : 0.24
+      let alpha = 1
+      if (!cycle && !detailed) {
+        if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
+        if (['aorta', 'cava'].includes(id)) alpha = 0.56
+        if (xray && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
+        alpha *= layers.organs / 100
+      }
+      mesh.material.uniforms.alpha.value = alpha
       mesh.material.side = mesh.material.uniforms.alpha.value < 1 ? T.FrontSide : T.DoubleSide
       mesh.material.uniforms.glow.value = !detailed && id === 'heart' ? 0.28 : 0
       mesh.material.depthWrite = mesh.material.uniforms.alpha.value >= 0.85
@@ -418,6 +322,7 @@ export class Body {
       !cycle &&
       !focus &&
       !!lookup[id].point &&
+      (!this.covered || Boolean(outerLayers[id])) &&
       (this.assembly.visible.has(id) ||
         (this.network.visible.has(id) && ['aorta', 'cava'].includes(id)) ||
         selected.some((k) => this.nodes[k].visible) ||
@@ -515,12 +420,17 @@ export class Body {
         side,
       }))
     }
-    const pelvic =
-      this.state.sex === 'female' ? ['bladder', 'uterus', 'ovary'] : ['bladder', 'prostate', 'testis']
+    const pelvic = this.state.sex === 'female' ? ['bladder', 'uterus', 'ovary'] : ['bladder', 'prostate']
     let ids
     if (this.located) {
       ids = pelvic.includes(id) ? [id, ...pelvic.filter((key) => key !== id)] : [id]
-    } else if (['skeleton', 'muscle', 'skin'].includes(id)) {
+    } else if (!this.state.xray && this.state.layers.shell === 100) {
+      ids = ['skin']
+    } else if (!this.state.xray && this.state.layers.muscle === 100) {
+      ids = ['muscle']
+    } else if (this.state.layers.organs < 20 && this.state.layers.vascular > 0) {
+      ids = ['aorta', 'cava']
+    } else if (outerLayers[id] && this.nodes[id].visible) {
       ids = [id]
     } else {
       ids = [...new Set([id, ...defaultPins, ...pelvic])]
@@ -536,9 +446,9 @@ export class Body {
       .map((key) => ({
         ...lookup[key],
         point: this.anchor(key),
-        side: { bladder: -1, prostate: 1, testis: -1, uterus: -1, ovary: 1 }[key],
+        side: { bladder: -1, prostate: 1, uterus: -1, ovary: 1 }[key],
       }))
-    if (this.state.xray && this.state.vascular && labels.length) {
+    if (this.state.xray && this.state.layers.vascular && labels.length) {
       const pins = vesselPins(id, this.located).filter(
         (p) =>
           !(
@@ -553,7 +463,12 @@ export class Body {
     }
     return labels
   }
+  get covered() {
+    const { layers, xray } = this.state
+    return !this.located && !xray && (layers.shell === 100 || layers.muscle === 100)
+  }
   pick(x, y) {
+    if (this.covered) return
     const ray = new T.Raycaster()
     ray.setFromCamera({ x: (x / this.width) * 2 - 1, y: 1 - (y / this.height) * 2 }, this.camera)
     const hits = ray.intersectObjects(

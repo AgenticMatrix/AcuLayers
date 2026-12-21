@@ -9,6 +9,7 @@ from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
 from neutral_surface import neighbor_average
+from auricle import concha_tone, ear_coordinates, sculpt_ears
 
 
 def ramp(x, a, b):
@@ -16,12 +17,14 @@ def ramp(x, a, b):
     return u * u * (3 - 2 * u)
 
 
-def target_spacing(v, outer_ear):
+def target_spacing(v, ear_spacing):
     """Maximum edge length in each region, in millimetres."""
     x, y, z = v.T
-    if outer_ear:
-        ear = (abs(x) > 63) & (z > -35) & (z < 8) & (y > 1535) & (y < 1605)
-        return np.where(ear, 1.25, np.inf)
+    if ear_spacing:
+        _, _, r = ear_coordinates(y, z)
+        return np.where(
+            (abs(x) > 43) & (r < 1.65), ear_spacing + 0.65 * ramp(r, 1.25, 1.57), np.inf
+        )
     face = (y > 1495) & (y < 1641) & (z > 38) & (abs(x) < 63)
     ear = (y > 1521) & (y < 1624) & (z > -53) & (z < 8) & (abs(x) > 46)
     detail = (
@@ -35,10 +38,10 @@ def target_spacing(v, outer_ear):
     return np.where(face, np.where(detail, 1.0, 2.7), np.where(ear, spacing, np.inf))
 
 
-def refine(v, f, outer_ear=False):
+def refine(v, f, ear_spacing=None):
     # Split locally, bisecting shared edges on both incident triangles.
     for _ in range(20):
-        size = target_spacing(v, outer_ear)
+        size = target_spacing(v, ear_spacing)
         idx = np.flatnonzero(np.isfinite(size)[f].any(1))
         tri = f[idx]
         edges = np.sort(np.stack((tri, np.roll(tri, -1, axis=1)), axis=2), axis=2)
@@ -151,52 +154,27 @@ def sculpt(p):
     # Keep a soft tissue margin above the frontal bone.
     x, y, z = p.T
     v[:, 2] += 2.15 * g((y - 1654) / 17) * g(x / 56) ** 0.5 * ramp(z, 19, 52)
-    # Pinna relief on the two sides of the same continuous mesh.
-    a = abs(x)
-    mask = (a > 44) & (y > 1526) & (y < 1623) & (z > -55) & (z < 8)
-    a, y, z = a[mask], y[mask], z[mask]
-    h = (y - 1569) / 35
-    u = (z + 21 + 6 * h) / (18 + 3.2 * h)
-    r = np.sqrt((h + 0.02 * u) ** 2 + u * u)
-    pad = ramp(r, 1.13, 0.5)
-    helix = 86.8 + 7.3 * h - 7.3 * h * h
-    ear = (helix - 6.3 - a - 4.2 * u) * pad
-    ear += 5.75 * g((r - 0.74) / 0.17) * ramp(h, -0.82, -0.42)
-    ear += 4.6 * g((r - 0.45) / 0.145) * ramp(u, 0.32, -0.14)
-    ear += 2.1 * g((u - 0.12) / 0.125) * g((h - 0.47) / 0.21)
-    ear -= 7.2 * g((u - 0.07) / 0.33) * g((h + 0.04) / 0.30)
-    ear += 4.0 * g((u - 0.48) / 0.2) * g((h + 0.09) / 0.21)
-    ear += 4.7 * g((h + 0.58) / 0.36) * g(u / 0.55)
-    # Roll the front edge into the cheek and expose the concha from the front.
-    ear *= 1 - 0.85 * ramp(u, -0.36, 0.61) * ramp(h, -0.79, -0.26)
-    ear *= ramp(a, 44, 58) * ramp(h, 1.03, 0.53) * ramp(h, -1.07, -0.63)
-    v[mask, 2] += 0.34 * ear
-    v[mask, 0] += np.sign(x[mask]) * ear
     return v
 
 
-def ear_folds(v, faces):
-    # The ear has stretched sideways. Redistribute long triangles across
-    # its anterior face before carving the rim and bowl into that surface.
-    v, faces = refine(v, faces, outer_ear=True)
-    avg = neighbor_average(len(v), faces)
+def relax_ears(v, faces, inner, outer, steps, strength=0.5):
     x, y, z = v.T
-    weight = (
-        ramp(abs(x), 63, 70)
-        * ramp(z, -36, -26)
-        * ramp(z, 5, -6)
-        * ramp(y, 1536, 1549)
-        * ramp(y, 1605, 1592)
-    )[:, None]
-    for _ in range(6):
-        v += 0.43 * weight * (avg @ v - v)
-    h = (y - 1568) / 26
-    u = (abs(x) - 77.3 - 4.1 * h) / 10.7
-    r = np.hypot(u, h)
-    rim = 3.9 * g((r - 0.83) / 0.17) * ramp(u, -0.9, -0.25)
-    bowl = 4.0 * g((u + 0.19) / 0.41) * g((h + 0.07) / 0.39)
-    ridge = 2.1 * g((r - 0.39) / 0.17) * ramp(u, -0.46, 0.18)
-    v[:, 2] += weight[:, 0] * (rim + ridge - bowl)
+    _, _, r = ear_coordinates(y, z)
+    weight = (ramp(abs(x), 40, 51) * ramp(r, outer, inner))[:, None]
+    avg = neighbor_average(len(v), faces)
+    for _ in range(steps):
+        v += strength * weight * (avg @ v - v)
+
+
+def ear_folds(v, faces):
+    # Redistribute vertices before curling the rim, then split the edges
+    # stretched around its underside and blend the attachment into the scalp.
+    v, faces = refine(v, faces, ear_spacing=0.78)
+    relax_ears(v, faces, 1.3, 1.69, 9, 0.46)
+    sculpt_ears(v)
+    relax_ears(v, faces, 1.46, 1.83, 6)
+    v, faces = refine(v, faces, ear_spacing=1.32)
+    relax_ears(v, faces, 1.44, 1.8, 11)
     return v, faces
 
 
@@ -234,7 +212,7 @@ def face_tone(v):
     vermilion = ramp(t - upper, 3.2, -2) * ramp(t + lower, -2, 1)
     pigment += 0.55 * g(t / 1.13) * ramp(a, 27, 21)
     pigment += (0.18 + 0.10 * ramp(t, -2, 2)) * vermilion * ramp(a, 26, 19)
-    return np.clip(pigment, 0, 1) * ramp(z, 46, 59)
+    return np.clip(pigment, 0, 1) * ramp(z, 46, 59) + concha_tone(a, y, z)
 
 
 def fit_contour(v):

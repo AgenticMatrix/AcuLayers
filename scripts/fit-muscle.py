@@ -133,6 +133,13 @@ def pose(p):
     body[:, 0] += face * 3 * orbit * np.tanh(x/14)
     body[:, 2] += face * (4 + 8*orbit)
     fit_contour(body)
+
+    # Seed the muscle study below the scalp at the ear roots. Otherwise a
+    # closest-point fit can snap adjacent vertices to opposite sides of the
+    # free rim and leave triangles crossing the groove behind the ear.
+    ears = ramp(y, 1519, 1541) * ramp(y, 1620, 1601) * ramp(z, -56, -40) * ramp(z, 0, -14)
+    temple = np.interp(y, [1540, 1555, 1569, 1590, 1602], [57, 57, 61.3, 68, 70])
+    body[:, 0] -= np.sign(x) * ears * .83 * np.logaddexp(0, abs(x)-temple)
     return body
 
 
@@ -198,6 +205,16 @@ def register(v, faces):
     outside = d > -.05
     n = p[outside]-target[outside]
     p[outside] -= n*(1.+.05/np.where(abs(d[outside])>1e-9, d[outside], 1.))[:, None]
+
+    # Behind each ear a fold in the muscle can intersect a skull triangle
+    # even when all skull vertices are inside. Check the reverse distance
+    # here, limiting the lateral correction by the space under the skin.
+    x, y, z = p.T
+    roots = (abs(x)>49) & (abs(y-1575)<28) & (abs(z+34)<20)
+    depth = distance(p[roots], atlas('skull'))[0]
+    lift = np.clip(1.12*(1.2-depth), 0., np.maximum(0., -d[roots]-.64))
+    lift *= ramp(abs(z[roots]+34), 20, 11)*ramp(abs(y[roots]-1575), 28, 16)
+    p[roots, 0] += np.sign(x[roots])*lift
     return p
 
 

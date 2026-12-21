@@ -325,6 +325,14 @@ const offsets = {
   spleen: { 脾动脉: -0.052, 脾静脉: 0.065 },
   eyesSide: { 眼外肌: -0.08, 视神经: 0.04 },
 }
+// Front view in the registered stance. The pectoral label sits above the
+// newly visible gland rather than on its anterior surface.
+notes.femaleMuscle = [
+  notes.muscle[0],
+  ['胸大肌', 54, 21, notes.muscle[1][3]],
+  ['乳腺组织', -46, 27, '金黄色表示乳腺与周围脂肪组织，位于胸大肌的前方。'],
+  ...notes.muscle.slice(2),
+]
 export const annotations = Object.fromEntries(
   Object.entries(notes).map(([key, arr]) => [
     key,

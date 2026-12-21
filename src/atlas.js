@@ -203,9 +203,10 @@ const vShader = `
 attribute vec2 surface;
 varying vec3 vN, vP;
 varying vec2 vS;
-uniform float expand;
+uniform float expand, female;
 void main(){
   vP=position;
+  vP.y+=female*(97.+(position.y-1623.)/9.);
   vS=surface;
   vN=normalMatrix*normal;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*expand,1.);
@@ -316,6 +317,7 @@ export function material(k, type = 'normal') {
       clock: { value: 0 },
       signDir: { value: inward.includes(k) ? -1 : 1 },
       expand: { value: 0 },
+      female: { value: 0 },
     },
     side: type === 'shell' ? T.FrontSide : T.DoubleSide,
     transparent: true,

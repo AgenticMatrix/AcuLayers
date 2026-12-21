@@ -51,7 +51,14 @@ function changed(a, b) {
 try {
   await page.goto(pathToFileURL('人体图谱.html').href)
   await page.waitForSelector('#loading', { state: 'detached' })
-  assert.equal(await page.locator('#list .row').count(), 32)
+  const catalogue = () => page.locator('#list .row').evaluateAll((rows) => rows.map((r) => r.dataset.key))
+  const male = await catalogue()
+  assert.equal(male.length, 30)
+  await click('[data-sex=female]')
+  const female = await catalogue()
+  assert.equal(female.length, 31)
+  assert.equal(new Set([...male, ...female]).size, 32)
+  await click('[data-sex=male]')
   assert.equal(await active(), '心脏')
   assert(
     await page.evaluate(

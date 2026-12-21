@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { femaleLandmark, sexFor, showModel } from './female.js'
 import { vascularTree } from './circulation.js'
 
 const colors = {
@@ -108,6 +109,7 @@ function sweep(path, batch) {
 
 const vertexShader = `
 attribute vec4 route;
+uniform vec3 cavalJunction;
 uniform float clock,enabled,signFlow,pixel,beat;
 varying vec3 n,pt;
 varying vec4 span;
@@ -115,7 +117,7 @@ void main(){
   span=route;
   n=normalMatrix*normal;
   // Match the excursion of the inferior vena cava at the lower heart rim.
-  float joint=1.-smoothstep(8.,26.,length(position-vec3(4.,1260.,17.)));
+  float joint=1.-smoothstep(8.,26.,length(position-cavalJunction));
   vec3 p=position+joint*beat*vec3(.23,4.65,-1.16);
   float w=sin(6.283185*(clock*1.2-route.x/188.));
   float swell=enabled*.014*max(signFlow,0.)*route.y*w;
@@ -158,6 +160,7 @@ void main(){
 
 export class Vasculature {
   constructor(root) {
+    this.cavalJunction = { value: new T.Vector3() }
     this.time = { value: 0 }
     this.enabled = { value: 1 }
     this.pixel = { value: 0 }
@@ -194,6 +197,7 @@ export class Vasculature {
         transparent: true,
         uniforms: {
           tint: { value: new T.Vector3(...colors[b.type]) },
+          cavalJunction: this.cavalJunction,
           clock: this.time,
           enabled: this.enabled,
           beat: this.beat,
@@ -214,6 +218,8 @@ export class Vasculature {
   }
   show(body) {
     const { id, focus, mode, layers, hidden, sex } = body.state
+    const joint = [4, 1260, 17]
+    this.cavalJunction.value.fromArray(sex === 'female' ? femaleLandmark(joint) : joint)
     const cycle = mode === 1
     const local = body.located
     const selected = new Set(),
@@ -235,9 +241,7 @@ export class Vasculature {
     for (const b of this.batches.values()) {
       const { type, regions, mesh } = b
       const main = regions[0]
-      const sexOnly =
-        regions.length === 1 &&
-        (['ovary', 'uterus'].includes(main) ? 'female' : main === 'prostate' ? 'male' : null)
+      const sexOnly = regions.length === 1 && sexFor(main)
       let alpha = 1
       if (focus || (sexOnly && sexOnly !== sex)) alpha = 0
       else if (cycle) {
@@ -263,6 +267,7 @@ export class Vasculature {
       mesh.material.uniforms.fade.value = local && feeds && alpha < 0.85 ? (0.96 * layers.vascular) / 100 : 0
       mesh.visible = alpha > 0
       if (!mesh.visible) continue
+      showModel(mesh, sex === 'female')
       this.visible.add(main)
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.uniforms.accent.value = alpha > 0.85 ? (cycle || local ? 1 : 0.4) : 0

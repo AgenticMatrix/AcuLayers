@@ -14,9 +14,14 @@ try {
   const url = offline ? pathToFileURL('人体图谱.html').href : 'http://127.0.0.1:5186/'
   await p.goto(url)
   await p.waitForSelector('#loading', { state: 'detached' })
-  const ids = await p
+  const catalogue = () => p
     .locator('.row')
     .evaluateAll((es) => es.map((e) => e.dataset.key).filter((id) => id !== 'heart'))
+  const male = await catalogue()
+  await p.click('[data-sex=female]')
+  const ids = [...new Set([...male, ...(await catalogue())])]
+  await p.click('[data-sex=male]')
+  assert.equal(ids.length, 31)
   let views = 0,
     labels = 0
   const frame = async () =>

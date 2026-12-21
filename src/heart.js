@@ -78,6 +78,7 @@ const vertexShader = `
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
   #ifdef MUSCLE_BODY
+    uniform float female;
     varying vec2 atlasPoint;
   #endif
   varying vec2 tex;
@@ -88,7 +89,7 @@ const vertexShader = `
     occlusion=ambient;
     wall=lumen;
     #ifdef MUSCLE_BODY
-    atlasPoint=position.xy;
+    atlasPoint=position.xy+vec2(0.,female*51.);
     norm=normalMatrix*normal;
     vView=(modelViewMatrix*vec4(position,1.)).xyz;
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
@@ -137,10 +138,17 @@ const fragmentShader = `
     vec3 base=texture2D(albedo,tex).rgb;
     float r=texture2D(roughness,tex).g;
     #ifdef MUSCLE_STUDY
-      float fibres=.018*sin(129.*tex.x+122.*tex.y)+.012*sin(732.*tex.x-459.*tex.y);
-      base=mix(base,vec3(.87,.67,.59)+fibres,wall);
-      n=normalize(mix(n,face,wall));
-      r=mix(r,.72,wall);
+      if(wall<-.5){
+        float textureGrain=cos(117.*tex.x+sin(83.*tex.y))*sin(135.*tex.y+sin(105.*tex.x));
+        base=vec3(.91,.705,.365)+.024*textureGrain;
+        n=face;
+        r=.78;
+      }else{
+        float fibres=.018*sin(129.*tex.x+122.*tex.y)+.012*sin(732.*tex.x-459.*tex.y);
+        base=mix(base,vec3(.87,.67,.59)+fibres,wall);
+        n=normalize(mix(n,face,wall));
+        r=mix(r,.72,wall);
+      }
     #endif
     vec3 key=normalize(vec3(-.49,.72,.64));
     vec3 fill=normalize(vec3(.89,.23,.32));
@@ -182,6 +190,7 @@ export function heartMesh(source, full = true) {
       albedo: { value: source.albedo },
       normalMap: { value: source.normalMap },
       roughness: { value: source.roughness },
+      female: { value: 0 },
       squeeze: { value: 0 },
       atrial: { value: 0 },
       alpha: { value: 1 },

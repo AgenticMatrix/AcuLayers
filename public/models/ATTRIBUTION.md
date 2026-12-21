@@ -68,6 +68,11 @@ viewer. The lung envelopes, thyroid, spinal cord and microscopic scenes
 are schematic. Model assets licensed under CC BY 4.0.
 https://creativecommons.org/licenses/by/4.0/
 
+The selectable female figure in this viewer is a further adaptation of
+the registered atlas and muscle meshes. The face, stature, limb pose,
+pelvis and body contours are modeled in code. The golden mammary volumes
+are schematic. Both subjects are educational illustrations.
+
 ## Detailed 3D heart lessons
 
 Grab3D, CC0 1.0

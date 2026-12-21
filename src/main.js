@@ -7,6 +7,7 @@ import { loadMuscle } from './muscle'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
 import { Body } from './body'
+import { sexFor } from './female'
 import { Micro } from './micro'
 import { previews } from './previews'
 import { groups, lookup } from './data'
@@ -32,16 +33,11 @@ let t = 0,
   notice,
   ready = false
 const current = () => lookup[chosen[mode]]
-const entries = () => groups[mode]
-const sexFor = (id) => (['uterus', 'ovary'].includes(id) ? 'female' : id === 'prostate' ? 'male' : null)
+const entries = () => groups[mode].filter((o) => !sexFor(o.id) || sexFor(o.id) === body.state.sex)
 const wholeSystem = (id) => Object.hasOwn(outerLayers, id)
 const hiddenInBody = (o) =>
   !body.state.layers[layerFor(o.id)] || o.parts.every((k) => body.state.hidden.has(k))
 const bodyMode = () => mode === 0 && !focus
-function setSex(id) {
-  const sex = sexFor(id)
-  if (sex) body.state.sex = sex
-}
 function inBodyAddress() {
   const [, key] = location.hash.slice(1).split('/')
   return location.hash.startsWith('#body/') && groups[0].some((o) => o.id === key) ? key : null
@@ -71,6 +67,17 @@ function togglePlay() {
   } else playing = !playing
   setPlay()
 }
+function illustration(o, large, detail, section = false) {
+  const face = bodyMode() && body.view === 'face' && o.id === 'skin'
+  if (
+    face ||
+    (body.female &&
+      wholeSystem(o.id) &&
+      (!detail || ['skeleton', 'muscle', 'muscleBack'].includes(detail[0])))
+  )
+    return pics.bodyLayer(body, o.id, large, face, detail?.[0] === 'muscleBack')
+  return thumb(o.id, detail ? tabIndex : 0) || pics.render(o, large, section)
+}
 function list() {
   const root = $('#list')
   const term = $('#search').value.trim().toLowerCase()
@@ -87,7 +94,7 @@ function list() {
       .join('') || '<p class="empty">没有匹配的器官<br><button id="clear">清除搜索</button></p>'
   for (const o of rows) {
     const img = $('#thumb-' + o.id)
-    img.src = thumb(o.id) || pics.render(o, false)
+    img.src = illustration(o, false)
   }
   highlight(false)
 }
@@ -98,7 +105,7 @@ function highlight(scroll = true) {
     row.classList.toggle('selected', hit)
     row.querySelector('.select').setAttribute('aria-pressed', String(hit))
     const o = lookup[row.dataset.key]
-    const hidden = (!mode && hiddenInBody(o)) || (sexFor(o.id) && sexFor(o.id) !== body.state.sex)
+    const hidden = !mode && hiddenInBody(o)
     const eye = row.querySelector('.eye')
     if (eye && row.classList.contains('hidden-item') !== hidden) {
       row.classList.toggle('hidden-item', hidden)
@@ -172,7 +179,7 @@ function route() {
 async function loadStudy() {
   const view = studyView()?.[0]
   const request = ++sequence
-  if (view && body.study?.name === view) return
+  if (view && body.study?.name === view && body.study.userData.sex === body.state.sex) return
   destroyStudy(body.study)
   body.study = null
   const loading = $('#study-loading')
@@ -180,7 +187,8 @@ async function loadStudy() {
   if (!view) return
   loading.textContent = '正在载入精细模型'
   try {
-    const mesh = await buildStudy(view, body.muscle.study, body.geometry)
+    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female)
+    mesh.userData.sex = body.state.sex
     if (request !== sequence) {
       destroyStudy(mesh)
       return
@@ -202,6 +210,18 @@ async function loadStudy() {
     if (request === sequence) loading.hidden = true
   }
 }
+function lessonAddress(o, detail) {
+  const model = body.female ? '/female' : ''
+  if (mode === 1) return '#flow/' + o.id + model
+  if (cardiacStudy()) return (body.heartView === 'open' ? '#cutaway' : '#heart') + model
+  if (detail) return '#' + o.id + (tabIndex ? '/' + detail[0] : '') + (sexFor(o.id) ? '' : model)
+  if (!bodyMode()) return ''
+  let key = body.view
+  if (body.located || (key === 'full' && wholeSystem(o.id) && matchPreset(body.state.layers) === o.id))
+    key = o.id
+  if (key === 'torso' && !model && !body.vascularView) return ''
+  return '#body/' + key + (sexFor(key) ? '' : model) + (body.vascularView ? '/vessels' : '')
+}
 function info(keepLayers = false) {
   const o = current()
   $('#inspect-landmark').hidden = true
@@ -219,24 +239,7 @@ function info(keepLayers = false) {
     location.hash.startsWith('#body/') ||
     bodyMode()
   ) {
-    const fullSkeleton =
-      body.view === 'full' && o.id === 'skeleton' && matchPreset(body.state.layers) === 'skeleton'
-    const hash =
-      mode === 1
-        ? '#flow/' + o.id
-        : heartMode
-          ? section
-            ? '#cutaway'
-            : '#heart'
-          : detail
-            ? '#' + o.id + (tabIndex ? '/' + detail[0] : '')
-            : bodyMode() && (body.view === 'local' || fullSkeleton)
-              ? '#body/' + o.id + (body.vascularView ? '/vessels' : '')
-              : bodyMode() && body.view === 'full'
-                ? '#body/full' +
-                  (body.state.sex === 'female' ? '/female' : '') +
-                  (body.vascularView ? '/vessels' : '')
-                : ''
+    const hash = lessonAddress(o, detail)
     if (location.hash !== hash) {
       // A fragment-only change keeps the offline file URL and its origin.
       // Some embedded file viewers forbid History writes altogether.
@@ -267,12 +270,26 @@ function info(keepLayers = false) {
   $('#heart-tabs').hidden = !heartMode
   for (const btn of all('[data-heart]'))
     btn.setAttribute('aria-pressed', String(btn.dataset.heart === body.heartView))
-  $('#organ-image').src = thumb(o.id, detail ? tabIndex : 0) || pics.render(o, true, section)
+  $('#organ-image').src = illustration(o, true, detail, section)
   $('#desc').textContent = o.desc
   $('#system').textContent = mode === 2 && o.note ? o.system + ' · ' + o.note : o.system
   if (detail) {
     $('#system').textContent = detail[1]
     $('#desc').textContent = o.desc + ' 点击标注查看细节。'
+  }
+  if (!mode && o.id === 'skeleton' && (!detail || !tabIndex)) {
+    $('#desc').textContent = body.female
+      ? '这具骨架的骨盆较宽、较浅，耻骨弓角度较大。切换到男性模型，比较骨盆与肩部的宽度。'
+      : '这具骨架的肩部较宽，骨盆较窄、较深。切换到女性模型，比较骨盆入口和耻骨弓的形状。'
+  }
+  if (body.female && o.id === 'muscle' && !tabIndex) {
+    $('#desc').textContent =
+      '观察胸大肌、腹直肌和四肢肌群。胸大肌前方的金黄色区域表示乳腺及周围脂肪组织，随肌肉图层显示。'
+  }
+  if (bodyMode() && body.view === 'face') {
+    $('#system').textContent = '面部轮廓'
+    $('#desc').textContent =
+      '拖动查看正面、侧面和耳廓。切换男性和女性模型，可从同一角度比较眉弓、颧部和下颌轮廓。'
   }
   if (bodyMode() && body.vascularView) {
     $('#system').textContent = '血管透视'
@@ -295,7 +312,7 @@ function info(keepLayers = false) {
   const text = focus ? (mode === 2 ? '返回血管' : '返回人体') : mode === 1 ? '进入微观细胞' : '单独观察'
   $('#observe').innerHTML = ic(focus ? 'ArrowLeft' : mode === 1 ? 'Microscope' : 'Scan', 18) + text
   $('#preview').setAttribute('aria-label', text)
-  $('#mobile-info img').src = thumb(o.id, detail ? tabIndex : 0) || pics.render(o, false)
+  $('#mobile-info img').src = illustration(o, false, detail)
   $('#mobile-info span').textContent = o.name
   $('#mobile-view').textContent = mode === 1 ? '进入微观' : text
   $('#back').hidden = !focus
@@ -319,6 +336,9 @@ function sync(frame = true) {
   engine = mode === 2 ? micro : body
   if (!isStudy() || activeId !== item.id) tabIndex = 0
   activeId = item.id
+  const updated = body.activeModel !== body.state.sex
+  body.selectModel(body.state.sex)
+  if (updated) list()
   loadStudy()
   if (!cardiacStudy()) body.heartView = 'heart'
   if (mode === 2) {
@@ -327,7 +347,6 @@ function sync(frame = true) {
     else micro.configure(item.id, focus)
   } else {
     if (mode === 0) {
-      setSex(item.id)
       if (focus || body.view === 'local') item.parts.forEach((k) => body.state.hidden.delete(k))
     }
     Object.assign(body.state, { id: item.id, mode, focus })
@@ -347,7 +366,10 @@ function switchMode(next, heartView) {
   if (next !== 0) setXray(null)
   mode = next
   focus = mode === 0 && !!heartView
-  if (mode === 0) body.view = 'torso'
+  if (mode === 0) {
+    body.view = 'torso'
+    if (!entries().some((item) => item.id === chosen[0])) chosen[0] = 'heart'
+  }
   if (heartView && chosen[0] === 'heart') body.heartView = heartView
   if (heartView && chosen[0] !== 'heart') {
     activeId = chosen[0]
@@ -401,7 +423,8 @@ function observe() {
     switchMode(2)
     return
   }
-  if (focus && mode === 0) body.view = wholeSystem(chosen[0]) ? 'full' : 'local'
+  if (focus && mode === 0 && !(body.view === 'face' && chosen[0] === 'skin'))
+    body.view = wholeSystem(chosen[0]) ? 'full' : 'local'
   focus = !focus
   sync()
 }
@@ -559,7 +582,8 @@ function setXray(next) {
     state.hidden = beforeXray.hidden
     Object.assign(previous, beforeXray.previous)
     if (beforeXray.outer && !body.located && chosen[0] === 'heart') chosen[0] = beforeXray.outer
-    else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer) state.layers = defaultLayers()
+    else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer)
+      state.layers = defaultLayers()
     beforeXray = null
   } else if (!state.xray) {
     const outer = wholeSystem(chosen[0]) ? chosen[0] : null
@@ -655,7 +679,7 @@ function applyPreset(id) {
   if (isOuter) chosen[0] = id
   else if (id === 'vascular') chosen[0] = 'aorta'
   else if (wasWhole || layerFor(chosen[0]) === 'vascular') chosen[0] = 'heart'
-  const reframe = body.view === 'local'
+  const reframe = body.view === 'local' || body.view === 'face'
   if (reframe) body.view = isOuter || id === 'vascular' ? 'full' : 'torso'
   sync(reframe)
   showLayerMenu(true)
@@ -744,6 +768,7 @@ function animate(now) {
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
   $('#deeper').hidden =
     mode === 2 ||
+    (bodyMode() && body.view === 'face') ||
     (bodyMode() && body.located ? body.span > body.minSpan * 1.35 : zoomRatio < (isStudy() ? 6.5 : 3.28))
   if (isStudy() && !$('#inspect-landmark').hidden) {
     const action = body.desired < body.start * 0.66 ? '查看整体' : '放大此处'
@@ -876,6 +901,10 @@ function bind() {
   function changeView(view) {
     focus = false
     body.view = view
+    if (view === 'face') {
+      chosen[0] = 'skin'
+      setPreset('skin')
+    }
     if (wholeSystem(chosen[0]) && view === 'local') {
       chosen[0] = 'heart'
       setPreset('combined')
@@ -890,13 +919,31 @@ function bind() {
     b.onclick = () => {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
+      const specific = sexFor(chosen[0])
+      const leaveLocal = specific && body.located
+      if (leaveLocal) body.view = 'full'
+      if (specific) chosen[0] = 'heart'
+      // Compare both subjects from the same direction and at the same zoom.
+      const rotation = body.targetRotation.clone()
+      const manual = body.manual && !leaveLocal
+      const zoom = body.desired / body.start
+      const offset = body.target.clone()
+      const height = body.modelHeight
+      if (manual) {
+        body.frame()
+        offset.sub(body.target)
+      }
       body.state.sex = sex
-      if (sexFor(chosen[0])) chosen[0] = sex === 'female' ? 'uterus' : 'prostate'
-      body.state.hidden.forEach((k) => {
-        if (['uterus', 'ovary_l', 'ovary_r', 'fallopian_tubes', 'prostate'].includes(k))
-          body.state.hidden.delete(k)
-      })
       sync()
+      body.targetRotation.copy(rotation)
+      if (manual) {
+        body.manual = true
+        body.target.add(offset.multiplyScalar(body.modelHeight / height))
+        body.desired = body.start * zoom
+      }
+      // Change framing in the same frame as the mesh, even when paused.
+      body.center.copy(body.target)
+      body.span = body.desired
     }
   initLayers()
   on('#layers', () => showLayerMenu($('#layer-menu').hidden))
@@ -939,11 +986,6 @@ function bind() {
     }
     if (b.dataset.eye) {
       const o = lookup[b.dataset.eye]
-      if (sexFor(o.id) && sexFor(o.id) !== body.state.sex) {
-        if (focus) focus = false
-        choose(o.id)
-        return
-      }
       const visible = !hiddenInBody(o)
       const key = layerFor(o.id)
       if (wholeSystem(o.id)) {
@@ -1113,19 +1155,22 @@ async function init() {
   ready = true
   bind()
   function openLesson() {
-    const flowId = location.hash.split('/')[1]
-    if (location.hash.startsWith('#flow/') && groups[1].some((o) => o.id === flowId)) {
-      chosen[1] = flowId
+    const [section, key, ...options] = location.hash.slice(1).split('/')
+    const female = key === 'female' || options.includes('female')
+    body.state.sex = sexFor(section === 'body' ? key : section) || (female ? 'female' : 'male')
+    if (section === 'flow' && groups[1].some((o) => o.id === key)) {
+      chosen[1] = key
       switchMode(1)
       body.frame(false)
       return
     }
-    setXray(location.hash.endsWith('/vessels') ? 'vessels' : null)
-    if (['#body/full', '#body/full/female'].includes(location.hash.replace(/\/vessels$/, ''))) {
-      body.state.sex = location.hash.includes('/female') ? 'female' : 'male'
-      chosen[0] = 'heart'
+    setXray(options.includes('vessels') ? 'vessels' : null)
+    if (section === 'body' && ['full', 'torso', 'face'].includes(key)) {
+      chosen[0] = key === 'face' ? 'skin' : 'heart'
+      if (key === 'face') setPreset('skin')
+      else if (Object.hasOwn(outerLayers, matchPreset(body.state.layers))) setPreset('combined')
       switchMode(0)
-      body.view = 'full'
+      body.view = key
       sync()
       body.frame(false)
       return
@@ -1141,7 +1186,7 @@ async function init() {
     const page = route()
     if (!page) return switchMode(0)
     chosen[0] = page[0]
-    if (page[0] === 'skeleton') setPreset('skeleton')
+    if (wholeSystem(page[0])) setPreset(page[0])
     switchMode(0, page[0] === 'heart' ? page[1] : { index: page[1] })
     body.frame(false)
   }

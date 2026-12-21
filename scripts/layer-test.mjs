@@ -176,6 +176,9 @@ try {
   await click('[data-preset=skeleton]')
   await pressed('[data-body-view=full]')
   await pressed('#vascular-view', false)
+  await click('[data-sex=female]')
+  await pressed('[data-body-view=full]')
+  assert.equal(await page.textContent('#title-cn'), '骨骼')
   await click('[data-select=uterus]')
   await pressed('[data-sex=female]')
   await click('#layers')
@@ -183,11 +186,13 @@ try {
   await click('#close-layers')
   await checkPelvis()
   await click('[data-sex=male]')
-  assert.equal(await page.textContent('#title-cn'), '前列腺')
+  assert.equal(await page.textContent('#title-cn'), '心脏')
+  assert(await page.isHidden('[data-select=ovary]'))
+  assert(await page.isVisible('[data-select=prostate]'))
   await checkPelvis()
   await click('#layers')
   await click('#all-visible')
-  await pressed('[data-body-view=torso]')
+  await pressed('[data-body-view=full]')
   for (const [width, height] of [
     [390, 844],
     [320, 638],

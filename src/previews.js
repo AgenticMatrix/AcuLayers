@@ -95,5 +95,39 @@ export function previews(geo, micro, hearts, network) {
     cache.set(key, url)
     return url
   }
-  return { render }
+  // Draw the actual registered layers. Static study thumbnails have a
+  // different stance, and the skin study is a histological section.
+  let muscle
+  function bodyLayer(body, id, large, face, back) {
+    const key = [body.activeModel, id, large, face, back].join('/')
+    if (cache.has(key)) return cache.get(key)
+    holder.clear()
+    if (id === 'muscle' && !muscle) muscle = heartMesh(body.muscle.study).material
+    const bounds = new T.Box3()
+    for (const part of id === 'skeleton' ? ['skeleton', 'skull'] : [id]) {
+      const g = body.geometry[part]
+      const mat = part === 'muscle' ? muscle : material(part, part === 'skin' ? 'shell' : 'anatomy')
+      mat.uniforms.female.value = Number(body.female)
+      bounds.union(g.boundingBox)
+      holder.add(new T.Mesh(g, mat))
+    }
+    const center = bounds.getCenter(new T.Vector3())
+    if (face) center.fromArray(body.landmark([0, 1603, -12]))
+    for (const m of holder.children) m.position.sub(center)
+    holder.rotation.set(0, back ? Math.PI : face ? -0.36 : -0.12, 0)
+    const extent = face ? 146 : bounds.getSize(new T.Vector3()).y * 0.56
+    cam.left = -extent
+    cam.right = extent
+    cam.top = extent
+    cam.bottom = -extent
+    cam.updateProjectionMatrix()
+    const size = large ? 416 : 112
+    r.setSize(size, size, false)
+    r.render(scene, cam)
+    const url = r.domElement.toDataURL('image/png')
+    cache.set(key, url)
+    for (const m of holder.children) if (m.material !== muscle) m.material.dispose()
+    return url
+  }
+  return { render, bodyLayer }
 }

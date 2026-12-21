@@ -5,6 +5,7 @@ import { heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
 import { defaultLayers, outerLayers } from './layers'
+import { femaleGeometry, femaleMuscle, femaleHeight, femaleLandmark, femalePoint, chestScale } from './female'
 
 const vec = (...p) => new T.Vector3(...p)
 const clamp = T.MathUtils.clamp
@@ -45,6 +46,8 @@ export class Body {
     this.interior = new T.Group()
     this.root.add(this.interior)
     this.muscle = muscle
+    this.models = { male: { geometry, muscle } }
+    this.activeModel = 'male'
     this.deep = new T.Group()
     this.interior.add(this.deep)
     this.nodes = {}
@@ -120,6 +123,41 @@ export class Body {
     }
     this.configure()
   }
+  get female() {
+    return this.activeModel === 'female'
+  }
+  get modelHeight() {
+    return this.female ? femaleHeight : 1720
+  }
+  selectModel(sex) {
+    if (sex === this.activeModel) return
+    if (!this.models[sex]) {
+      const { geometry, muscle } = this.models.male
+      const skin = femaleGeometry(geometry.skin, { skin: true })
+      const high = femaleMuscle(muscle.high, skin, 144)
+      this.models.female = {
+        geometry: {
+          ...geometry,
+          skin,
+          skull: femaleGeometry(geometry.skull),
+          skeleton: femaleGeometry(geometry.skeleton, { skeleton: true }),
+          muscle: high,
+        },
+        muscle: { ...muscle, high, low: femaleMuscle(muscle.low, skin, 68) },
+      }
+    }
+    this.activeModel = sex
+    this.geometry = this.models[sex].geometry
+    this.muscle = this.models[sex].muscle
+    for (const key of Object.keys(this.depthPasses)) {
+      const mesh = this.nodes[key]
+      mesh.geometry = this.depthPasses[key].geometry = this.geometry[key]
+      mesh.material.uniforms.female.value = this.female ? 1 : 0
+    }
+  }
+  landmark(point) {
+    return this.female ? femaleLandmark(point) : point
+  }
   resize(w, h) {
     this.width = w
     this.height = h
@@ -132,10 +170,10 @@ export class Body {
     this.manual = false
     this.targetRotation.set(0, 0)
     this.desired = this.home
-    this.target.set(0, 1210 - (10 * this.home) / this.height, 0)
+    this.target.set(0, this.landmark([0, 1210, 0])[1] - (10 * this.home) / this.height, 0)
     if (mode === 1) {
       if (id === 'pulm') {
-        this.target.set(0, 1313, 0)
+        this.target.fromArray(this.landmark([0, 1313, 0]))
         this.desired = Math.max(422, (440 * this.height) / this.width)
       } else {
         this.fit()
@@ -147,7 +185,7 @@ export class Body {
         (160 * this.height) / this.width,
         (130 * this.height) / Math.max(this.height - 172, 190),
       )
-    } else if (focus && this.study?.name === 'skeleton') {
+    } else if (focus && (this.study?.name === 'skeleton' || (this.female && id === 'muscle'))) {
       this.fit()
     } else if (focus && this.study) {
       const size = this.bounds(id).getSize(vec())
@@ -164,6 +202,13 @@ export class Body {
       const size = box.getSize(vec())
       box.getCenter(this.target)
       this.desired = Math.max(size.y * 1.68, (size.x * 1.58 * this.height) / this.width, size.z * 1.55, 34)
+    } else if (this.view === 'face') {
+      this.target.fromArray(this.landmark([0, 1600, -12]))
+      this.desired = Math.max(
+        316,
+        (224 * this.height) / this.width,
+        (266 * this.height) / Math.max(120, this.height - 186),
+      )
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
@@ -204,7 +249,8 @@ export class Body {
         }[id] || 440
       const paired = ['kidney', 'adrenal', 'ovary', 'ureter', 'lung', 'eyes'].includes(id)
       const centre = this.bounds(id).getCenter(vec())
-      this.target.set(paired ? 0 : centre.x, id === 'ovary' ? 879 : centre.y, z)
+      if (this.female) femalePoint(centre)
+      this.target.set(paired ? 0 : centre.x, id === 'ovary' ? y : centre.y, z)
       this.desired = extent * Math.max(1, (this.height / this.width) * 0.84)
     }
     if (!animate) {
@@ -212,17 +258,18 @@ export class Body {
       this.angles.copy(this.targetRotation)
       this.center.copy(this.target)
     }
-    this.start = !mode && !focus && !this.located ? this.home : this.desired
+    this.start = !mode && !focus && !this.located && this.view !== 'face' ? this.home : this.desired
   }
   fit() {
     const compact = this.height < 440
     const top = this.state.mode === 0 ? (compact ? 62 : 90) : 32
     const bottom = compact ? 64 : this.width < 550 ? 127 : 99
+    const height = this.modelHeight
     this.desired = Math.max(
-      (1724 * this.height) / Math.max(this.height - top - bottom, 90),
+      ((height + 4) * this.height) / Math.max(this.height - top - bottom, 90),
       (790 * this.height) / this.width,
     )
-    this.target.set(0, 860 + (this.desired * (top - bottom) * 0.5) / this.height, 0)
+    this.target.set(0, height / 2 + (this.desired * (top - bottom) * 0.5) / this.height, 0)
     this.targetRotation.set(0, 0)
   }
   get located() {
@@ -253,7 +300,7 @@ export class Body {
       kidney: [-63, 1105, 4],
       lung: [-81, 1318, 48],
     }
-    return anchors[id] || lookup[id].point
+    return this.landmark(anchors[id] || lookup[id].point)
   }
   get studyingHeart() {
     return this.state.focus && this.state.id === 'heart' && this.state.mode === 0
@@ -268,6 +315,7 @@ export class Body {
     return box
   }
   configure() {
+    this.selectModel(this.state.sex)
     const { id, mode, focus, hidden, layers, xray } = this.state
     const cycle = mode === 1
     const fadeOuter = this.vascularView || (xray && this.located)
@@ -316,8 +364,9 @@ export class Body {
         for (const key of ['albedo', 'normalMap', 'roughness']) mesh.material.uniforms[key].value = model[key]
       }
       mesh.geometry = detailed ? model.high : model.low
-      mesh.position.fromArray(heartOrigin)
+      mesh.position.fromArray(this.landmark(heartOrigin))
       mesh.scale.setScalar(detailed ? 1 : heartScale)
+      if (this.female && !detailed) mesh.scale.fromArray(chestScale).multiplyScalar(heartScale)
       let alpha = 1
       if (!cycle && !detailed) {
         if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
@@ -343,6 +392,7 @@ export class Body {
     this.halo.visible =
       !cycle &&
       !focus &&
+      this.view !== 'face' &&
       id !== 'skeleton' &&
       !!lookup[id].point &&
       (!this.coveringLayer || id === this.coveringLayer) &&
@@ -420,6 +470,7 @@ export class Body {
     return this.project(markerPosition(point, this.detailHeart))
   }
   pins() {
+    if (this.view === 'face' && !this.state.focus && !this.state.mode) return []
     const { mode, id, focus } = this.state
     if (this.studyingHeart)
       return cardiacPins[this.heartView].map(([name, point, side, dy, desc]) => ({
@@ -445,7 +496,7 @@ export class Body {
       ]
       return (id === 'pulm' ? pins.slice(0, 3) : [pins[0], ...pins.slice(3)]).map(([name, point, side]) => ({
         name,
-        point,
+        point: this.landmark(point),
         side,
       }))
     }
@@ -485,7 +536,7 @@ export class Body {
       )
       return [
         ...(this.located ? labels : labels.filter((o) => ['heart', 'brain', 'lung'].includes(o.id))),
-        ...pins,
+        ...pins.map((pin) => ({ ...pin, point: this.landmark(pin.point) })),
       ]
     }
     return labels

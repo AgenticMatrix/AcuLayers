@@ -2,6 +2,7 @@ import * as T from 'three'
 import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
 import { loadTissue } from './tissue'
+import { releaseModel, sexFor, showModel } from './female.js'
 import { destroyStudy } from './studies'
 
 // Registration into the atlas frame (millimetres). The stand-alone studies
@@ -330,7 +331,10 @@ export class Assembly {
     if (this.key === key) return
     this.key = key
     const request = ++this.request
-    for (const m of this.full) destroyStudy(m)
+    for (const m of this.full) {
+      releaseModel(m)
+      destroyStudy(m)
+    }
     this.full = []
     if (!this.parts.has(key)) return
     try {
@@ -363,12 +367,13 @@ export class Assembly {
       for (const m of group) {
         const name = m.name
         const on = name === id
-        const gender = ['ovary', 'uterus'].includes(name) ? 'female' : name === 'prostate' ? 'male' : null
+        const gender = sexFor(name)
         m.visible =
           anatomy &&
           (!gender || gender === sex) &&
           (cycle || (layers.organs > 0 && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name)))
         if (!m.visible) continue
+        showModel(m, sex === 'female', true)
         active.add(name)
         if ((name === 'hindbrain' && pairedBrain) || (name === 'trachea' && pairedLung)) {
           m.visible = false

@@ -197,40 +197,49 @@ function landmarks(key, bounds, geometries) {
     return { name, point: hit.sub(center).toArray(), side, dy, desc }
   })
 }
-function fullSkeleton(atlas) {
+function skeletonStudy(atlas, female, view) {
   const group = new T.Group()
-  group.name = 'skeleton'
-  const bounds = atlas.skeleton.boundingBox.clone().union(atlas.skull.boundingBox)
+  group.name = view
+  const parts = view === 'skull' ? ['skull'] : ['skeleton', 'skull']
+  const bounds = new T.Box3()
+  for (const key of parts) bounds.union(atlas[key].boundingBox)
   const center = bounds.getCenter(new T.Vector3())
-  for (const key of ['skeleton', 'skull']) {
+  for (const key of parts) {
     const mesh = new T.Mesh(atlas[key], material(key, 'anatomy'))
+    mesh.material.uniforms.female.value = Number(female)
     // Centre the display objects only. The shared geometry stays in atlas space.
     mesh.position.sub(center)
     group.add(mesh)
   }
-  group.userData.pins = landmarks(group.name, bounds, [atlas.skeleton, atlas.skull])
+  group.userData.pins = landmarks(
+    group.name,
+    bounds,
+    parts.map((key) => atlas[key]),
+  )
   group.userData.bounds = bounds.translate(center.negate())
   return group
 }
-export async function buildStudy(view, muscle, atlas) {
-  if (view === 'skeleton') return fullSkeleton(atlas || (await loadGeometry()))
+export async function buildStudy(view, muscle, atlas, female = false) {
+  if (view === 'skeleton' || (female && view === 'skull'))
+    return skeletonStudy(atlas || (await loadGeometry()), female, view)
   const [key, angle] = orientations[view] || [view, 0]
   const scan = scans[key]
   const shared = key === 'muscle' && muscle
   const mesh = scan ? heartMesh(shared || (await loadHeart(key))) : await loadTissue(key)
   if (shared) {
     // Rotation and centring below must never mutate the source or its body pose.
-    mesh.geometry = mesh.geometry.clone()
+    mesh.geometry = (female ? atlas.muscle : mesh.geometry).clone()
     mesh.userData.sharedTextures = true
   }
   const g = mesh.geometry
+  if (female && view === 'ribs') g.scale(0.9, 0.91, 0.91)
   if (angle) g.rotateY(T.MathUtils.degToRad(angle))
   g.computeBoundingBox()
   g.center()
   g.computeBoundingBox()
   mesh.name = view
   mesh.userData.bounds = g.boundingBox
-  mesh.userData.pins = landmarks(view, g.boundingBox, [g])
-  mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
+  mesh.userData.pins = landmarks(female && view === 'muscle' ? 'femaleMuscle' : view, g.boundingBox, [g])
+  if (!shared || !female) mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
   return mesh
 }

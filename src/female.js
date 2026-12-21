@@ -63,7 +63,11 @@ export function femalePoint(p, skin = false) {
   const medial = 1 - smooth(a, 48, 114)
   p.x -= 5 * limb * Math.tanh(x / 26) + 7 * medial * bell((y - 647) / 151) * Math.tanh(x / 26)
   const depth = T.MathUtils.lerp(0.935 - 0.025 * upper - 0.055 * waist + 0.077 * hip, 0.8, arm)
-  p.z = z * T.MathUtils.lerp(depth, 0.8188, neck)
+  // On the back, taper from the shoulder blades up to the nape. Using
+  // the short neck transition here leaves a ridge above each scapula.
+  const upperBack = smooth(-z, 65, 123) * (1 - arm)
+  const neckDepth = T.MathUtils.lerp(neck, smooth(y, 1315, 1410), upperBack)
+  p.z = z * T.MathUtils.lerp(depth, 0.8188, neckDepth)
   p.y = T.MathUtils.lerp(y * (0.95 - 0.04 * upper) + 72 * upper, femaleHeight + 0.9 * (y - 1720), neck)
   p.y += arm * (1 - upper) * (23 + 0.13 * (a - 245))
   if (p.y > 963 && p.y < 1354 && a > 80) {
@@ -145,6 +149,13 @@ function fitSkin(geometry) {
       z = p.getZ(i)
     const a = Math.abs(x)
     if (Math.abs(y - 1224) < 75 && Math.abs(a - 146) < 18 && Math.abs(z + 39) < 50) strength[i] = 0.45
+    else if (y > 1270 && y < 1410 && z < -60 && a < 155)
+      strength[i] =
+        0.66 *
+        smooth(-z, 60, 97) *
+        smooth(y, 1270, 1310) *
+        (1 - smooth(y, 1360, 1410)) *
+        (1 - smooth(a, 115, 155))
     else if (y > 1100 && y < 1340 && z > 16 && a < 142)
       strength[i] = 0.41 * smooth(z, 16, 65) * smooth(y, 1100, 1150) * (1 - smooth(y, 1280, 1340))
     else if (y > 685 && y < 1040 && z < -22 && a < 165)

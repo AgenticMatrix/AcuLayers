@@ -208,7 +208,6 @@ main[data-mode='3'] #list {
 #acu-index {
   display: flex;
   flex-direction: column;
-  min-height: 210px;
   flex: 1;
 }
 #acu-index h2 {
@@ -292,9 +291,6 @@ main[data-mode='3'] #right {
   #list [data-channel] {
     min-height: 38px;
   }
-  #acu-index {
-    min-height: 270px;
-  }
   #acu-info p {
     margin: 10px 0;
   }
@@ -303,4 +299,262 @@ main[data-mode='3'] #right {
   main[data-mode='3'] #body-views button {
     padding: 6px;
   }
+}
+/* The tabs stay available while the method or the channel directory scrolls. */
+main[data-mode='3'] #right #acu-index {
+  padding: clamp(12px, 1.2vw, 19px);
+  min-height: 260px;
+}
+.acu-tabbar {
+  gap: 5px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.acu-tabbar > div {
+  display: flex;
+  padding: 3px;
+  background: #071527aa;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+}
+.acu-tabbar [data-pane] {
+  font-size: 13px;
+  color: var(--gray);
+  padding: 5px 9px;
+  border-radius: 6px;
+}
+.acu-tabbar [data-pane][aria-pressed='true'] {
+  background: #17424e;
+  color: var(--aqua);
+  font-weight: 600;
+}
+#acu-directory {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding-top: 12px;
+}
+#acu-guide {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #344b67 transparent;
+  font-size: 13px;
+  color: #c5d5e8;
+}
+#acu-guide h3 {
+  font-size: 13px;
+  color: var(--accent, #b4cae0);
+  font-weight: 600;
+  margin: 0;
+}
+.acu-guide-head,
+.acu-chain .heading > div,
+.acu-guide-head button,
+.acu-posture,
+.acu-cun dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.acu-guide-head {
+  justify-content: space-between;
+  margin: 10px 0;
+  color: var(--gray);
+  font-size: 12px;
+}
+#acu-jump {
+  font-size: 12px;
+  gap: 2px;
+  margin-left: auto;
+  color: #afcfea;
+  padding: 4px 1px;
+}
+#acu-replay {
+  color: var(--aqua);
+  font-size: 12px;
+  padding: 4px 7px;
+  border: 1px solid #42d7cc44;
+  border-radius: 7px;
+  background: #32e9d00c;
+}
+.acu-posture {
+  align-items: baseline;
+  background: #1b6e6a2e;
+  border: 1px solid #53e2cd38;
+  border-radius: 8px;
+  color: #84c8c5;
+  gap: 10px;
+  padding: 8px 10px;
+}
+.acu-posture span {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.acu-posture strong {
+  font-weight: 600;
+  color: #8aede0;
+  line-height: 1.65;
+}
+.acu-passage {
+  --accent: #8dd9d2;
+  border-left: 2px solid color-mix(in srgb, var(--accent), transparent 48%);
+  padding: 9px 11px;
+  margin: 10px 0;
+  border-radius: 6px;
+  background: #93c6fa09;
+}
+.acu-passage.renji {
+  --accent: #ffcf87;
+  background: #f9c5750a;
+}
+.acu-passage.caution {
+  --accent: #ffae9a;
+  background: #ff977a0a;
+}
+#acu-guide .acu-passage p {
+  color: #dfebfa;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 5px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.acu-passage strong {
+  color: var(--accent);
+}
+.acu-cun {
+  border-block: 1px solid var(--border);
+  padding: 11px 0;
+  color: #a7ccdb;
+}
+.acu-cun summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #b5cde7;
+}
+.acu-cun summary:hover {
+  color: var(--aqua);
+}
+.acu-cun small {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 12px;
+}
+.acu-cun dt {
+  justify-content: space-between;
+  color: #dbe7f6;
+  margin-top: 10px;
+}
+.acu-cun dt b {
+  color: #7de4d7;
+}
+.acu-cun dl,
+.acu-cun dd {
+  margin: 0;
+}
+.acu-cun dd {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--gray);
+}
+.acu-chain {
+  margin: 13px 0;
+}
+.acu-chain .heading > div {
+  font-size: 12px;
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+.acu-chain button {
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  color: #b9cce2;
+}
+.acu-chain button[disabled] {
+  opacity: 0.35;
+}
+.acu-chain [data-neighbor] {
+  width: 25px;
+  height: 25px;
+}
+.acu-chain progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: #21354f;
+  overflow: hidden;
+  margin: 11px 0;
+  display: block;
+}
+.acu-chain progress::-webkit-progress-bar {
+  background: transparent;
+}
+.acu-chain progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #4ae5d5, #ffc77b);
+}
+.acu-chain progress::-moz-progress-bar {
+  background: #4ae5d5;
+}
+.acu-neighbors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 5px;
+}
+.acu-neighbors button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  padding: 6px 0;
+}
+.acu-neighbors button[aria-pressed='true'] {
+  color: var(--aqua);
+  background: #16434899;
+  border-color: #2fd6bd77;
+}
+.acu-neighbors small {
+  font-size: 11px;
+  color: var(--gray);
+}
+#acu-index .acu-note {
+  padding-top: 8px;
+  margin-top: 8px;
+}
+@media (min-width: 851px) and (max-width: 1120px), (max-width: 365px) {
+  .acu-tabbar [data-pane] {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  #acu-index #acu-tour {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+#acu-caption {
+  pointer-events: none;
+  opacity: 0;
+  position: absolute;
+  bottom: calc(var(--gap) + 66px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 93%;
+  background: #0d2035f5;
+  color: #ffdd9a;
+  font-size: 14px;
+  line-height: 1.7;
+  border: 1px solid #ffdd9a59;
+  text-align: center;
+  padding: 8px 15px;
+  border-radius: 10px;
+}
+main:not([data-mode='3']) #acu-caption {
+  display: none;
 }

@@ -780,6 +780,7 @@ function animate(now) {
     if (rotating) engine.drag(dt * 40, 0, false)
     if (
       rotating ||
+      engine.replayStart != null ||
       now < redrawUntil ||
       Math.abs(engine.desired - engine.span) > 0.01 ||
       engine.center.distanceToSquared(engine.target) > 0.001 ||

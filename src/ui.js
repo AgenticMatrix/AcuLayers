@@ -112,6 +112,7 @@ export function buildUI() {
     <div id="loading"><i></i>正在载入人体模型</div>
     <div id="markers"></div>
     <canvas id="acu-overlay" aria-hidden="true"></canvas>
+    <output id="acu-caption" class="panel"></output>
     <div id="body-views" hidden>
       <div class="panel" role="group" aria-label="人体观察范围">
         <button data-body-view="full">全身</button><button data-body-view="torso">躯干</button><button data-body-view="face">面部</button><button data-body-view="local">定位</button>
@@ -183,7 +184,7 @@ export function buildUI() {
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
-  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
+  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。打开「取穴方法」查看体位、定位和《人纪》要诀，点「重演」回看定位示意。手机上点底部穴名可展开资料。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>

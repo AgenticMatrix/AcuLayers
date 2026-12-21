@@ -136,7 +136,8 @@ close-ups retain the Grab3D studies credited above.
 
 ## 观穴 · GuanXue 3D Acupoint & Meridian Atlas
 
-The channel index, point names, codes, regional descriptions and color scheme
+The channel index, point names, codes, regional descriptions, locating notes,
+traditional references, proportion tables, guide captions and color scheme
 are adapted from GuanXue 2.4.0 (6885e32). Positions and surface connections
 have been adapted to the standing atlas meshes for educational visualization.
 https://github.com/aicuc/3d-acupoint-atlas

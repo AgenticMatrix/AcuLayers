@@ -1,5 +1,6 @@
 import { $, ic } from './ui'
 import atlas from './meridians.json'
+import { guideContent } from './meridian-guide'
 import { MeridianView } from './meridian-view'
 import './meridians.css'
 
@@ -54,6 +55,30 @@ export class Meridians {
     $('#acu-index').onclick = (e) => {
       const b = e.target.closest('button')
       if (!b) return
+      if (b.dataset.pane) return this.showPane(b.dataset.pane)
+      if (b.id === 'acu-jump') {
+        $('.acu-chain').scrollIntoView({ block: 'center' })
+        $('.acu-neighbors [aria-pressed=true]').focus({ preventScroll: true })
+        return
+      }
+      if (b.id === 'acu-replay') {
+        this.setAngle('local')
+        this.close()
+        const caption = $('#acu-caption')
+        caption.textContent = this.point.locating.guideFormula
+        this.caption = caption.animate(
+          [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }],
+          5000,
+        )
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.view.replay()
+        return
+      }
+      if (b.dataset.neighbor || b.dataset.nearby) {
+        const items = this.point.pos ? this.group.modeled : this.group.entries
+        const code = b.dataset.nearby || items[items.indexOf(this.point) + Number(b.dataset.neighbor)]?.code
+        if (code) this.choose(code)
+        return
+      }
       if (b.dataset.acuPoint) this.choose(b.dataset.acuPoint)
       if (b.id === 'acu-tour') this.tour()
     }
@@ -80,7 +105,7 @@ export class Meridians {
     this.body.state.sex = sex
     this.body.selectModel(sex)
     this.view.swapBody(this.body, this.point, this.side)
-    this.render()
+    this.render(this.pane)
     this.refresh()
   }
   setAngle(angle) {
@@ -168,6 +193,7 @@ export class Meridians {
     }
   }
   apply() {
+    this.caption?.cancel()
     if (this.all) this.point = byCode.get(this.angle === 'back' ? 'BL23' : 'CV17')
     this.view.filter(this.all ? null : this.point.channel, this.point, this.side)
     if (this.angle === 'local') this.view.locate()
@@ -175,7 +201,15 @@ export class Meridians {
     this.render()
     this.refresh()
   }
-  render() {
+  showPane(name) {
+    this.pane = name
+    for (const b of document.querySelectorAll('#acu-index [data-pane]'))
+      b.setAttribute('aria-pressed', b.dataset.pane === name)
+    $('#acu-guide').hidden = name !== 'guide'
+    $('#acu-directory').hidden = name !== 'directory'
+    this.centerEntry()
+  }
+  render(pane = this.angle === 'local' || !this.point.pos ? 'guide' : 'directory') {
     const p = this.point,
       c = this.group
     const local = this.angle === 'local'
@@ -211,12 +245,19 @@ export class Meridians {
       ${p.pos ? '<button id="acu-locate" class="primary">' + ic(local ? 'PersonStanding' : 'Focus', 16) + action + '</button>' : ''}</div>`
     const panel = $('#acu-index')
     panel.style.setProperty('--c', c.color)
-    panel.innerHTML = `<div class="heading"><h2>${c.name}</h2><button id="acu-tour">${this.timer ? ic('Pause', 13) + '暂停' : ic('Play', 13) + '巡览'}</button></div>
+    panel.innerHTML = `<div class="heading acu-tabbar">
+       <div role="group" aria-label="穴位资料">
+         <button data-pane="guide" aria-controls="acu-guide">${p.pos ? '取穴方法' : '经脉说明'}</button>
+         <button data-pane="directory" aria-controls="acu-directory">穴位目录</button>
+       </div>
+       <button id="acu-tour">${this.timer ? ic('Pause', 13) + '暂停' : ic('Play', 13) + '巡览'}</button></div>
+       <div id="acu-guide" tabindex="0" aria-label="${p.name}定位资料">${guideContent(c, p)}</div>
+       <div id="acu-directory"><h2>${c.name}</h2>
        <p>${c.route}</p>
        <div class="acu-count">穴位目录 · ${c.entries.length} 个<span>三维标点 ${c.modeled.length} 个</span></div>
-       <div id="acu-points">${c.entries.map((q) => pointRow(q, q === p)).join('')}</div>
-       <small class="acu-note">同经连线为体表示意，仅供学习，不用于临床定位或诊疗。</small>`
-    this.centerEntry()
+       <div id="acu-points">${c.entries.map((q) => pointRow(q, q === p)).join('')}</div></div>
+       <small class="acu-note">《观穴》体表标点、连线和取穴说明仅供教学，不用于临床定位或诊疗。</small>`
+    this.showPane(pane)
     $('#mobile-info span').textContent = p.name + ' · ' + p.code
     $('#mobile-view').textContent = p.pos ? action : '查看目录'
   }

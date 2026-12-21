@@ -88,6 +88,7 @@ export class MeridianView {
     this.update(0, true)
   }
   filter(channel, point, side) {
+    this.replayStart = null
     this.channel = channel
     this.active = this.model.pins.find((p) => p.point === point && (!point.bilateral || p.side === side))
     this.pins = this.model.pins.filter((p) => !channel || p.point.channel === channel)
@@ -131,8 +132,12 @@ export class MeridianView {
     this.desired =
       ({ 头颈: 225, 手部: 225, 足部: 255, 上肢: 320, 下肢: 365 }[pin.point.region] || 425) * this.fitScale
   }
+  replay() {
+    this.replayStart = performance.now()
+    this.span = Math.max(this.span, this.desired * 1.7)
+  }
   update(dt, immediate = false) {
-    const f = immediate ? 1 : 1 - Math.exp(-11 * dt)
+    const f = immediate ? 1 : 1 - Math.exp(-(this.replayStart == null ? 11 : 4.5) * dt)
     this.yaw += (this.tx - this.yaw) * f
     this.pitch += (this.ty - this.pitch) * f
     this.span += (this.desired - this.span) * f
@@ -252,6 +257,7 @@ export class MeridianView {
         ctx.fillText(text, tx, ty + 0.5)
       }
     }
+    if (this.replayStart != null) this.drawGuide(ctx)
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const { x, y, selected, color, rank } = this.hits[i]
       const radius = selected ? 5.2 : this.channel || this.span < 800 ? 4 : rank > 1 ? 3.35 : 2.45
@@ -270,5 +276,43 @@ export class MeridianView {
         ctx.stroke()
       }
     }
+  }
+  drawGuide(ctx) {
+    const t = (performance.now() - this.replayStart) / 1000
+    if (t > 2.8) {
+      this.replayStart = null
+      return
+    }
+    const target = this.hits.find((p) => p.selected)
+    if (!target) return
+    const { x, y, pin } = target
+    // Trace a neighboring point only if it is named in this guide and visible
+    // on the same side. Other references remain in the source caption.
+    const name = pin.point.locating.guideFormula.match(/^邻穴 · (.+?) ─/)?.[1]
+    const origin =
+      name &&
+      this.hits.find((p) => p.pin.point.name === name && (!p.pin.point.bilateral || p.pin.side === pin.side))
+    const f = Math.max(0, Math.min(1, (t - 0.45) / 1.15))
+    ctx.save()
+    ctx.lineWidth = 2
+    ctx.fillStyle = ctx.strokeStyle = '#ffdc8c'
+    ctx.globalAlpha = Math.min(1, (2.8 - t) * 2)
+    if (origin && f > 0) {
+      const a = origin.x + (x - origin.x) * f,
+        b = origin.y + (y - origin.y) * f
+      ctx.setLineDash([5, 4])
+      ctx.beginPath()
+      ctx.moveTo(origin.x, origin.y)
+      ctx.lineTo(a, b)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.beginPath()
+      ctx.arc(a, b, 4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.beginPath()
+    ctx.arc(x, y, 14 + (1 - f) * 30 + 3 * Math.sin(t * 9), 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
   }
 }

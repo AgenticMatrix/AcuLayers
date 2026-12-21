@@ -4,9 +4,18 @@ import { loadGeometry } from '../src/atlas.js'
 import { femaleGeometry } from '../src/female.js'
 import { registerSurface, fitSurface, pointView, exposed } from '../src/meridian-surface.js'
 
-const { points, channels } = JSON.parse(readFileSync('src/meridians.json'))
+const { points, channels, cunReference } = JSON.parse(readFileSync('src/meridians.json'))
 const modeled = points.filter((p) => p.pos)
 assert.equal(channels.length, 15)
+assert.equal(channels.filter((c) => c.locatingRule).length, 14)
+assert.equal(cunReference.length, 8)
+assert.equal(points.filter((p) => p.locating?.caution).length, 16)
+for (const point of points) {
+  assert.equal(Boolean(point.locating), Boolean(point.pos), point.code)
+  if (point.pos)
+    for (const field of ['posture', 'locate', 'renji', 'guideFormula'])
+      assert(point.locating[field]?.trim(), point.code + ' ' + field)
+}
 assert.equal(new Set(points.map((p) => p.code)).size, 363)
 assert.equal(modeled.length, 152)
 assert.equal(points.length - modeled.length, 211)

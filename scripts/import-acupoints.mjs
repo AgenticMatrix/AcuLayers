@@ -189,19 +189,38 @@ const targets = {
   },
   EX: { 3: [0, 1609, 91], 5: [65, 1602, 46] },
 }
-const channels = source.channels.map(({ code, name, route, color }) => ({ code, name, route, color }))
+const channels = source.channels.map(({ code, name, route, color, locatingRule }) => {
+  assert(locatingRule, code)
+  return { code, name, route, color, locatingRule }
+})
+const { cunReference } = source
+assert(cunReference.length)
 channels.push({ code: 'EX', name: '经外奇穴', color: '#e6a8b2', route: '独立穴位，不连成经脉' })
 const points = []
 for (const c of channels) {
   for (const p of source.acupoints.filter((p) => p.channel === c.code).sort((a, b) => a.order - b.order)) {
-    const { code, name, pinyin, channel, region, bilateral, important, location } = p
+    const { code, name, pinyin, channel, region, bilateral, important, location, specialTag, locating } = p
     const pos = targets[channel][Number(code.match(/\d+$/)[0])]
     assert.equal(!!pos, p.modeled, code)
-    points.push(
-      pos
-        ? { code, name, channel, pinyin, region, bilateral, important, location, pos }
-        : { code, name, channel },
-    )
+    if (!pos) {
+      points.push({ code, name, channel })
+      continue
+    }
+    const { posture, locate, renji, caution, guideFormula } = locating
+    assert(posture && locate && renji && guideFormula, code)
+    points.push({
+      code,
+      name,
+      channel,
+      pinyin,
+      region,
+      bilateral,
+      important,
+      location,
+      pos,
+      specialTag,
+      locating: { posture, locate, renji, caution, guideFormula },
+    })
   }
 }
 assert.equal(points.length, source.counts.catalogTotal)
@@ -209,5 +228,11 @@ assert.equal(points.filter((p) => p.pos).length, source.counts.modeled3D)
 const rows = (xs) => xs.map((x) => '    ' + JSON.stringify(x)).join(',\n')
 writeFileSync(
   'src/meridians.json',
-  '{\n  "channels": [\n' + rows(channels) + '\n  ],\n  "points": [\n' + rows(points) + '\n  ]\n}\n',
+  '{\n  "cunReference": [\n' +
+    rows(cunReference) +
+    '\n  ],\n  "channels": [\n' +
+    rows(channels) +
+    '\n  ],\n  "points": [\n' +
+    rows(points) +
+    '\n  ]\n}\n',
 )

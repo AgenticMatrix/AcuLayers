@@ -1,6 +1,6 @@
 """Build web meshes from BodyParts3D 4.0 and the open-anatomy-3d meshes."""
 import numpy as np
-from neutral_surface import neutral_surface, neighbor_average
+from neutral_surface import neutral_surface, neighbor_average, weld_skin
 from intestine import wall
 from pathlib import Path
 import zipfile, collections, re, sys
@@ -101,8 +101,10 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     arr[:,6:9]=np.rint(n*127).astype('i1').view(np.uint8)
     arr[:,9]=np.rint(occ*255)
     arr[:,10:]=np.rint(dist*32).astype('<u2').view(np.uint8).reshape(-1,2)
+    if name == 'skin':
+        arr,f=weld_skin(arr,f)
     with open(P/(name+'.bin'),'wb') as out:
-        np.array([len(v),f.size],'<u4').tofile(out)
+        np.array([len(arr),f.size],'<u4').tofile(out)
         arr.tofile(out)
         f.tofile(out)
     print(name,len(f),np.round(mesh.bounds).astype(int).ravel(),round(occ.mean(),2),flush=True)
@@ -112,7 +114,7 @@ parts['pulmonary artery']-={'FJ2041','FJ2044'}
 def build():
     outer=max(s.split(only_watertight=False,repair=False),key=lambda o:len(o.faces))
     outer.vertices+=shift
-    bake('skin',outer,80000,5,12)
+    bake('skin',outer,80000,5,96)
     boneids=[line.split()[0] for line in open('work/sizes').readlines()[1:29]]
     bake('skeleton',trimesh.util.concatenate([raw(k) for k in boneids if k not in ('teeth','skull','mandible')]),90000,1)
     bake('skull',trimesh.util.concatenate([raw(k) for k in ['teeth','skull','mandible']]),32000,2)

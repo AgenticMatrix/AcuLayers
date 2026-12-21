@@ -117,6 +117,11 @@ def pose(p):
     # Bring the two armpits into the narrower space below the shoulders.
     body[:, 0] -= 6*np.exp(-((y-1240)/58)**2-((x-177)/30)**2)
     body[:, 0] *= np.sign(p[:, 0])
+    # Lift the midline with the skin before fitting the two inner thighs.
+    # Otherwise the closest-point pass can pull adjacent vertices to opposite legs.
+    x, y, z = body.T
+    medial = ramp(abs(x), 50, 4) * ramp(y, 665, 784) * ramp(y, 935, 811)
+    body[:, 1] += 33 * medial * ramp(z, -66, -19) * ramp(z, 38, -1)
     return body
 
 
@@ -147,6 +152,10 @@ def register(v, faces):
         x, y, z = p.T
         fine = (y<135) | ((y<950) & (abs(x)>190)) | (y>1470)
         gap = np.where(fine, 1.55, 3.6) if iteration<4 else np.where(fine, .85, 1.4)
+        # The low-detail triangles span the crease under each buttock.
+        # Leave room for their edges as well as the registered vertices.
+        fold = ramp(abs(x), 96, 60) * ramp(y, 747, 793) * ramp(y, 883, 836)
+        gap += 1.8 * fold * ramp(z, -67, -91)
         move = -out*np.maximum(0., d+gap)[:, None]
         if iteration < 5:
             # On thin tissue at the forehead, elbows and feet use the

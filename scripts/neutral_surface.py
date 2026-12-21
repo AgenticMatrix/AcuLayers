@@ -59,7 +59,46 @@ def neutral_surface(vertices, faces):
     fade = np.clip(border/15,0,1)[:,None]
     for _ in range(12):
         points += .35 * fade * (average @ points - points)
-    return points, faces
+    return fit_inner_thighs(points, average), faces
+
+
+def fit_inner_thighs(points, average):
+    """Shape the underside of the neutral skin in atlas coordinates (mm)."""
+    def ramp(value, start, end):
+        t = np.clip((value-start)/(end-start), 0., 1.)
+        return t*t*(3.-2.*t)
+
+    x, y, z = points.T
+    fitted = points.copy()
+    # The relaxed front surface hangs near y=744, with a second ridge
+    # near y=780 behind it. Blend both into one arch just below the fold.
+    front = ramp(z, -25, 6)
+    rear = ramp(z, -59, -38) * (1.-front)
+    lift = front * (32 + 47*ramp(y, 834, 742)) * ramp(y, 965, 857)
+    lift += 44 * rear * ramp(y, 844, 776)
+    fitted[:, 1] += ramp(abs(x), 68, 4) * ramp(y, 575, 737) * lift
+
+    # Tuck the back edge in and round both sides of the opening.
+    tuck = ramp(abs(x), 23, 4) * ramp(y, 826, 783) * ramp(y, 690, 755)
+    fitted[:, 2] += 9 * tuck * ramp(z, -62, -42) * ramp(z, 2, -37)
+    inner = ramp(abs(x), 42, 6) * ramp(y, 610, 697) * ramp(y, 804, 740)
+    fitted[:, 0] += 1.7 * np.tanh(x/9.) * inner * ramp(z, -78, -42) * ramp(z, 26, -5)
+
+    # Relax only the join, leaving the gluteal folds and outer thighs fixed.
+    blend = ramp(abs(x), 26, 7) * ramp(y, 697, 766) * ramp(y, 848, 812)
+    blend *= ramp(z, -72, -46) * ramp(z, 57, 30)
+    for _ in range(28):
+        fitted += .45 * blend[:, None] * (average @ fitted - fitted)
+    return fitted
+
+
+def weld_skin(packed, faces):
+    """Merge positions coincident at the atlas precision of 1/16 mm."""
+    _, first, inverse = np.unique(packed[:, :6], axis=0, return_index=True, return_inverse=True)
+    triangles = first[inverse.ravel()][faces]
+    triangles = triangles[(triangles != np.roll(triangles, 1, axis=1)).all(axis=1)]
+    keep, indices = np.unique(triangles, return_inverse=True)
+    return packed[keep], indices.reshape(-1, 3).astype('<u4')
 
 
 def neutral_muscle(vertices, normals, faces):

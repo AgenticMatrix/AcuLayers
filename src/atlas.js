@@ -22,6 +22,8 @@ export async function loadGeometry() {
     off += v + f
     const xyz = new Int16Array(pts.buffer),
       ns = new Int8Array(pts.buffer)
+    // The skin carries facial shading in the channel used for vessel distance.
+    const surfaceScale = key === 'skin' ? 65535 : 32
     const pos = new Float32Array(n * 3),
       normal = new Float32Array(n * 3),
       extra = new Float32Array(n * 2)
@@ -31,7 +33,7 @@ export async function loadGeometry() {
         normal[j * 3 + a] = ns[j * 12 + a + 6] / 127
       }
       extra[j * 2] = pts[j * 12 + 9] / 255
-      extra[j * 2 + 1] = (xyz[j * 6 + 5] & 65535) / 32
+      extra[j * 2 + 1] = (xyz[j * 6 + 5] & 65535) / surfaceScale
     }
     if (key === 'skeleton') {
       // Leave space under the fitted pectoral surface. The lower sternum
@@ -231,7 +233,9 @@ void main(){
   float op=alpha;
   vec3 c;
   #ifdef SHELL
-    float face=smoothstep(1484.,1520.,vP.y)*(1.-smoothstep(1600.,1630.,vP.y))*smoothstep(-18.,53.,vP.z);
+    float face=smoothstep(1474.,1510.,vP.y)*(1.-smoothstep(1616.,1658.,vP.y))*smoothstep(-18.,53.,vP.z);
+    float ear=smoothstep(60.,78.,abs(vP.x))*(1.-smoothstep(14.,34.,abs(vP.z+21.)));
+    face=max(face,ear*(1.-smoothstep(28.,43.,abs(vP.y-1569.))));
     float soft=pow(1.-abs(n.z),1.38);
     c=mix(vec3(.12,.31,.55),vec3(.38,.73,.97),light)*(.52+.48*ao);
     c*=.91+.10*n.y; c+=vec3(.22,.41,.42)*soft+vec3(.42,.55,.66)*pow(spec,21.)*.52;
@@ -240,7 +244,7 @@ void main(){
     float solid=smoothstep(.60,1.,alpha);
     vec3 skin=vec3(.67,.82,.9)*(.36+.73*light)*(.39+.61*ao);
     skin+=pow(spec,20.)*.11+rim*vec3(.09,.15,.17);
-    c=mix(c,skin,solid);
+    c=mix(c,skin,mix(solid,1.,.55*face*alpha))*(1.-vS.y);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
     op*=mix(min(1.6,contour),1.,solid);
   #elif defined(ANATOMY)

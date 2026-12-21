@@ -10,6 +10,8 @@ import numpy as np
 from scipy import sparse
 from scipy.interpolate import PchipInterpolator, RBFInterpolator
 
+from face import fit_contour
+
 root = Path('work')
 
 
@@ -122,6 +124,15 @@ def pose(p):
     x, y, z = body.T
     medial = ramp(abs(x), 50, 4) * ramp(y, 665, 784) * ramp(y, 935, 811)
     body[:, 1] += 33 * medial * ramp(z, -66, -19) * ramp(z, 38, -1)
+
+    # Register the study's painted eyes and lips to the atlas landmarks.
+    # Shift the front of the face only, keeping the ears and scalp in place.
+    face = ramp(z, 8, 49) * ramp(y, 1490, 1540) * ramp(y, 1670, 1621)
+    orbit = np.exp(-((y-1612)/26)**2 - ((abs(x)-29)/26)**2)
+    body[:, 1] -= face * (7.5 + 9*orbit)
+    body[:, 0] += face * 3 * orbit * np.tanh(x/14)
+    body[:, 2] += face * (4 + 8*orbit)
+    fit_contour(body)
     return body
 
 
@@ -156,6 +167,8 @@ def register(v, faces):
         # Leave room for their edges as well as the registered vertices.
         fold = ramp(abs(x), 96, 60) * ramp(y, 747, 793) * ramp(y, 883, 836)
         gap += 1.8 * fold * ramp(z, -67, -91)
+        # Allow for the coarser triangles behind the earlobes.
+        gap += 1.4 * ramp(abs(x), 35, 52) * np.exp(-((y-1545)/19)**2 - ((z+40)/20)**2)
         move = -out*np.maximum(0., d+gap)[:, None]
         if iteration < 5:
             # On thin tissue at the forehead, elbows and feet use the
@@ -170,6 +183,11 @@ def register(v, faces):
                 load = .5*(load+average@load)
             delta = load[:, :3]/np.maximum(.006, load[:, 3:])
             move += delta*np.clip((-d-.5)/2, 0., 1.)[:, None]
+        else:
+            # Follow the scalp closely over the thin tissue at the forehead
+            # and temples so that the skull stays beneath both mesh levels.
+            scalp = ramp(y, 1618, 1638) * ramp(y, 1690, 1664) * ramp(z, -60, -22)
+            move += out * (scalp * np.maximum(0., -d-.45))[:, None]
         for _ in range(width):
             move = .45*move+.55*(average@move)
         p += move

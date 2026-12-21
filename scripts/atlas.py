@@ -1,6 +1,7 @@
 """Build web meshes from BodyParts3D 4.0 and the open-anatomy-3d meshes."""
 import numpy as np
 from neutral_surface import neutral_surface, neighbor_average, weld_skin
+from face import shape_face
 from intestine import wall
 from pathlib import Path
 import zipfile, collections, re, sys
@@ -71,6 +72,7 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
         v-=.48*(avg@v-v)
     if name == 'skin':
         v,f=neutral_surface(v,f)
+        v,f,tone=shape_face(v,f)
         mesh=trimesh.Trimesh(v,f,process=False)
         avg=neighbor_average(len(v),f)
     mesh.vertices=v
@@ -102,6 +104,8 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     arr[:,9]=np.rint(occ*255)
     arr[:,10:]=np.rint(dist*32).astype('<u2').view(np.uint8).reshape(-1,2)
     if name == 'skin':
+        # Skin uses the spare flow channel for a normalized facial tone.
+        arr[:,10:]=np.rint(tone*65535).astype('<u2').view(np.uint8).reshape(-1,2)
         arr,f=weld_skin(arr,f)
     with open(P/(name+'.bin'),'wb') as out:
         np.array([len(arr),f.size],'<u4').tofile(out)

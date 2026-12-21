@@ -1,0 +1,210 @@
+import * as T from 'three'
+import { loadTissue } from './tissue'
+import { loadHeart, heartMesh } from './heart'
+import scans from '../scripts/models.json'
+import { annotations } from './landmarks'
+
+// Each key is a distinct study, with front-facing annotations in its own view.
+export const catalogue = {
+  brain: [
+    ['brain', '正面'],
+    ['brainSide', '侧面'],
+    ['brainBack', '后面'],
+  ],
+  lung: [
+    ['lung', '肺叶'],
+    ['trachea', '支气管树'],
+  ],
+  liver: [
+    ['liver', '前面'],
+    ['liverBack', '后面'],
+  ],
+  stomach: [
+    ['stomach', '内部剖面'],
+    ['stomachShell', '外部形态'],
+  ],
+  kidney: [
+    ['kidney', '内部剖面'],
+    ['kidneys', '双肾外观'],
+  ],
+  pancreas: [['pancreas', '胰腺']],
+  spleen: [
+    ['spleen', '外部形态'],
+    ['spleenCut', '组织剖面'],
+  ],
+  bowel: [
+    ['bowel', '小肠全貌'],
+    ['villi', '肠绒毛'],
+  ],
+  colon: [
+    ['colon', '大肠全貌'],
+    ['gutWall', '肠壁分层'],
+  ],
+  gall: [['gall', '胆囊与胆管']],
+  bladder: [
+    ['bladder', '外部形态'],
+    ['bladderCut', '内部剖面'],
+  ],
+  trachea: [
+    ['trachea', '支气管树'],
+    ['lung', '肺叶'],
+  ],
+  diaphragm: [['diaphragm', '膈肌']],
+  food: [
+    ['food', '食管全貌'],
+    ['foodWall', '食管壁'],
+  ],
+  tongue: [['tongue', '舌背']],
+  ureter: [
+    ['ureter', '输尿管'],
+    ['ureterWall', '管壁分层'],
+  ],
+  hindbrain: [
+    ['hindbrain', '局部形态'],
+    ['brainBack', '脑后面'],
+  ],
+  spinal: [['spinal', '脊髓与神经根']],
+  eyes: [
+    ['eyes', '正面'],
+    ['eyesSide', '侧面'],
+  ],
+  thyroid: [
+    ['thyroid', '前面'],
+    ['thyroidBack', '后面'],
+  ],
+  pituitary: [['pituitary', '垂体与垂体柄']],
+  adrenal: [
+    ['adrenal', '双侧形态'],
+    ['adrenalCut', '腺体剖面'],
+  ],
+  thymus: [['thymus', '胸腺']],
+  aorta: [
+    ['aorta', '主动脉'],
+    ['arterialWall', '动脉壁'],
+  ],
+  cava: [
+    ['cava', '腔静脉'],
+    ['venousWall', '静脉壁'],
+  ],
+  uterus: [
+    ['uterus', '外部形态'],
+    ['uterusCut', '内部剖面'],
+  ],
+  ovary: [
+    ['ovary', '卵巢剖面'],
+    ['uterus', '所在位置'],
+  ],
+  prostate: [['prostate', '前列腺及周围结构']],
+  testis: [
+    ['testis', '外部形态'],
+    ['testisCut', '内部剖面'],
+  ],
+  skeleton: [
+    ['skeleton', '全身'],
+    ['skull', '颅骨'],
+    ['ribs', '胸廓'],
+  ],
+  muscle: [
+    ['muscle', '前面'],
+    ['muscleBack', '后面'],
+  ],
+  skin: [['skin', '皮肤分层']],
+}
+const orientations = {
+  brainSide: ['brain', -75],
+  brainBack: ['brain', 180],
+  liver: ['liver', 180],
+  liverBack: ['liver', 0],
+  stomach: ['stomach', 180],
+  pancreas: ['pancreas', 90],
+  eyesSide: ['eyes', 90],
+  thyroidBack: ['thyroid', 180],
+  muscleBack: ['muscle', 180],
+}
+const dimensions = {
+  spleen: 87,
+  bladder: 109,
+  tongue: 65,
+  gall: 63,
+  bowel: 271,
+  colon: 307,
+  diaphragm: 243,
+  stomachShell: 150,
+  kidneys: 178,
+  adrenal: 138,
+  ureter: 261,
+  food: 264,
+  villi: 3.4,
+  hindbrain: 107,
+  spinal: 510,
+  pituitary: 15.5,
+  thymus: 72,
+  thyroid: 90,
+  trachea: 270,
+  aorta: 411,
+  cava: 413,
+  uterus: 137,
+  prostate: 66,
+  testis: 75,
+  arterialWall: 38,
+  venousWall: 43,
+  gutWall: 80,
+  ureterWall: 10.4,
+  foodWall: 35,
+  ovary: 36,
+  adrenalCut: 40,
+  bladderCut: 111,
+  spleenCut: 112,
+  uterusCut: 72,
+  testisCut: 44,
+}
+export const thumb = (id, tab = 0) => {
+  const key = catalogue[id]?.[tab]?.[0]
+  return key ? window.__thumbs?.[key] || './thumbs/' + key + '.webp' : null
+}
+export function destroyStudy(m) {
+  if (!m) return
+  m.removeFromParent()
+  m.geometry.dispose()
+  for (const u of Object.values(m.material.uniforms))
+    if (u.value?.isTexture) {
+      u.value.image.close?.()
+      u.value.dispose()
+    }
+  m.material.dispose()
+}
+// Find the foremost surface at a requested illustration coordinate, even on
+// a fine tube. The actual anchor follows the mesh during rotation and zoom.
+function landmarks(key, g) {
+  const size = g.boundingBox.getSize(new T.Vector3())
+  const span = Math.max(size.x, size.y) * 1.1
+  const pos = g.attributes.position.array
+  return (annotations[key] || []).map(([name, u, v, side, dy, desc]) => {
+    const x = (u / 100 - 0.5) * span,
+      y = (0.5 - v / 100) * span
+    let best = Infinity,
+      hit = 0
+    for (let i = 0; i < pos.length; i += 3) {
+      const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
+      if (d < best) {
+        best = d
+        hit = i
+      }
+    }
+    return { name, point: Array.from(pos.subarray(hit, hit + 3)), side, dy, desc }
+  })
+}
+export async function buildStudy(view) {
+  const [key, angle] = orientations[view] || [view, 0]
+  const scan = scans[key]
+  const mesh = scan ? heartMesh(await loadHeart(key)) : await loadTissue(key)
+  const g = mesh.geometry
+  if (angle) g.rotateY(T.MathUtils.degToRad(angle))
+  g.computeBoundingBox()
+  g.center()
+  g.computeBoundingBox()
+  mesh.name = view
+  mesh.userData.pins = landmarks(view, g)
+  mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
+  return mesh
+}

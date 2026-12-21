@@ -1,0 +1,6 @@
+{
+ "brain":["human-brain",170], "lung":["human-lungs",300], "liver":["human-liver",250],
+ "kidney":["human-kidney",125], "pancreas":["pancreas",158], "stomach":["human-stomach",210],
+ "eyes":["human-eye",53], "skin":["human-skin-layers",15], "muscle":["human-muscles",1750],
+ "skeleton":["human-skeleton",1750], "skull":["human-skull",215], "ribs":["human-rib-cage",320]
+}

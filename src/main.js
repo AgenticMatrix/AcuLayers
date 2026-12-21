@@ -1,0 +1,1033 @@
+import './style.css'
+import * as T from 'three'
+import { loadHeart } from './heart'
+import { loadGeometry } from './atlas'
+import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
+import { loadAssembly } from './assembled'
+import { Body } from './body'
+import { Micro } from './micro'
+import { previews } from './previews'
+import { groups, lookup } from './data'
+import { buildUI, ic, $ } from './ui'
+
+buildUI()
+const stage = $('#stage'),
+  canvas = $('#main3d'),
+  main = $('main')
+const all = (s) => Array.from(document.querySelectorAll(s))
+const on = (id, fn) => $(id).addEventListener('click', fn)
+const mobile = () => matchMedia('(max-width: 850px)').matches
+let mode = 0,
+  chosen = ['heart', 'total', 'red'],
+  focus = false,
+  playing = true,
+  speed = 1,
+  rotating = false,
+  tags = true
+let engine, body, micro, pics, renderer
+let t = 0,
+  last = performance.now(),
+  notice,
+  ready = false
+const current = () => lookup[chosen[mode]]
+const entries = () => groups[mode]
+const sexFor = (id) =>
+  ['uterus', 'ovary'].includes(id) ? 'female' : ['testis', 'prostate'].includes(id) ? 'male' : null
+const wholeSystem = (id) => ['skin', 'skeleton', 'muscle'].includes(id)
+const bodyMode = () => mode === 0 && !focus
+function setSex(id) {
+  const sex = sexFor(id)
+  if (sex) body.state.sex = sex
+}
+function inBodyAddress() {
+  const [, key] = location.hash.slice(1).split('/')
+  return location.hash.startsWith('#body/') && groups[0].some((o) => o.id === key) ? key : null
+}
+function toast(msg) {
+  clearTimeout(notice)
+  $('#toast').textContent = msg
+  $('#toast').classList.add('shown')
+  notice = setTimeout(() => $('#toast').classList.remove('shown'), 2000)
+}
+function setPlay() {
+  const enabled = body.state.flow
+  $('#flow').setAttribute('aria-checked', String(enabled))
+  $('#sim').classList.toggle('off', !enabled)
+  for (const id of ['#play', '#mobile-play']) {
+    $(id).innerHTML = ic(playing && enabled ? 'Pause' : 'Play', 17)
+    $(id).setAttribute('aria-label', playing && enabled ? '暂停' : '播放')
+  }
+  all('[data-rate]').forEach((b) => b.classList.toggle('sel', +b.dataset.rate === speed))
+  $('#mobile-play').disabled = false
+  invalidate()
+}
+function togglePlay() {
+  if (!body.state.flow) {
+    body.state.flow = true
+    playing = true
+  } else playing = !playing
+  setPlay()
+}
+function list() {
+  const root = $('#list')
+  const term = $('#search').value.trim().toLowerCase()
+  const rows = entries().filter((o) => (o.name + o.en + o.system).toLowerCase().includes(term))
+  root.innerHTML =
+    rows
+      .map((o) => {
+        const hide = o.parts.every((k) => body.state.hidden.has(k))
+        return `<div class="row ${hide ? 'hidden-item' : ''}" data-key="${o.id}">
+      <button class="select" data-select="${o.id}"><img id="thumb-${o.id}" alt=""><span>${o.name}<small>${mode === 1 ? o.en : o.system}</small></span></button>
+      ${!mode ? '<button class="icon eye" data-eye="' + o.id + '" aria-label="' + (hide ? '显示' : '隐藏') + o.name + '">' + ic(hide ? 'EyeOff' : 'Eye', 17) + '</button>' : ''}
+    </div>`
+      })
+      .join('') || '<p class="empty">没有匹配的器官<br><button id="clear">清除搜索</button></p>'
+  for (const o of rows) {
+    const img = $('#thumb-' + o.id)
+    img.src = thumb(o.id) || pics.render(o, false)
+  }
+  highlight(false)
+}
+function highlight(scroll = true) {
+  const item = current()
+  for (const row of all('.row')) {
+    const hit = row.dataset.key === item.id
+    row.classList.toggle('selected', hit)
+    row.querySelector('.select').setAttribute('aria-pressed', String(hit))
+    const o = lookup[row.dataset.key]
+    const hidden =
+      o.parts.every((k) => body.state.hidden.has(k)) ||
+      (sexFor(o.id) && sexFor(o.id) !== body.state.sex) ||
+      false
+    const eye = row.querySelector('.eye')
+    if (eye && row.classList.contains('hidden-item') !== hidden) {
+      row.classList.toggle('hidden-item', hidden)
+      eye.innerHTML = ic(hidden ? 'EyeOff' : 'Eye', 17)
+      eye.setAttribute('aria-label', (hidden ? '显示' : '隐藏') + o.name)
+    }
+    if (hit && scroll) row.scrollIntoView({ block: 'nearest' })
+  }
+}
+function lesson() {
+  if (!mode) {
+    $('#lesson').innerHTML = ''
+    return
+  }
+  const routes = [
+    ['左心室', '主动脉', '全身毛细血管', '腔静脉', '右心房'],
+    ['右心室', '肺动脉', '肺毛细血管', '肺静脉', '左心房'],
+  ]
+  if (mode === 1) {
+    const cycle = chosen[1]
+    $('#lesson').innerHTML =
+      `<h3>循环路径</h3>` +
+      routes
+        .map((steps, i) => {
+          if ((i === 0 && cycle === 'pulm') || (i === 1 && cycle === 'body')) return ''
+          return (
+            '<div class="route route' +
+            i +
+            '"><b>' +
+            (i ? '肺循环' : '体循环') +
+            '</b><ol>' +
+            steps
+              .map(
+                (label, n) =>
+                  '<li class="' +
+                  (n === 2 ? 'exchange' : (i === 0) === n < 2 ? 'oxy' : 'low') +
+                  '">' +
+                  label +
+                  '</li>',
+              )
+              .join('') +
+            '</ol></div>'
+          )
+        })
+        .join('')
+  } else {
+    $('#lesson').innerHTML =
+      '<h3>观察提示</h3><p>血浆携带着血细胞和血小板流动。点击流动中的成分，或从上方选择，再单独观察它的形态。</p><p>为方便辨认，放大了细胞间距，成分数量不代表实际比例。</p><button id="to-body">' +
+      ic('ArrowLeft', 16) +
+      ' 返回人体解剖</button>'
+  }
+}
+const cardiacStudy = () => mode === 0 && focus && chosen[0] === 'heart'
+let tabIndex = 0,
+  activeId,
+  sequence = 0
+const isStudy = () => mode === 0 && focus
+const studyView = () => (isStudy() ? catalogue[chosen[0]]?.[tabIndex] : null)
+function route() {
+  const [id, view] = location.hash.slice(1).split('/')
+  if (id === 'cutaway' || id === 'heart') return ['heart', id === 'cutaway' ? 'open' : 'heart']
+  if (Object.hasOwn(catalogue, id))
+    return [
+      id,
+      Math.max(
+        0,
+        catalogue[id].findIndex((v) => v[0] === view),
+      ),
+    ]
+}
+async function loadStudy() {
+  const view = studyView()?.[0]
+  const request = ++sequence
+  if (view && body.study?.name === view) return
+  destroyStudy(body.study)
+  body.study = null
+  const loading = $('#study-loading')
+  loading.hidden = !view
+  if (!view) return
+  loading.textContent = '正在载入精细模型'
+  try {
+    const mesh = await buildStudy(view)
+    if (request !== sequence) {
+      destroyStudy(mesh)
+      return
+    }
+    body.bounds(chosen[0]).getCenter(mesh.position)
+    mesh.updateMatrix()
+    body.study = mesh
+    body.root.add(mesh)
+    body.configure()
+    body.frame(false)
+    createPins()
+    invalidate()
+  } catch (error) {
+    if (request === sequence) {
+      console.error(error)
+      toast('精细模型未能加载，当前显示基础模型')
+    }
+  } finally {
+    if (request === sequence) loading.hidden = true
+  }
+}
+function info() {
+  const o = current()
+  $('#inspect-landmark').hidden = true
+  $('#title-cn').textContent = o.name
+  $('#title-en').textContent = o.en
+  const heartMode = cardiacStudy(),
+    section = heartMode && body.heartView === 'open'
+  const tabs = catalogue[o.id],
+    detail = studyView()
+  if (
+    mode === 1 ||
+    location.hash.startsWith('#flow/') ||
+    isStudy() ||
+    route() ||
+    location.hash.startsWith('#body/') ||
+    bodyMode()
+  ) {
+    const hash =
+      mode === 1
+        ? '#flow/' + o.id
+        : heartMode
+          ? section
+            ? '#cutaway'
+            : '#heart'
+          : detail
+            ? '#' + o.id + (tabIndex ? '/' + detail[0] : '')
+            : bodyMode() && body.view === 'local'
+              ? '#body/' + o.id + (body.state.xray ? '/vessels' : '')
+              : bodyMode() && body.view === 'full'
+                ? '#body/full' +
+                  (body.state.sex === 'female' ? '/female' : '') +
+                  (body.state.xray ? '/vessels' : '')
+                : ''
+    if (location.hash !== hash) {
+      // A fragment-only change keeps the offline file URL and its origin.
+      // Some embedded file viewers forbid History writes altogether.
+      try {
+        history.replaceState(null, '', hash || location.href.split('#')[0])
+      } catch (error) {
+        if (error.name !== 'SecurityError' || location.protocol !== 'file:') throw error
+      }
+    }
+  }
+  $('#body-views').hidden = !bodyMode()
+  $('#vascular-view').setAttribute('aria-pressed', String(body.state.xray))
+  for (const b of all('[data-body-view]')) {
+    b.setAttribute('aria-pressed', String(body.view === b.dataset.bodyView))
+  }
+  for (const b of all('[data-sex]')) b.setAttribute('aria-pressed', String(body.state.sex === b.dataset.sex))
+  main.classList.toggle('cardiac-study', isStudy())
+  $('#study-tabs').hidden = !detail || tabs.length < 2
+  $('#study-tabs').innerHTML = detail
+    ? tabs
+        .map(
+          ([key, title], i) =>
+            '<button data-study="' + i + '" aria-pressed="' + (i === tabIndex) + '">' + title + '</button>',
+        )
+        .join('')
+    : ''
+  $('#heart-tabs').hidden = !heartMode
+  for (const btn of all('[data-heart]'))
+    btn.setAttribute('aria-pressed', String(btn.dataset.heart === body.heartView))
+  $('#organ-image').src = thumb(o.id, detail ? tabIndex : 0) || pics.render(o, true, section)
+  $('#desc').textContent = o.desc
+  $('#system').textContent = mode === 2 && o.note ? o.system + ' · ' + o.note : o.system
+  if (detail) {
+    $('#system').textContent = detail[1]
+    $('#desc').textContent = o.desc + ' 点击标注查看细节。'
+  }
+  if (bodyMode() && body.state.xray) {
+    $('#system').textContent = '血管透视'
+    $('#desc').textContent =
+      {
+        kidney: '红色肾动脉从腹主动脉分出。左肾静脉从腹主动脉前方跨过，和右肾静脉一起汇入下腔静脉。',
+        liver: '肝动脉和肝门静脉把血液送入肝脏，肝静脉将血液送回下腔静脉。旋转模型可以查看肝后方。',
+        spleen: '脾动脉沿胰腺上缘走向脾门。脾静脉与肠系膜上静脉汇合，血液经肝门静脉流入肝脏。',
+        lung: '蓝色肺动脉将低氧血送入双肺，红色肺静脉把富氧血送回左心房。拖动模型可查看肺门。',
+        heart: '沿主动脉、上腔静脉和下腔静脉追踪体循环。肺循环的血管从心脏两侧伸向双肺。',
+      }[o.id] ||
+      '观察血管如何进入和离开器官。拖动模型可查看背面，亮点表示血流方向。红蓝配色和血管分支为教学示意。'
+  }
+  if (heartMode) {
+    $('#system').textContent = section ? '内部剖面' : '外部形态'
+    $('#desc').textContent = section
+      ? '对照左右心室的肌壁厚度，沿着白色瓣叶找到下方的腱索。点击标注可查看各部分的功能。'
+      : '观察心脏表面的冠状血管和心肌。点击标注查看结构功能，切换到内部剖面可观察四个心腔和瓣膜。'
+  }
+  const text = focus ? (mode === 2 ? '返回血管' : '返回人体') : mode === 1 ? '进入微观细胞' : '单独观察'
+  $('#observe').innerHTML = ic(focus ? 'ArrowLeft' : mode === 1 ? 'Microscope' : 'Scan', 18) + text
+  $('#preview').setAttribute('aria-label', text)
+  $('#mobile-info img').src = thumb(o.id, detail ? tabIndex : 0) || pics.render(o, false)
+  $('#mobile-info span').textContent = o.name
+  $('#mobile-view').textContent = mode === 1 ? '进入微观' : text
+  $('#back').hidden = !focus
+  $('#back span').textContent = mode === 2 ? '返回血管' : '返回人体'
+  $('#fit').hidden = !!mode
+  $('#tags').hidden = focus && !isStudy()
+  $('#layers').hidden = mode !== 0 || focus
+  $('#spin').hidden = mode === 2 && !focus
+  $('#sim-title').textContent = mode === 2 ? (focus ? '形态观察' : '细胞流动') : '血流模拟'
+  $('#flow').hidden = mode === 2
+  $('#flow').setAttribute('aria-label', '血流模拟开关')
+  main.classList.toggle('focus', focus)
+  $('#layer-menu').hidden = true
+  lesson()
+  highlight()
+  createPins()
+}
+function sync(frame = true) {
+  invalidate()
+  const item = current()
+  engine = mode === 2 ? micro : body
+  if (!isStudy() || activeId !== item.id) tabIndex = 0
+  activeId = item.id
+  loadStudy()
+  if (!cardiacStudy()) body.heartView = 'heart'
+  if (mode === 2) {
+    body.assembly.detail(null)
+    if (micro.focus === focus && !focus) micro.id = item.id
+    else micro.configure(item.id, focus)
+  } else {
+    if (mode === 0) {
+      if (wholeSystem(item.id)) body.state.xray = false
+      setSex(item.id)
+      item.parts.forEach((k) => body.state.hidden.delete(k))
+      if (body.located || body.view === 'local') body.state.organs = true
+    }
+    Object.assign(body.state, { id: item.id, mode, focus })
+    body.configure()
+    if (frame) body.frame()
+  }
+  info()
+}
+function hideDrawers() {
+  main.classList.remove('show-info', 'show-list')
+  $('#scrim').hidden = true
+  $('#layer-menu').hidden = true
+}
+function switchMode(next, heartView) {
+  if (!ready) return
+  hideDrawers()
+  mode = next
+  focus = mode === 0 && !!heartView
+  if (mode === 0) body.view = 'torso'
+  if (heartView && chosen[0] === 'heart') body.heartView = heartView
+  if (heartView && chosen[0] !== 'heart') {
+    activeId = chosen[0]
+    tabIndex = heartView.index
+  }
+  rotating = false
+  $('#spin').classList.remove('active')
+  $('#search').value = ''
+  main.dataset.mode = mode
+  main.classList.toggle('micro', mode === 2)
+  all('[data-view]').forEach((b) => {
+    b.classList.toggle('current', +b.dataset.view === mode)
+    b.setAttribute('aria-pressed', String(+b.dataset.view === mode))
+  })
+  $('#cat-title').textContent = ['器官目录', '循环路线', '血液成分'][mode]
+  $('#cat-icon').innerHTML = ic(['Layers3', 'HeartPulse', 'Microscope'][mode], 20)
+  $('#find').hidden = mode !== 0
+  if (mode === 2) micro.frame()
+  if (mode) {
+    body.state.flow = true
+  }
+  $('#list').scrollTop = 0
+  list()
+  sync()
+  setPlay()
+}
+function choose(id) {
+  if (!entries().some((o) => o.id === id)) return
+  if (mode === 0) {
+    if (id === 'skin') body.state.shell = true
+    else if (id === 'skeleton') body.state.bones = true
+    else if (id === 'aorta' || id === 'cava') body.state.vascular = true
+    else body.state.organs = true
+  }
+
+  chosen[mode] = id
+  if (bodyMode()) body.view = wholeSystem(id) ? 'full' : 'local'
+  if (!$('.row[data-key="' + id + '"]')) {
+    $('#search').value = ''
+    list()
+  }
+  sync()
+  if (mobile() && main.classList.contains('show-list')) hideDrawers()
+}
+function observe() {
+  hideDrawers()
+  if (mode === 1) {
+    switchMode(2)
+    return
+  }
+  if (focus && mode === 0) body.view = wholeSystem(chosen[0]) ? 'full' : 'local'
+  focus = !focus
+  sync()
+}
+function reset() {
+  invalidate()
+  rotating = false
+  $('#spin').classList.remove('active')
+  engine.frame()
+}
+let pinNodes = []
+function createPins() {
+  $('#markers').innerHTML = ''
+  pinNodes = (mode === 2 ? groups[2] : body.pins()).map((o) => {
+    const selected = o.id === current().id
+    const el = document.createElement('div')
+    el.className = 'marker' + (selected ? ' hot' : '') + (o.vessel ? ' vessel-label ' + o.vessel : '')
+    el.innerHTML = '<svg><path/></svg><i></i><button>' + o.name + '</button>'
+    if (isStudy()) {
+      el.querySelector('button').onclick = () => {
+        for (const node of pinNodes) {
+          node.selected = node.el === el
+          node.el.classList.toggle('hot', node.selected)
+        }
+        $('#inspect-landmark').hidden = false
+        $('#inspect-landmark span').textContent = '放大此处'
+        $('#system').textContent = o.name
+        $('#desc').textContent = o.desc
+        if (mobile()) $('#mobile-info').click()
+      }
+    } else if (o.id) el.querySelector('button').onclick = () => choose(o.id)
+    else el.querySelector('button').disabled = true
+    $('#markers').append(el)
+    return { o, el, selected }
+  })
+}
+function drawPins() {
+  const inStudy = isStudy()
+  const hideOnTurn =
+    inStudy && (Math.cos(body.angles.x) * Math.cos(body.angles.y) < 0.69 || body.span > body.start * 1.6)
+  $('#markers').hidden = !tags || (focus && !inStudy) || hideOnTurn
+  if ($('#markers').hidden) return
+  const { width: w, height: h } = engine,
+    small = mobile()
+  const live = mode === 2 ? micro.pins() : []
+  const used = [[], []]
+  for (const { o, el, selected } of [...pinNodes].sort((a, b) => b.selected - a.selected)) {
+    const pt =
+      mode === 2
+        ? live.find((c) => c.id === o.id)?.pixel
+        : cardiacStudy()
+          ? body.projectHeart(o.point)
+          : body.project(o.point)
+    if (!pt) {
+      el.hidden = true
+      continue
+    }
+    let [x, y] = pt
+    let side =
+      o.side ||
+      (mode === 2
+        ? x < w / 2
+          ? -1
+          : 1
+        : ['brain', 'lung', 'liver', 'kidney', 'colon'].includes(o.id)
+          ? -1
+          : 1)
+    if (mode === 0 && Math.cos(body.angles.x) < -0.3) side = -side
+    const dx = small ? Math.min(w * 0.365, h * 0.34) : Math.min(w * 0.385, h * 0.349, 362)
+    const reach =
+      mode === 2
+        ? Math.min(w * 0.36, Math.abs(x - w / 2) + w * 0.13)
+        : mode === 1 && chosen[1] !== 'pulm'
+          ? Math.min(dx, h * 0.23)
+          : dx
+    let tx =
+      w / 2 +
+      side *
+        (inStudy
+          ? Math.min(
+              w * (body.study ? 0.416 : 0.39),
+              h * (body.study ? 0.495 : 0.445),
+              w / 2 - (small ? 37 : 48),
+            )
+          : reach)
+    const offsets = {
+      brain: -0.025,
+      lung: -0.045,
+      heart: -0.045,
+      liver: -0.022,
+      stomach: 0.01,
+      kidney: 0.008,
+      bowel: 0.033,
+    }
+    let ty =
+      y + (inStudy ? o.dy : (o.dy ?? offsets[o.id] ?? side * 0.04)) * (inStudy ? Math.min(h, w * 1.35) : h)
+    if (small && !inStudy && ty < 75 && tx < 100) tx = 92
+    const cache = used[side === 1 ? 1 : 0]
+    if (mode === 0 && !focus) {
+      const edge = small ? 50 : 62
+      tx = T.MathUtils.clamp(tx, edge, w - edge)
+      if (body.located && o.id === 'bladder' && body.state.sex === 'female') {
+        ty -= h * 0.123
+        tx = side < 0 ? edge : w - edge
+      }
+      if (body.located && o.id === 'uterus') ty += h * 0.05
+    }
+    if ((body.study && inStudy) || (!focus && mode === 0)) {
+      const gap = small ? 33 : 41
+      const minY = inStudy ? 74 : 80,
+        maxY = h - (small ? 135 : 93)
+      let ideal = T.MathUtils.clamp(ty, minY, maxY)
+      const slots = [ideal, ...cache.flatMap((v) => [v - gap, v + gap])]
+      ty =
+        slots
+          .filter((v) => v >= minY && v <= maxY && cache.every((yy) => Math.abs(yy - v) > gap - 1))
+          .sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal))[0] ?? -1
+    } else {
+      for (const yy of cache) if (Math.abs(ty - yy) < 39) ty = yy + (ty < yy ? -40 : 40)
+    }
+    el.hidden =
+      (inStudy && body.span < body.start * 0.66 && !selected) ||
+      x < 8 ||
+      x > w - 8 ||
+      y < 12 ||
+      y > h - (small ? 110 : 70) ||
+      ty < (inStudy ? 70 : 18) ||
+      ty > h - (small ? 110 : 72) ||
+      (small && !selected && ['kidney', 'bowel'].includes(o.id)) ||
+      (!selected && Math.abs(x - tx) < (inStudy ? (small ? 22 : 32) : 42))
+    if (el.hidden) continue
+    cache.push(ty)
+    const dir = Math.sign(tx - x)
+    const ex = tx - dir * 23
+    const mid = ex - dir * Math.min(Math.abs(ty - y) * 1.25, Math.abs(x - ex) * 0.6)
+    const bend = x + dir * Math.min(Math.abs(x - ex) * 0.75, Math.abs(ty - y) * 0.95)
+    const line =
+      inStudy || (mode === 0 && body.located)
+        ? `M${x} ${y} L${bend} ${ty} L${tx} ${ty}`
+        : `M${x} ${y} L${mid} ${y} L${ex} ${ty} L${tx} ${ty}`
+    el.querySelector('path').setAttribute('d', line)
+    el.querySelector('i').style.transform = `translate(${x}px,${y}px)`
+    el.querySelector('button').style.transform = `translate(${tx}px,${ty}px) translate(-50%,-50%)`
+  }
+}
+function layers() {
+  $('#layer-menu').innerHTML =
+    Object.entries({ shell: '皮肤轮廓', bones: '骨骼', organs: '内脏器官', vascular: '血管' })
+      .map(
+        ([key, label]) =>
+          '<button data-layer="' +
+          key +
+          '">' +
+          ic(body.state[key] ? 'Eye' : 'EyeOff', 17) +
+          label +
+          '</button>',
+      )
+      .join('') + '<button id="all-visible">恢复全部显示</button>'
+}
+let lastJump = 0
+function zoom(f, x, y) {
+  if (!ready) return
+  invalidate()
+  const stamp = performance.now()
+  if (stamp - lastJump < 650) return
+  if (mode !== 2 && engine.desired <= engine.minSpan + 0.05 && f > 1) {
+    lastJump = stamp
+    switchMode(2)
+    toast('已进入血管内的微观视野')
+    return
+  }
+  if (mode === 2 && f > 1 && micro.zoom >= 3.39 && !focus) {
+    observe()
+    lastJump = stamp
+    return
+  }
+  if (mode === 2 && f < 1 && micro.zoom <= 0.701) {
+    lastJump = stamp
+    if (focus) observe()
+    else switchMode(0)
+    return
+  }
+  if (mode === 0 && focus && f < 1 && body.desired >= body.start * 2.18) {
+    observe()
+    lastJump = stamp
+    return
+  }
+  engine.zoomBy(f, x, y)
+}
+function scaleBar() {
+  const bar = $('#scale')
+  bar.hidden = !focus
+  if (!focus) return
+  // Width of the field of view in model units. A cell mesh has a nominal
+  // diameter of two units. Use representative sizes for teaching.
+  const unit = mode === 2 ? 'μm' : 'mm'
+  const diameters = { red: 7.5, white: 12, platelet: 2.5 }
+  const field = mode === 2 ? (micro.stillCamera.top * diameters[current().id]) / micro.zoom : body.span
+  const desired = (field * (mobile() ? 60 : 86)) / engine.height
+  const exp = 10 ** Math.floor(Math.log10(desired))
+  const size = (desired / exp < 1.55 ? 1 : desired / exp < 3.5 ? 2 : desired / exp < 7.5 ? 5 : 10) * exp
+  bar.style.width = ((size * engine.height) / field).toFixed(1) + 'px'
+  const text = unit === 'mm' && size >= 10 ? size / 10 + ' cm' : +size.toPrecision(2) + ' ' + unit
+  if (bar.firstChild.textContent !== text) bar.firstChild.textContent = text
+}
+let redrawUntil = 0
+function invalidate() {
+  redrawUntil = performance.now() + 1100
+}
+function animate(now) {
+  const dt = Math.min(0.08, (now - last) * 0.001)
+  last = now
+  const moving = playing && body.state.flow
+  const settling =
+    mode !== 2 &&
+    (Math.abs(body.desired - body.span) > 0.01 ||
+      body.target.distanceToSquared(body.center) > 0.001 ||
+      body.targetRotation.distanceToSquared(body.angles) > 0.000001)
+  if (!moving && !rotating && !settling && now > redrawUntil) {
+    requestAnimationFrame(animate)
+    return
+  }
+  if (moving) t += dt * speed
+  if (rotating) engine.drag(dt * 40, 0, false)
+  engine.update(dt, t)
+  renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
+  const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
+  $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
+  $('#deeper').hidden =
+    mode === 2 ||
+    (bodyMode() && body.located ? body.span > body.minSpan * 1.35 : zoomRatio < (isStudy() ? 6.5 : 3.28))
+  if (isStudy() && !$('#inspect-landmark').hidden) {
+    const action = body.desired < body.start * 0.66 ? '查看整体' : '放大此处'
+    if ($('#inspect-landmark span').textContent !== action) $('#inspect-landmark span').textContent = action
+  }
+  drawPins()
+  scaleBar()
+  if (mode !== 2) pulse()
+  if (mode === 1) {
+    const steps = all('.route li')
+    const active = body.state.flow ? Math.floor(t / 1.4) % steps.length : -1
+    steps.forEach((step, n) => step.classList.toggle('flow-step', n === active))
+  }
+  requestAnimationFrame(animate)
+}
+function pulse() {
+  const el = $('#ecg')
+  const ratio = 2,
+    w = el.clientWidth,
+    h = el.clientHeight
+  if (!w) return
+  if (el.width !== ratio * w || el.height !== ratio * h) {
+    el.width = w * ratio
+    el.height = h * ratio
+  }
+  const ctx = el.getContext('2d')
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  ctx.lineWidth = 1.6
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = '#37e4d0'
+  const bump = (x, c, d) => Math.exp(-(((x - c) / d) ** 2))
+  ctx.beginPath()
+  for (let i = 0; i <= w; i += 0.45) {
+    const x = ((i / w) * 2.25 + t * 1.2) % 1
+    const u =
+      0.09 * bump(x, 0.15, 0.044) -
+      0.14 * bump(x, 0.28, 0.023) +
+      0.96 * bump(x, 0.337, 0.021) -
+      0.48 * bump(x, 0.389, 0.024) +
+      0.15 * bump(x, 0.61, 0.066)
+    ctx.lineTo(i, h * (0.6 - u * 0.54))
+  }
+  ctx.stroke()
+}
+function resize() {
+  invalidate()
+  const w = stage.clientWidth,
+    h = stage.clientHeight
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2))
+  renderer.setSize(w, h, false)
+  body.resize(w, h)
+  micro.resize(w, h)
+}
+function bind() {
+  document.addEventListener('click', invalidate, true)
+  all('[data-view]').forEach((b) => (b.onclick = () => switchMode(+b.dataset.view)))
+  on('#observe', observe)
+  on('#preview', observe)
+  on('#back', observe)
+  on('#mobile-view', observe)
+  on('#play', togglePlay)
+  on('#mobile-play', togglePlay)
+  on('#flow', () => {
+    body.state.flow = !body.state.flow
+    if (body.state.flow) playing = true
+    setPlay()
+  })
+  on('#deeper', () => switchMode(2))
+  for (const btn of all('[data-heart]'))
+    btn.onclick = () => {
+      body.heartView = btn.dataset.heart
+      reset()
+      sync()
+    }
+  on('#study-tabs', (e) => {
+    const btn = e.target.closest('[data-study]')
+    if (!btn || !studyView()) return
+    tabIndex = Number(btn.dataset.study)
+    rotating = false
+    $('#spin').classList.remove('active')
+    sync()
+  })
+  on('#lesson', (e) => {
+    if (e.target.closest('#to-body')) switchMode(0)
+  })
+  for (const [id, d] of [
+    ['#prev', -1],
+    ['#next', 1],
+  ])
+    on(id, () => {
+      const arr = entries()
+      choose(arr[(arr.indexOf(current()) + d + arr.length) % arr.length].id)
+    })
+  on('#inspect-landmark', () => {
+    const mark = pinNodes.find((node) => node.selected)
+    if (!isStudy() || !mark) return
+    hideDrawers()
+    const zoomed = body.desired < body.start * 0.66
+    reset()
+    if (!zoomed) {
+      body.manual = true
+      body.target.fromArray(mark.o.point)
+      if (cardiacStudy()) body.target.add(body.detailHeart.position)
+      body.desired = body.start / 3
+    }
+  })
+  on('#minus', () => zoom(1 / 1.27))
+  on('#plus', () => zoom(1.27))
+  on('#percent', reset)
+  on('#reset', reset)
+  on('#spin', () => {
+    rotating = !rotating
+    $('#spin').classList.toggle('active', rotating)
+  })
+  on('#tags', () => {
+    tags = !tags
+    $('#tags').classList.toggle('active', tags)
+  })
+  on('#vascular-view', () => {
+    if (wholeSystem(chosen[0])) {
+      chosen[0] = 'heart'
+    }
+    body.state.xray = !body.state.xray
+    if (body.state.xray) {
+      body.state.vascular = true
+      body.state.organs = true
+      body.state.hidden.delete('aorta')
+      body.state.hidden.delete('cava')
+      tags = true
+      $('#tags').classList.add('active')
+    }
+    sync(false)
+  })
+  function changeView(view) {
+    focus = false
+    body.view = view
+    if (wholeSystem(chosen[0]) && view !== 'full') chosen[0] = 'heart'
+    rotating = false
+    $('#spin').classList.remove('active')
+    sync()
+  }
+  on('#fit', () => changeView(!focus && body.view === 'full' ? 'torso' : 'full'))
+  for (const b of all('[data-body-view]')) b.onclick = () => changeView(b.dataset.bodyView)
+  for (const b of all('[data-sex]'))
+    b.onclick = () => {
+      const sex = b.dataset.sex
+      if (body.state.sex === sex) return
+      body.state.sex = sex
+      if (sexFor(chosen[0])) chosen[0] = sex === 'female' ? 'uterus' : 'testis'
+      body.state.hidden.forEach((k) => {
+        if (['uterus', 'ovary_l', 'ovary_r', 'fallopian_tubes', 'prostate', 'testis'].includes(k))
+          body.state.hidden.delete(k)
+      })
+      sync()
+    }
+  on('#layers', () => {
+    layers()
+    $('#layer-menu').hidden = !$('#layer-menu').hidden
+  })
+  on('#layer-menu', (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    const key = b.dataset.layer
+    if (key) {
+      body.state[key] = !body.state[key]
+      if (key === 'vascular' && !body.state.vascular) body.state.xray = false
+    } else {
+      Object.assign(body.state, { shell: true, bones: true, organs: true, vascular: true, xray: false })
+      body.state.hidden.clear()
+    }
+    body.configure()
+    info()
+    layers()
+    $('#layer-menu').hidden = false
+  })
+  on('#collapse', () => {
+    if (mobile()) hideDrawers()
+    else main.classList.add('collapsed')
+  })
+  on('#open-list', () => {
+    main.classList.remove('collapsed')
+    if (mobile()) {
+      main.classList.add('show-list')
+      $('#scrim').hidden = false
+    }
+  })
+  on('#scrim', hideDrawers)
+  on('#mobile-info', () => {
+    main.classList.add('show-info')
+    $('#scrim').hidden = false
+  })
+  on('#list', (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.select) choose(b.dataset.select)
+    if (b.id === 'clear') {
+      $('#search').value = ''
+      list()
+    }
+    if (b.dataset.eye) {
+      const o = lookup[b.dataset.eye]
+      if (sexFor(o.id) && sexFor(o.id) !== body.state.sex) {
+        if (focus) focus = false
+        choose(o.id)
+        return
+      }
+      const visible = o.parts.some((k) => !body.state.hidden.has(k))
+      for (const k of o.parts) body.state.hidden[visible ? 'add' : 'delete'](k)
+      if (focus && visible && o === current()) {
+        focus = false
+        body.state.focus = false
+        loadStudy()
+        body.frame()
+        info()
+      }
+      body.configure()
+      highlight(false)
+      createPins()
+    }
+  })
+  $('#search').oninput = list
+  all('[data-rate]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        speed = +b.dataset.rate
+        setPlay()
+      }),
+  )
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#layers,#layer-menu')) $('#layer-menu').hidden = true
+  })
+  window.addEventListener('keydown', (e) => {
+    if ($('#guide').open) return
+    if (e.target.tagName === 'INPUT') {
+      if (e.key === 'Escape') {
+        $('#search').value = ''
+        list()
+        e.target.blur()
+      }
+      return
+    }
+    if (e.key === '/' && !mode) {
+      e.preventDefault()
+      $('#open-list').click()
+      $('#search').focus()
+    }
+    if (e.code === 'Space' && (e.target.tagName !== 'BUTTON' || !e.target.matches(':focus-visible'))) {
+      e.preventDefault()
+      togglePlay()
+    }
+    if (e.key === 'Escape') {
+      if (main.matches('.show-info,.show-list') || !$('#layer-menu').hidden) hideDrawers()
+      else if (focus) observe()
+      else if (mode) switchMode(0)
+      else reset()
+    }
+    if (e.key === '+' || e.key === '=') zoom(1.22)
+    if (e.key === '-') zoom(1 / 1.22)
+  })
+  const pointers = new Map()
+  let moved = false
+  const distance = () => {
+    let [a, b] = pointers.values()
+    return Math.hypot(a.x - b.x, a.y - b.y)
+  }
+  const local = (e) => {
+    const b = canvas.getBoundingClientRect()
+    return { x: e.clientX - b.left, y: e.clientY - b.top }
+  }
+  canvas.oncontextmenu = (e) => e.preventDefault()
+  canvas.onwheel = (e) => {
+    e.preventDefault()
+    const { x, y } = local(e)
+    zoom(Math.exp(-T.MathUtils.clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.002), -0.26, 0.26)), x, y)
+  }
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    pointers.set(e.pointerId, local(e))
+    moved = pointers.size > 1
+  }
+  canvas.onpointermove = (e) => {
+    if (!pointers.has(e.pointerId)) return
+    invalidate()
+    const point = local(e),
+      prev = pointers.get(e.pointerId)
+    const dx = point.x - prev.x,
+      dy = point.y - prev.y
+    if (pointers.size === 2) {
+      const d = distance()
+      pointers.set(e.pointerId, point)
+      const [a, b] = pointers.values()
+      if (d > 10) zoom(distance() / d, (a.x + b.x) / 2, (a.y + b.y) / 2)
+      if (mode !== 2) engine.drag(dx * 0.5, dy * 0.5, true)
+    } else if (moved || Math.hypot(dx, dy) > 3) {
+      moved = true
+      pointers.set(e.pointerId, point)
+      engine.drag(dx, dy, e.shiftKey || e.buttons === 2)
+    }
+  }
+  canvas.onpointerup = (e) => {
+    pointers.delete(e.pointerId)
+    if (!moved && !focus && mode !== 1) {
+      const { x, y } = local(e)
+      const id = engine.pick(x, y)
+      if (id) {
+        choose(id)
+        if (mode === 2) observe()
+      }
+    }
+  }
+  canvas.onpointercancel = (e) => pointers.delete(e.pointerId)
+}
+on('#help', () => $('#guide').showModal())
+on('#close', () => $('#guide').close())
+on('#fullscreen', async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
+    else await document.exitFullscreen()
+  } catch {
+    toast('请使用浏览器全屏功能')
+  }
+})
+document.onfullscreenchange = () => {
+  $('#fullscreen').innerHTML = ic(document.fullscreenElement ? 'Minimize' : 'Maximize')
+  $('#fullscreen').dataset.tip = document.fullscreenElement ? '退出全屏' : '全屏显示'
+  $('#fullscreen').setAttribute('aria-label', $('#fullscreen').dataset.tip)
+}
+document.addEventListener('pointerover', (e) => {
+  const b = e.target.closest('[data-tip]')
+  const el = $('#tooltip')
+  if (!b || mobile()) {
+    el.hidden = true
+    return
+  }
+  const box = b.getBoundingClientRect()
+  el.textContent = b.dataset.tip
+  el.hidden = false
+  el.style.left = Math.min(innerWidth - 65, Math.max(65, box.x + box.width / 2)) + 'px'
+  el.style.top = (box.y < 50 ? box.bottom + 8 : box.top - 38) + 'px'
+})
+document.addEventListener('pointerdown', () => ($('#tooltip').hidden = true))
+async function init() {
+  renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance',
+  })
+  const [geo, heart, open, assembly] = await Promise.all([
+    loadGeometry(),
+    loadHeart('heart'),
+    loadHeart('open'),
+    loadAssembly(),
+  ])
+  body = new Body(geo, { heart, open }, assembly, invalidate)
+  micro = new Micro()
+  pics = previews(geo, micro, { heart, open }, body.network)
+  resize()
+  ready = true
+  bind()
+  function openLesson() {
+    const flowId = location.hash.split('/')[1]
+    if (location.hash.startsWith('#flow/') && groups[1].some((o) => o.id === flowId)) {
+      chosen[1] = flowId
+      switchMode(1)
+      body.frame(false)
+      return
+    }
+    body.state.xray = location.hash.endsWith('/vessels')
+    if (['#body/full', '#body/full/female'].includes(location.hash.replace(/\/vessels$/, ''))) {
+      body.state.sex = location.hash.includes('/female') ? 'female' : 'male'
+      chosen[0] = 'heart'
+      switchMode(0)
+      body.view = 'full'
+      sync()
+      body.frame(false)
+      return
+    }
+    const region = inBodyAddress()
+    if (region) {
+      chosen[0] = region
+      switchMode(0)
+      choose(region)
+      body.frame(false)
+      return
+    }
+    const page = route()
+    if (!page) return switchMode(0)
+    chosen[0] = page[0]
+    switchMode(0, page[0] === 'heart' ? page[1] : { index: page[1] })
+    body.frame(false)
+  }
+  openLesson()
+  window.addEventListener('hashchange', openLesson)
+  new ResizeObserver(resize).observe(stage)
+  $('#loading').remove()
+  last = performance.now()
+  requestAnimationFrame(animate)
+}
+init().catch((err) => {
+  console.error(err)
+  $('#loading').innerHTML =
+    '模型载入失败，请使用支持 WebGL 2 的浏览器。<button onclick="location.reload()">重新载入</button>'
+})

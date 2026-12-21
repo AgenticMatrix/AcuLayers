@@ -1,0 +1,284 @@
+import { meshBytes } from './asset'
+import * as T from 'three'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+
+export async function loadGeometry() {
+  const [data] = await Promise.all([meshBytes('atlas'), MeshoptDecoder.ready])
+  const size = new DataView(data).getUint32(0, true)
+  const index = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, size)))
+  const out = {}
+  let off = 4 + size
+  for (const [key, [n, k, v, f]] of Object.entries(index)) {
+    const pts = new Uint8Array(n * 12),
+      tri = new Uint32Array(k)
+    MeshoptDecoder.decodeVertexBuffer(pts, n, 12, new Uint8Array(data, off, v))
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(tri.buffer), k, 4, new Uint8Array(data, off + v, f))
+    off += v + f
+    const xyz = new Int16Array(pts.buffer),
+      ns = new Int8Array(pts.buffer)
+    const pos = new Float32Array(n * 3),
+      normal = new Float32Array(n * 3),
+      extra = new Float32Array(n * 2)
+    for (let j = 0; j < n; j++) {
+      for (let a = 0; a < 3; a++) {
+        pos[j * 3 + a] = xyz[j * 6 + a] / 16
+        normal[j * 3 + a] = ns[j * 12 + a + 6] / 127
+      }
+      extra[j * 2] = pts[j * 12 + 9] / 255
+      extra[j * 2 + 1] = (xyz[j * 6 + 5] & 65535) / 32
+    }
+    const g = new T.BufferGeometry()
+    g.setIndex(new T.BufferAttribute(tri, 1))
+    g.setAttribute('position', new T.BufferAttribute(pos, 3))
+    g.setAttribute('normal', new T.BufferAttribute(normal, 3))
+    g.setAttribute('surface', new T.BufferAttribute(extra, 2))
+    out[key] = g
+  }
+  out.lungL = lung(1)
+  out.lungR = lung(-1)
+  const lobes = [-1, 1].map((s) =>
+    new T.SphereGeometry(1, 28, 24)
+      .scale(9, 24, 12)
+      .rotateZ(-s * 0.15)
+      .translate(s * 15, 1457, 8),
+  )
+  out.thyroid = mergeGeometries([
+    ...lobes,
+    new T.SphereGeometry(1, 28, 24).scale(14, 6, 4).translate(0, 1451, 14),
+  ])
+  out.spinal = new T.TubeGeometry(
+    new T.CatmullRomCurve3(
+      [
+        [0, 1552, -42],
+        [0, 1480, -40],
+        [0, 1390, -61],
+        [0, 1250, -86],
+        [0, 1150, -65],
+        [0, 1094, -48],
+      ].map((v) => new T.Vector3(...v)),
+    ),
+    54,
+    5,
+    16,
+  )
+  for (const g of Object.values(out)) {
+    if (!g.attributes.surface)
+      g.setAttribute(
+        'surface',
+        new T.BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(1), 2),
+      )
+    g.computeBoundingBox()
+  }
+  return out
+}
+
+// Cross-sections of the teaching envelope around the bronchial trees.
+function lung(s) {
+  const rows = [
+    [1180, 95, 0, -45, 0],
+    [1188, 90, 19, -43, 24],
+    [1209, 84, 36, -25, 60],
+    [1235, 73, 51, -5, 80],
+    [1280, 69, 56, -3, 83],
+    [1340, 69, 49, -4, 72],
+    [1394, 62, 38, -13, 56],
+    [1424, 57, 26, -17, 35],
+    [1436, 52, 11, -19, 18],
+    [1438, 52, 0, -20, 0],
+  ]
+  const g = new T.SphereGeometry(1, 82, 88)
+  const pos = g.attributes.position
+  const interp = (i, t, k) => {
+    const a = rows[Math.max(i - 1, 0)][k],
+      b = rows[i][k],
+      c = rows[i + 1][k],
+      d = rows[Math.min(i + 2, rows.length - 1)][k]
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * b - 3 * c + d - a)))
+  }
+  for (let j = 0; j < pos.count; j++) {
+    let h = g.attributes.uv.getY(j) * (rows.length - 1)
+    let i = Math.min(rows.length - 2, Math.floor(h)),
+      t = h - i
+    let [y, x, rx, z, rz] = [0, 1, 2, 3, 4].map((k) => interp(i, t, k))
+    const theta = g.attributes.uv.getX(j) * Math.PI * 2
+    const sinu = Math.sin(theta),
+      cos = -Math.cos(theta)
+    x += rx * cos
+    z += rz * sinu
+    const crop = Math.exp(-(((y - 1291) / 63) ** 2)) * Math.min(1, Math.max(0, (z + 43) / 73))
+    if (s > 0) x += crop * Math.max(0, 100 - x) * 0.73
+    else x += crop * Math.max(0, 65 - x) * 0.32
+    y += Math.exp(-(((y - 1220) / 49) ** 2)) * Math.max(0, z + 31) * 0.25
+    const fissure =
+      1.9 * Math.exp(-(((y - 1292 + 0.66 * z) / 3.4) ** 2)) +
+      (s < 0 ? 1.4 * Math.exp(-(((y - 1315 - 0.12 * z) / 3) ** 2)) * Math.max(0, sinu) : 0)
+    pos.setXYZ(j, s * x - fissure * cos, y, z - fissure * sinu)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+const colors = {
+  brain: '#ed9a90',
+  hindbrain: '#db887d',
+  heart: '#ec382c',
+  topA: '#dc3e31',
+  topV: '#386ad4',
+  pBase: '#4478cc',
+  liver: '#ae453e',
+  lungL: '#e88083',
+  lungR: '#e88083',
+  kidney: '#c44c41',
+  gall: '#a4b962',
+  pancreas: '#f6ac57',
+  stomach: '#f38170',
+  bowel: '#e48867',
+  colon: '#b95e55',
+  spleen: '#ae526e',
+  food: '#e18071',
+  trachea: '#edbcad',
+  bronchi: '#edbba5',
+  diaphragm: '#d05751',
+  thyroid: '#dc5b54',
+  thymus: '#ed9a85',
+  pituitary: '#ed6775',
+  adrenal: '#ffbf66',
+  bladder: '#e79a68',
+  ureter: '#f0b779',
+  spinal: '#ffe29d',
+  muscle: '#cd5652',
+  skeleton: '#e5dbbd',
+  skull: '#e5dbbd',
+  skin: '#a5d6ef',
+  eyes: '#b2d7dc',
+  tongue: '#e46971',
+  uterus: '#f57579',
+  ovary_l: '#fac594',
+  ovary_r: '#fac594',
+  artery: '#ff3437',
+  arch: '#f94537',
+  aorta: '#ff4134',
+  crown: '#ff6f37',
+  pulmV: '#ef4038',
+  vein: '#296eff',
+  trunk: '#368af5',
+  pulmA: '#326bfb',
+  cava: '#306dfb',
+  cardiac: '#487ef0',
+}
+export const vessels = [
+  'artery',
+  'arch',
+  'aorta',
+  'crown',
+  'pulmV',
+  'vein',
+  'trunk',
+  'pulmA',
+  'cava',
+  'cardiac',
+]
+export const pulmonary = ['trunk', 'pulmA', 'pulmV']
+const inward = ['vein', 'cava', 'cardiac', 'pulmV']
+const vShader = `
+attribute vec2 surface;
+varying vec3 vN, vP;
+varying vec2 vS;
+uniform float expand;
+void main(){
+  vP=position;
+  vS=surface;
+  vN=normalMatrix*normal;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*expand,1.);
+}`
+const fShader = `
+uniform vec3 base;
+uniform float alpha,clock,glow,flow,signDir;
+varying vec3 vN,vP;
+varying vec2 vS;
+float hash(vec3 p){
+  p=fract(p*.1031); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z);
+}
+float noise(vec3 p){
+  vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  vec2 k=vec2(0,1);
+  return mix(mix(mix(hash(i),hash(i+k.yxx),f.x),mix(hash(i+k.xyx),hash(i+k.yyx),f.x),f.y),
+             mix(mix(hash(i+k.xxy),hash(i+k.yxy),f.x),mix(hash(i+k.xyy),hash(i+k.yyy),f.x),f.y),f.z);
+}
+void main(){
+  vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.);
+  vec3 l=normalize(vec3(-.48,.78,.64));
+  float light=dot(n,l)*.5+.5;
+  float spec=max(0.,dot(n,normalize(vec3(-.42,.58,1.))));
+  float rim=pow(1.-abs(n.z),2.);
+  float ao=clamp(vS.x,0.,1.);
+  float op=alpha;
+  vec3 c;
+  #ifdef SHELL
+    float face=smoothstep(1484.,1520.,vP.y)*(1.-smoothstep(1600.,1630.,vP.y))*smoothstep(-18.,53.,vP.z);
+    float soft=pow(1.-abs(n.z),1.38);
+    c=mix(vec3(.12,.31,.55),vec3(.38,.73,.97),light)*(.52+.48*ao);
+    c*=.91+.10*n.y; c+=vec3(.22,.41,.42)*soft+vec3(.42,.55,.66)*pow(spec,21.)*.52;
+    op*=.073+.77*soft+face*.84+.13*pow(spec,14.);
+  #elif defined(BONE)
+    c=base.r<.3 ? vec3(.18,.37,.58)*(.52+light*.65)+rim*.22 : vec3(.37,.68,.96)*(.38+light*.72)+rim*.1;
+    op*=.72+.28*light;
+  #elif defined(VESSEL)
+    float phase=fract(vS.y*.009*signDir-clock*1.20);
+    float moving=flow*(pow(phase,7.)+.33*pow(phase,27.));
+    c=base*(.32+light*.84)+pow(spec,18.)*.29+rim*.13;
+    c+=moving*(base*.45+vec3(.46,.435,.38));
+    op*=.92+.08*moving;
+  #else
+    float grain=noise(vP*.46)-.5;
+    float mottled=noise(vP*.087+grain*.55)-.5;
+    float lab=pow(ao,.67);
+    vec3 tone=base*(.30+.78*light);
+    tone*=1.+grain*.075+mottled*.19;
+    tone+=vec3(.08,.075,.09)*max(0.,n.x);
+    tone+=vec3(.38,.28,.23)*(pow(spec,24.)*.56+pow(spec,7.)*.22)*(.89+grain*.57);
+    tone+=rim*(base*.30+vec3(.17,.11,.13));
+    c=tone*mix(vec3(.29,.16,.21),vec3(1.04),lab);
+    #ifdef LUNG
+      float f=abs(vP.y-1292.+.66*vP.z);
+      if(vP.x<0.&&vP.z>0.)f=min(f,abs(vP.y-1315.-.12*vP.z));
+      c*=.88+.085*noise(vP*.99)+.085*smoothstep(0.,2.,f);
+      c-=.19*(1.-smoothstep(.0,1.6,f));
+      op*=.78+rim*.22;
+    #endif
+    #ifdef HEART
+      float fibres=sin(vP.x*1.6+vP.y*1.1+vP.z*.9+5.*mottled);
+      c+=.009*fibres+.032*grain;
+    #endif
+  #endif
+  c+=glow*(.19*base+rim*vec3(.24,.23,.18));
+  gl_FragColor=vec4(c,min(1.,op));
+}`
+
+export function material(k, type = 'normal') {
+  const defines = {}
+  if (type === 'shell') defines.SHELL = 1
+  else if (type === 'bone') defines.BONE = 1
+  else if (vessels.includes(k) || ['topV', 'topA', 'pBase'].includes(k)) defines.VESSEL = 1
+  else if (k.startsWith('lung')) defines.LUNG = 1
+  else if (k === 'heart') defines.HEART = 1
+  return new T.ShaderMaterial({
+    vertexShader: vShader,
+    fragmentShader: fShader,
+    defines,
+    uniforms: {
+      base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
+      alpha: { value: 1 },
+      glow: { value: 0 },
+      flow: { value: 0 },
+      clock: { value: 0 },
+      signDir: { value: inward.includes(k) ? -1 : 1 },
+      expand: { value: 0 },
+    },
+    side: type === 'shell' ? T.FrontSide : T.DoubleSide,
+    transparent: true,
+    depthWrite: true,
+    forceSinglePass: true,
+  })
+}

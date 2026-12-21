@@ -1,0 +1,317 @@
+import { meshBytes } from './asset'
+import * as T from 'three'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+
+// Preserve the source scale in the close-up. Local units are millimetres.
+export async function loadHeart(name, overview) {
+  const [buffer] = await Promise.all([overview || meshBytes(name), MeshoptDecoder.ready])
+  const meta = new Uint32Array(buffer, 0, 11)
+  let offset = meta.byteLength
+  function read(n) {
+    const bytes = new Uint8Array(buffer, offset, n)
+    offset += n
+    return bytes
+  }
+  function unpack(i) {
+    const [n, k, v, f] = meta.subarray(i, i + 4)
+    const pts = new Uint8Array(n * 16),
+      idx = new Uint32Array(k)
+    MeshoptDecoder.decodeVertexBuffer(pts, n, 16, read(v))
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), k, 4, read(f))
+    const shorts = new Int16Array(pts.buffer)
+    const uv = new Uint16Array(pts.buffer)
+    const normals = new Int8Array(pts.buffer),
+      lumen = new Int8Array(n)
+    const p = new Float32Array(n * 3),
+      normal = new Int8Array(n * 3),
+      ao = new Uint8Array(n),
+      coords = new Uint16Array(n * 2)
+    for (let j = 0; j < n; j++) {
+      for (let c = 0; c < 3; c++) {
+        p[3 * j + c] = shorts[8 * j + c] / 256
+        normal[3 * j + c] = normals[16 * j + c + 6]
+      }
+      ao[j] = pts[16 * j + 9]
+      lumen[j] = normals[16 * j + 14]
+      coords[2 * j] = uv[8 * j + 5]
+      coords[2 * j + 1] = uv[8 * j + 6]
+    }
+    const geom = new T.BufferGeometry()
+    geom.setIndex(new T.BufferAttribute(idx, 1))
+    geom.setAttribute('position', new T.BufferAttribute(p, 3))
+    geom.setAttribute('normal', new T.BufferAttribute(normal, 3, true))
+    geom.setAttribute('uv', new T.BufferAttribute(coords, 2, true))
+    geom.setAttribute('ambient', new T.BufferAttribute(ao, 1, true))
+    geom.setAttribute('lumen', new T.BufferAttribute(lumen, 1, true))
+    geom.computeBoundingBox()
+    geom.center()
+    return geom
+  }
+  const high = overview ? null : unpack(0),
+    low = unpack(4)
+  const texture = async (size, width) => {
+    if (overview) width /= 4
+    const jpg = new Blob([read(size)], { type: 'image/jpeg' })
+    const img = await createImageBitmap(jpg, {
+      colorSpaceConversion: 'none',
+      resizeWidth: width,
+      resizeHeight: width,
+      resizeQuality: 'high',
+    })
+    const map = new T.Texture(img)
+    map.flipY = false
+    map.anisotropy = 4
+    map.needsUpdate = true
+    return map
+  }
+  const [albedo, normalMap, roughness] = await Promise.all([
+    texture(meta[8], 4096),
+    texture(meta[9], 2048),
+    texture(meta[10], 1024),
+  ])
+  return { name, high, low, albedo, normalMap, roughness }
+}
+
+// The apex rotates a few degrees as the ventricles shorten. The great vessels
+// stay anchored. This is a stylised motion, not a pressure/volume calculation.
+const vertexShader = `
+  attribute float ambient,lumen;
+  uniform float squeeze, atrial;
+  varying vec2 tex;
+  varying vec3 norm, vView;
+  varying float occlusion,wall;
+  void main(){
+    tex=uv;
+    occlusion=ambient;
+    wall=lumen;
+    vec3 p=position;
+    float base=1.-smoothstep(-22.,14.,p.y);
+    float apex=1.-smoothstep(-60.,-8.,p.y);
+    float phase=base*squeeze;
+    float twist=apex*.107*squeeze;
+    float c=cos(twist),s=sin(twist);
+    mat2 turn=mat2(c,s,-s,c);
+    float contraction=1.-phase*.061-atrial*.029*smoothstep(-4.,13.,p.y)*(1.-smoothstep(18.,38.,p.y));
+    p.xz=turn*p.xz*contraction;
+    p.y+=phase*(1.15-.052*p.y);
+    p.x-=apex*squeeze*1.28;
+    vec3 n=normal;
+    n.xz=turn*n.xz;
+    norm=normalMatrix*n;
+    vec4 mv=modelViewMatrix*vec4(p,1.);
+    vView=mv.xyz;
+    gl_Position=projectionMatrix*mv;
+  }`
+const fragmentShader = `
+  varying vec2 tex;
+  varying vec3 norm,vView;
+  varying float occlusion,wall;
+  uniform sampler2D albedo,normalMap,roughness;
+  uniform float alpha, glow;
+  vec3 perturb(vec3 n){
+    vec3 px=dFdx(vView),py=dFdy(vView);
+    vec2 tx=dFdx(tex),ty=dFdy(tex);
+    vec3 a=cross(py,n),b=cross(n,px);
+    vec3 u=a*tx.x+b*ty.x,v=a*tx.y+b*ty.y;
+    float scale=inversesqrt(max(1.e-12,max(dot(u,u),dot(v,v))));
+    vec3 bump=texture2D(normalMap,tex).xyz*2.-1.;
+    return normalize(n*max(.28,bump.z)+(u*bump.x+v*bump.y)*scale*.74);
+  }
+  void main(){
+    vec3 face=normalize(norm)*(gl_FrontFacing?1.:-1.);
+    vec3 n=perturb(face);
+    vec3 base=texture2D(albedo,tex).rgb;
+    float r=texture2D(roughness,tex).g;
+    vec3 key=normalize(vec3(-.49,.72,.64));
+    vec3 fill=normalize(vec3(.89,.23,.32));
+    vec3 edge=normalize(vec3(.67,.7,-.54));
+    float incidence=max(0.,(dot(n,key)+.32)/1.32);
+    float f=max(0.,dot(n,fill));
+    float back=max(0.,dot(n,edge));
+    float ao=.38+.62*pow(max(occlusion,.0),.65);
+    float sheen=pow(max(dot(n,normalize(key+vec3(0,0,1))),0.),mix(96.,17.,r));
+    float broad=pow(max(dot(n,normalize(fill+vec3(0,0,1))),0.),22.);
+    float rim=pow(1.-clamp(abs(n.z),0.,1.),2.4);
+    vec3 light=vec3(.55,.44,.45)+vec3(.62,.68,.68)*incidence+vec3(.23,.27,.33)*f;
+    vec3 color=base*light*vec3(1.12,1.04,1.04);
+    color+=vec3(1.,.88,.76)*sheen*(.28-.18*r)+.09*broad*vec3(.74,.83,1.);
+    color+=vec3(.25,.31,.42)*(pow(back,3.)+.42*rim);
+    color*=ao;
+    float lum=abs(wall);
+    vec3 tissue=mix(vec3(.62,.65,.76),vec3(.96,.54,.40),step(0.,wall));
+    color=mix(color,tissue*(.036+occlusion*.96)*(.46+.64*max(0.,dot(face,key))),lum);
+    color+=glow*base*.4;
+    gl_FragColor=vec4(color,alpha);
+  }`
+
+export function heartMesh(source, full = true) {
+  const mat = new T.ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms: {
+      albedo: { value: source.albedo },
+      normalMap: { value: source.normalMap },
+      roughness: { value: source.roughness },
+      squeeze: { value: 0 },
+      atrial: { value: 0 },
+      alpha: { value: 1 },
+      glow: { value: 0 },
+    },
+    transparent: true,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+  })
+  return new T.Mesh(full ? source.high : source.low, mat)
+}
+export function animateHeart(mesh, t, moving) {
+  const phase = (t * 1.2) % 1
+  const smooth = T.MathUtils.smoothstep
+  const beat = moving ? smooth(phase, 0.09, 0.36) * (1 - smooth(phase, 0.38, 0.76)) : 0
+  mesh.material.uniforms.squeeze.value = beat
+  mesh.material.uniforms.atrial.value = moving
+    ? Math.pow(Math.max(0, Math.cos(2 * Math.PI * (phase - 0.025))), 8)
+    : 0
+  return beat
+}
+
+// Anterior landmarks, picked on the resting meshes in local millimetres.
+// The fourth field separates neighbouring leader lines at the default zoom.
+export const cardiacPins = {
+  heart: [
+    [
+      '主动脉弓',
+      [-10.6, 39.4, 13.3],
+      -1,
+      -0.025,
+      '主动脉沿心脏上方弯曲形成主动脉弓。弓上发出的分支把富氧血送往头颈和上肢。',
+    ],
+    ['上腔静脉', [-35.1, 23, 3.4], -1, 0, '上腔静脉收集来自头颈、上肢和部分胸壁的低氧血，注入右心房。'],
+    [
+      '右心耳',
+      [-32.3, 2.2, 19.8],
+      -1,
+      0.024,
+      '右心耳是右心房向前伸出的小囊状结构，表面可见皱褶。切换到内部剖面可以对照右心房的位置。',
+    ],
+    [
+      '肺动脉干',
+      [1.1, 21.7, 17.3],
+      1,
+      -0.07,
+      '肺动脉干从右心室发出，分为左、右肺动脉，将低氧血送到两肺进行气体交换。',
+    ],
+    [
+      '肺静脉',
+      [29.7, 22.8, 1.5],
+      1,
+      0.04,
+      '肺静脉将经过肺泡气体交换的富氧血带回左心房。图中红色的短管表示肺静脉。',
+    ],
+    [
+      '冠状动脉',
+      [15.2, -20.1, 29],
+      1,
+      0.008,
+      '心肌也需要血液供应。冠状动脉从主动脉根部发出，在心脏表面分支，把氧和营养物质送入心肌。',
+    ],
+    [
+      '心尖',
+      [37.3, -53.7, 22],
+      1,
+      -0.023,
+      '心尖主要由左心室构成，朝向人体的左下方。正面观察时，它位于画面的右下方。',
+    ],
+    [
+      '心静脉',
+      [11.9, -11.7, 28.3],
+      -1,
+      0.07,
+      '心静脉收集流经心肌的低氧血。大部分心静脉血经冠状窦汇入右心房。',
+    ],
+  ],
+  open: [
+    [
+      '主动脉瓣',
+      [-7.6, 21.9, 16.6],
+      -1,
+      -0.082,
+      '主动脉瓣位于左心室和主动脉之间。心室射血时打开，舒张时关闭，防止血液倒流。',
+    ],
+    [
+      '肺动脉瓣',
+      [1.9, 8.9, 17.5],
+      1,
+      -0.135,
+      '肺动脉瓣位于右心室与肺动脉干之间。它在右心室射血时开放，舒张时关闭。',
+    ],
+    [
+      '右心房',
+      [-21.9, 5.4, 8],
+      -1,
+      -0.047,
+      '右心房接收来自上腔静脉、下腔静脉和冠状窦的血液。血液经三尖瓣流向右心室。',
+    ],
+    ['左心房', [18, 8.9, 7.4], 1, -0.018, '肺静脉把富氧血送入左心房。左心室舒张时，血液经二尖瓣流入左心室。'],
+    [
+      '三尖瓣',
+      [-19.3, -9.1, 15.8],
+      -1,
+      -0.002,
+      '三尖瓣位于右心房与右心室之间，右心室收缩时关闭，防止血液回流至右心房。',
+    ],
+    [
+      '二尖瓣',
+      [17.6, -3.9, 15.5],
+      1,
+      0.02,
+      '二尖瓣位于左心房和左心室之间。注意瓣叶下方的细线，它们是连接瓣叶和乳头肌的腱索。',
+    ],
+    [
+      '腱索',
+      [16.9, -16.9, 16.5],
+      1,
+      0.052,
+      '腱索连接房室瓣瓣叶与乳头肌。心室收缩时，腱索在乳头肌的牵拉下帮助防止瓣叶向心房翻转。',
+    ],
+    [
+      '右心室',
+      [-13.9, -34.9, 16.1],
+      -1,
+      -0.012,
+      '右心室把血液泵往肺部。对照剖面两侧可见，右心室的肌壁比左心室薄。',
+    ],
+    [
+      '左心室',
+      [13, -29.9, 8.8],
+      1,
+      0.095,
+      '左心室把血液泵入主动脉，为全身供血。它需要产生更高的压力，因此肌壁比右心室厚。',
+    ],
+    [
+      '室间隔',
+      [1.7, -34.9, 28.4],
+      -1,
+      0.105,
+      '室间隔分开左、右心室，正常情况下可防止两个心室的血液直接混合。',
+    ],
+  ],
+}
+export function markerPosition(point, mesh) {
+  const { squeeze, atrial } = mesh.material.uniforms
+  let [x, y, z] = point
+  const base = 1 - T.MathUtils.smoothstep(y, -22, 14)
+  const apex = 1 - T.MathUtils.smoothstep(y, -60, -8)
+  const phase = base * squeeze.value
+  const angle = apex * 0.107 * squeeze.value
+  const c = Math.cos(angle),
+    s = Math.sin(angle)
+  const scale =
+    1 -
+    phase * 0.061 -
+    atrial.value * 0.029 * T.MathUtils.smoothstep(y, -4, 13) * (1 - T.MathUtils.smoothstep(y, 18, 38))
+  return [
+    (c * x - s * z) * scale - apex * squeeze.value * 1.28 + mesh.position.x,
+    y + phase * (1.15 - 0.052 * y) + mesh.position.y,
+    (s * x + c * z) * scale + mesh.position.z,
+  ]
+}

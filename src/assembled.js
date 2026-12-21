@@ -1,0 +1,406 @@
+import * as T from 'three'
+import { meshBytes } from './asset'
+import { heartMesh, loadHeart } from './heart'
+import { loadTissue } from './tissue'
+import { destroyStudy } from './studies'
+
+// Registration into the atlas frame (millimetres). The stand-alone studies
+// use a centred, 200-unit box. Keep that same local space at both resolutions.
+// Placement is approximate. Do not put isolated cutaways into a whole body.
+const poses = {
+  brain: [
+    [0, 1629, -21],
+    [0.86, 0.87, 0.88],
+  ],
+  lung: [
+    [0, 1335, -5],
+    [1.56, 1.49, 1.52],
+  ],
+  liver: [
+    [-12, 1189, 30],
+    [1.05, 1.02, 1.35],
+    [0, 180, 0],
+  ],
+  eyes: [
+    [31.4, 1590, 52],
+    [0.212, 0.207, 0.221],
+  ],
+  pancreas: [
+    [9, 1121, 19],
+    [0.53, 0.7, 0.66],
+    [0, 90, 0],
+  ],
+  stomachShell: [
+    [39, 1176, 37],
+    [0.673, 0.67, 0.67],
+  ],
+  kidneys: [
+    [2, 1107, -15],
+    [0.89, 0.89, 0.89],
+  ],
+  spleen: [
+    [81, 1165, -9],
+    [0.45, 0.43, 0.43],
+    [-6, -26, 0],
+  ],
+  gall: [
+    [-36, 1150, 55],
+    [0.29, 0.285, 0.29],
+    [-17, 30, 0],
+  ],
+  bowel: [
+    [10.5, 1019.3, 42.9],
+    [1.36, 1.36, 1.36],
+  ],
+  colon: [
+    [-4, 988.9, 3.3],
+    [1.54, 1.54, 1.54],
+  ],
+  adrenal: [
+    [7.1, 1155, -18],
+    [0.69, 0.69, 0.69],
+  ],
+  diaphragm: [
+    [0, 1167, 15],
+    [1.215, 1.215, 1.215],
+    [-32, 0, 0],
+  ],
+  bladder: [
+    [0, 883, 10],
+    [0.42, 0.31, 0.46],
+  ],
+  testis: [
+    [-1, 792, 51],
+    [0.336, 0.32, 0.31],
+  ],
+  prostate: [
+    [0, 862, 0],
+    [0.253, 0.24, 0.28],
+  ],
+  uterus: [
+    [-4, 879, -22],
+    [0.538, 0.535, 0.53],
+    [22, 0, 0],
+  ],
+  thyroid: [
+    [0, 1459, 6],
+    [0.398, 0.396, 0.375],
+  ],
+  thymus: [
+    [-1, 1372, 39],
+    [0.356, 0.36, 0.355],
+  ],
+  spinal: [
+    [0, 1318, -60],
+    [2.14, 2.22, 2.08],
+  ],
+  food: [
+    [7, 1330, -13],
+    [1.18, 1.35, 1.31],
+  ],
+  trachea: [
+    [4, 1339, -1],
+    [1.35, 1.35, 1.35],
+  ],
+  tongue: [
+    [0, 1523, 40],
+    [0.267, 0.3, 0.31],
+    [-52, 0, 0],
+  ],
+  pituitary: [
+    [0, 1607, 5],
+    [0.071, 0.067, 0.056],
+    [0, 85, 0],
+  ],
+  hindbrain: [
+    [0, 1583, -46],
+    [0.53, 0.52, 0.54],
+    [0, -163, 0],
+  ],
+  ureter: [
+    [4, 1020, -11],
+    [1.31, 1.31, 1.31],
+  ],
+}
+const textured = new Set(['brain', 'lung', 'liver', 'eyes', 'pancreas'])
+const alias = { kidney: 'kidneys', stomach: 'stomachShell', ovary: 'uterus' }
+const organIds = { kidneys: 'kidney', stomachShell: 'stomach' }
+const radians = T.MathUtils.degToRad
+
+// Exclude the whole disconnected tube from the solo study, keeping the
+// fine vessels on the capsule. Cutting triangles at a plane leaves a stump.
+function isolatedStubs(key, g) {
+  if (!['kidneys', 'spleen', 'thyroid'].includes(key)) return
+  const { position: p, kind } = g.attributes
+  const parent = Uint32Array.from({ length: p.count }, (_, i) => i)
+  const find = (i) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]]
+    return i
+  }
+  const f = g.index.array
+  for (let i = 0; i < f.length; i += 3) {
+    if (kind.getX(f[i]) > 1) continue
+    parent[find(f[i + 1])] = parent[find(f[i + 2])] = find(f[i])
+  }
+  const cut = new Set()
+  for (let i = 0; i < p.count; i++) {
+    if (kind.getX(i) > 1) continue
+    const x = p.getX(i)
+    if (
+      (key === 'kidneys' && Math.abs(x) < 29) ||
+      (key === 'spleen' && (x < -39 || kind.getX(i) === 1)) ||
+      (key === 'thyroid' && p.getY(i) > 58)
+    )
+      cut.add(find(i))
+  }
+  return (i) => cut.has(find(i))
+}
+// Remove structures which are already supplied by adjacent meshes. The
+// female study includes both ovaries, so split out their own pickable mesh.
+function partition(key, mesh) {
+  const g = mesh.geometry
+  const { position: p, kind } = g.attributes
+  const src = g.index.array
+  const main = [],
+    paired = [],
+    attached = []
+  const stub = isolatedStubs(key, g)
+  if (['thyroid', 'spleen', 'uterus', 'kidneys', 'bladder', 'lung', 'brain', 'liver'].includes(key)) {
+    for (let i = 0; i < src.length; i += 3) {
+      const a = src[i],
+        b = src[i + 1],
+        c = src[i + 2],
+        k = kind?.getX(a)
+      const x = p.getX(a),
+        y = p.getY(a),
+        z = p.getZ(a)
+      if (stub?.(a)) continue
+      if (key === 'thyroid' && k === 4) continue
+      if (key === 'bladder' && k === 2 && y > -48) continue
+      if (key === 'kidneys' && k === 2) continue
+      if (key === 'lung' && y > 13 && Math.abs(x) < Math.min(20, 11 + (y - 13) * 0.14)) {
+        attached.push(a, b, c)
+        continue
+      }
+      if (key === 'brain' && y < -37 - 0.17 * z && z < 19) {
+        attached.push(a, b, c)
+        continue
+      }
+      if (key === 'liver' && x > 27 && x < 67 && y < -40 && z > 0) continue
+      const isOvary = key === 'uterus' && (k === 20 || (k === 0 && Math.abs(x) > 48))
+      const list = isOvary ? paired : main
+      list.push(a, b, c)
+    }
+    g.userData.primaryCount = main.length
+    g.setIndex(new T.BufferAttribute(new Uint32Array(main.concat(attached)), 1))
+  }
+  const meshes = [mesh]
+  if (paired.length) {
+    const other = new T.Mesh(g.clone(), mesh.material.clone())
+    other.geometry.setIndex(new T.BufferAttribute(new Uint32Array(paired), 1))
+    other.name = 'ovary'
+    meshes.push(other)
+  }
+  return meshes
+}
+function alignPath(key, g) {
+  const p = g.attributes.position
+  // The liver specimen includes two cut tubes above the dome. Recess
+  // them under the fitted caval junction only on the assembled copy.
+  if (key === 'liver') {
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i)
+      if (y < 39) continue
+      const distance = Math.hypot(p.getX(i) + 5, p.getZ(i) + 3)
+      p.setY(i, y - (y - 39) * 0.97 * (1 - T.MathUtils.smoothstep(distance, 17, 29)))
+    }
+    g.computeBoundingBox()
+  }
+  // Follow the spinal curve and the oesophageal passage of the atlas.
+  const curves = {
+    spinal: [
+      [93, -42],
+      [71, -40],
+      [33, -61],
+      [-30, -86],
+      [-75, -65],
+      [-100, -49],
+    ],
+    food: [
+      [100, -15],
+      [50, -22],
+      [0, -19],
+      [-55, -17],
+      [-100, 9],
+    ],
+  }
+  const path = curves[key]
+  if (!path) return
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i)
+    const j = Math.max(
+      1,
+      path.findIndex((v) => y >= v[0]),
+    )
+    const [y1, z1] = path[j - 1],
+      [y2, z2] = path[j]
+    const spine = T.MathUtils.lerp(z1, z2, T.MathUtils.clamp((y - y1) / (y2 - y1), 0, 1))
+    p.setZ(i, p.getZ(i) * 0.58 + (spine - poses[key][0][2]) / poses[key][1][2])
+  }
+  g.computeBoundingBox()
+}
+async function instantiate(key, raw) {
+  const source = textured.has(key) ? heartMesh(await loadHeart(key, raw), !raw) : await loadTissue(key, raw)
+  const [center, scale, rotation = [0, 0, 0]] = poses[key]
+  source.name = organIds[key] || key
+  alignPath(key, source.geometry)
+  const group = partition(key, source)
+  if (key === 'eyes') group.push(source.clone())
+  for (const [i, m] of group.entries()) {
+    m.position.fromArray(center)
+    if (key === 'eyes' && i) m.position.x *= -1
+    m.scale.fromArray(scale)
+    m.rotation.set(...rotation.map(radians), 'ZYX')
+    m.material.transparent = true
+    m.material.forceSinglePass = true
+    m.updateMatrix()
+  }
+  return group
+}
+export async function loadAssembly() {
+  const buf = await meshBytes('assembled')
+  const size = new DataView(buf).getUint32(0, true)
+  const index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size)))
+  let offset = size + 4
+  const parts = new Map()
+  await Promise.all(
+    Object.entries(index).map(async ([key, len]) => {
+      const chunk = buf.slice(offset, offset + len)
+      offset += len
+      parts.set(key, await instantiate(key, chunk))
+    }),
+  )
+  return new Assembly(parts)
+}
+export class Assembly {
+  constructor(parts) {
+    this.parts = parts
+    this.full = []
+    this.request = 0
+  }
+  attach(root) {
+    this.root = root
+    for (const meshes of this.parts.values()) root.add(...meshes)
+  }
+  get meshes() {
+    return [...this.parts.values()].flat().concat(this.full)
+  }
+  // Only keep a single high-resolution organ in memory alongside the body.
+  async detail(id, update) {
+    const key = alias[id] || id
+    if (this.key === key) return
+    this.key = key
+    const request = ++this.request
+    for (const m of this.full) destroyStudy(m)
+    this.full = []
+    if (!this.parts.has(key)) return
+    try {
+      const meshes = await instantiate(key)
+      if (request !== this.request) {
+        meshes.forEach(destroyStudy)
+        return
+      }
+      this.full = meshes
+      this.root.add(...meshes)
+      update()
+    } catch (err) {
+      console.warn('保留人体概览网格', key, err)
+    }
+  }
+  show(body) {
+    const { id, hidden, mode, focus, sex, organs, shell } = body.state
+    const cycle = mode === 1
+    const anatomy = !focus && (mode === 0 || cycle)
+    const selected = body.located
+    const active = new Set()
+    // Use the continuous specimen at the airway and cerebellum junctions.
+    // Switch to the independent structures for isolation or layer removal.
+    const pairedBrain = cycle || (id !== 'hindbrain' && !hidden.has('hindbrain') && !hidden.has('brain'))
+    const pairedLung = cycle || (id !== 'trachea' && !hidden.has('lungL') && !hidden.has('trachea'))
+    for (const [key, list] of this.parts) {
+      const useFull = key === this.key && this.full.length && anatomy
+      const group = useFull ? this.full : list
+      if (useFull) for (const m of list) m.visible = false
+      for (const m of group) {
+        const name = m.name
+        const on = name === id
+        const gender = ['ovary', 'uterus'].includes(name)
+          ? 'female'
+          : ['testis', 'prostate'].includes(name)
+            ? 'male'
+            : null
+        m.visible =
+          anatomy &&
+          (!gender || gender === sex) &&
+          (cycle || (organs && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name))) &&
+          !(id === 'skin' && shell && !hidden.has('skin'))
+        if (!m.visible) continue
+        active.add(name)
+        if ((name === 'hindbrain' && pairedBrain) || (name === 'trachea' && pairedLung)) {
+          m.visible = false
+          continue
+        }
+        if (name === 'brain' || name === 'lung') {
+          const attached = name === 'brain' ? pairedBrain : pairedLung
+          m.geometry.setDrawRange(0, attached ? Infinity : m.geometry.userData.primaryCount)
+        }
+        let alpha = 1
+        if (name === 'lung') alpha = 0.71
+        if (['diaphragm', 'thymus'].includes(name)) alpha = 0.23
+        if (selected && !on)
+          alpha = ['bowel', 'colon', 'lung', 'brain', 'liver', 'diaphragm'].includes(name) ? 0.095 : 0.23
+        if (selected && ['lung', 'trachea'].includes(id) && ['lung', 'trachea'].includes(name))
+          alpha = name === 'lung' && id === 'trachea' ? 0.18 : 0.83
+        if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
+        if (on) alpha = 1
+        if (!selected && ['muscle', 'skeleton'].includes(id)) alpha = 0.13
+        if (body.state.xray && anatomy) alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
+        if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
+        const mat = m.material
+        mat.uniforms.alpha.value = alpha
+        mat.uniforms.glow.value = on ? 0.07 : 0
+        mat.depthWrite = alpha > 0.98
+        mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
+        m.renderOrder =
+          body.state.xray && !cycle
+            ? on || !selected
+              ? 6
+              : 0
+            : cycle
+              ? name === 'lung'
+                ? 6
+                : 0
+              : on
+                ? 20
+                : alpha > 0.98
+                  ? 2
+                  : selected
+                    ? 1
+                    : 7
+      }
+    }
+    this.visible = active
+    if (!anatomy) return
+    // Remove every replaced proxy, including those hidden by layer controls.
+    for (const list of this.parts.values())
+      for (const m of list) {
+        const keys = {
+          lung: ['lungL', 'lungR'],
+          trachea: ['trachea', 'bronchi'],
+          uterus: ['uterus', 'fallopian_tubes'],
+          ovary: ['ovary_l', 'ovary_r'],
+        }[m.name] || [m.name]
+        for (const k of keys) body.nodes[k].visible = false
+      }
+  }
+}

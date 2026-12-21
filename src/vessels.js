@@ -1,0 +1,289 @@
+import * as T from 'three'
+import { vascularTree } from './circulation.js'
+
+const colors = {
+  A: [0.773, 0.166, 0.125],
+  V: [0.175, 0.336, 0.608],
+  H: [0.285, 0.307, 0.613],
+  P: [0.168, 0.372, 0.684],
+  R: [0.863, 0.19, 0.134],
+}
+const forward = (type) => type === 'A' || type === 'P'
+const lung = (type) => type === 'P' || type === 'R'
+
+// Sample each span separately so every junction is an exact ring and
+// children inherit the parent's arc length. Parallel transport avoids flips.
+export function rings(path) {
+  const pts = path.points
+  const spline = new T.CatmullRomCurve3(pts.map((p) => new T.Vector3(...p)))
+  let distance = path.from?.distance ?? 0
+  const result = []
+  for (let i = 1; i < pts.length; i++) {
+    const r0 = pts[i - 1][3],
+      r1 = pts[i][3]
+    const n = Math.max(4, Math.ceil(spline.points[i].distanceTo(spline.points[i - 1]) / 4))
+    for (let j = i === 1 ? 0 : 1; j <= n; j++) {
+      const t = j / n
+      const pos = spline.getPoint((i - 1 + t) / (pts.length - 1))
+      if (result.length) distance += pos.distanceTo(result.at(-1).pos)
+      if (!j) pts[0].distance = distance
+      if (j === n) pts[i].distance = distance
+      const flare = path.from && i === 1 ? 0.12 * Math.pow(1 - t, 3) : 0
+      const r = T.MathUtils.lerp(r0, r1, t) * (1 + flare)
+      result.push({ pos, distance, r })
+    }
+  }
+  return result
+}
+
+function sweep(path, batch) {
+  const curve = rings(path)
+  // Round terminal forks. Straight end disks are visible at oblique
+  // takeoffs when adjacent branches taper or turn in different directions.
+  const end = curve.at(-1)
+  if (end.r > 1) {
+    const axis = end.pos.clone().sub(curve.at(-2).pos).normalize()
+    for (let step = 1; step <= 5; step++) {
+      const angle = step * Math.PI * 0.098
+      curve.push({
+        pos: end.pos.clone().addScaledVector(axis, end.r * Math.sin(angle)),
+        distance: end.distance,
+        r: end.r * Math.cos(angle),
+        angle,
+      })
+    }
+  }
+  const count = curve[0].r > 4.5 ? 22 : curve[0].r > 2.4 ? 16 : 10
+  const tangent = new T.Vector3(),
+    last = new T.Vector3(),
+    normal = new T.Vector3(),
+    side = new T.Vector3(),
+    radial = new T.Vector3(),
+    q = new T.Quaternion()
+  const { positions, attrs, normals, faces } = batch
+  for (let i = 0; i < curve.length; i++) {
+    const { pos, r, distance } = curve[i]
+    tangent
+      .subVectors(curve[Math.min(i + 1, curve.length - 1)].pos, curve[Math.max(i - 1, 0)].pos)
+      .normalize()
+    if (!i) {
+      normal.set(0, 0, 1)
+      if (Math.abs(tangent.z) > 0.84) normal.set(1, 0, 0)
+      normal.cross(tangent).normalize()
+    } else normal.applyQuaternion(q.setFromUnitVectors(last, tangent))
+    side.crossVectors(tangent, normal).normalize()
+    last.copy(tangent)
+    const start = positions.length / 3
+    for (let j = 0; j < count; j++) {
+      const t = (j * 2 * Math.PI) / count
+      radial
+        .copy(normal)
+        .multiplyScalar(Math.cos(t))
+        .addScaledVector(side, 0.975 * Math.sin(t))
+      positions.push(pos.x + r * radial.x, pos.y + r * radial.y, pos.z + r * radial.z)
+      if (curve[i].angle)
+        radial.multiplyScalar(Math.cos(curve[i].angle)).addScaledVector(tangent, Math.sin(curve[i].angle))
+      normals.push(radial.x, radial.y, radial.z)
+      // Only the first segment of a group fades from the preceding trunk.
+      const entry =
+        path.from?.path.region === path.region || (path.from && lung(path.type))
+          ? 200
+          : distance - curve[0].distance
+      const wave =
+        path.from && path.from.path.outward !== path.outward ? distance - 2 * curve[0].distance : distance
+      attrs.push(wave, r, entry, path.outward ? 1 : -1)
+      if (i) {
+        const a = start + j,
+          b = start + ((j + 1) % count)
+        faces.push(a - count, b - count, a, b - count, b, a)
+      }
+    }
+    if (i === 0 || i === curve.length - 1)
+      for (let j = 1; j < count - 1; j++) {
+        if (i) faces.push(start, start + j, start + j + 1)
+        else faces.push(start, start + j + 1, start + j)
+      }
+  }
+}
+
+const vertexShader = `
+attribute vec4 route;
+uniform float clock,enabled,signFlow,pixel,beat;
+varying vec3 n,pt;
+varying vec4 span;
+void main(){
+  span=route;
+  n=normalMatrix*normal;
+  // Match the excursion of the inferior vena cava at the lower heart rim.
+  float joint=1.-smoothstep(8.,26.,length(position-vec3(4.,1260.,17.)));
+  vec3 p=position+joint*beat*vec3(.23,4.65,-1.16);
+  float w=sin(6.283185*(clock*1.2-route.x/188.));
+  float swell=enabled*.014*max(signFlow,0.)*route.y*w;
+  // Keep small vessels legible when fitting the whole body in the viewport.
+  float tissue=.019*sin(route.x*.147)+.016*sin(dot(position,vec3(.37,.23,.27)));
+  p+=normal*(swell+route.y*tissue+pixel*.245*smoothstep(.2,1.35,route.y));
+  pt=p;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+}`
+const fragmentShader = `
+uniform vec3 tint;
+uniform float clock,enabled,signFlow,alpha,travel,accent,fade,root;
+varying vec3 n,pt;
+varying vec4 span;
+void main(){
+  vec3 norm=normalize(n);
+  vec3 key=normalize(vec3(-.48,.64,.58));
+  float lit=max(dot(norm,key),0.);
+  float facing=max(norm.z,0.);
+  float spec=pow(max(dot(norm,normalize(key+vec3(0.,0.,1.))),0.),28.);
+  vec3 seed=pt*vec3(1.97,2.86,1.69);
+  float grain=sin(seed.y+sin(seed.z)+.72*sin(seed.x*3.2-seed.z*.56));
+  float mottling=sin(pt.x*.65+sin(pt.z*.34))*cos(pt.y*.72+sin(pt.z*.72));
+  float fiber=sin(seed.y*2.5+.57*sin(seed.z*2.)+sin(seed.x*.41));
+  float vein=pow(abs(sin(pt.y*.315+sin(pt.z*.35)+sin(pt.x*.41))),22.);
+  vec3 base=tint;
+  if(root>.5)base=mix(tint.b>tint.r?vec3(.245,.319,.44):vec3(.58,.18,.125),tint,smoothstep(4.,26.,span.z));
+  vec3 color=base*(.39+.55*lit+.22*facing+.035*grain+.19*accent+.049*mottling+.022*fiber-.039*vein);
+  color+=vec3(.2,.15,.165)*pow(facing,3.)*(.62+.38*lit);
+  color+=vec3(.95,.91,.9)*(.255*spec+.095*pow(1.-facing,2.));
+  float d=fract(span.w*span.x/travel-clock*1.2);
+  float line=1.-smoothstep(.0,.245,abs(d-.19));
+  float head=exp(-pow(abs(d-.206)*31.,2.));
+  float pulse=enabled*smoothstep(.4,2.7,span.y)*(.42+.58*facing);
+  color+=pulse*((.11+.07*accent)*line*tint+(.42+.21*accent)*head*mix(tint,vec3(1.),.73));
+  float attach=fade*(1.-smoothstep(1.,max(15.,9.*span.y),span.z));
+  if(root>.5&&alpha>.2)attach=max(attach,1.-smoothstep(7.,33.,span.z));
+  gl_FragColor=vec4(color,max(attach,alpha));
+}`
+
+export class Vasculature {
+  constructor(root) {
+    this.time = { value: 0 }
+    this.enabled = { value: 1 }
+    this.pixel = { value: 0 }
+    this.beat = { value: 0 }
+    this.batches = new Map()
+    for (const path of vascularTree()) {
+      const { type, region, from } = path
+      const key = type + ':' + region
+      if (!this.batches.has(key))
+        this.batches.set(key, {
+          type,
+          regions: region.split(' '),
+          parents: new Set(),
+          positions: [],
+          normals: [],
+          attrs: [],
+          faces: [],
+        })
+      const b = this.batches.get(key)
+      if (from && from.path.region !== region) b.parents.add(this.batches.get(type + ':' + from.path.region))
+      sweep(path, b)
+    }
+    this.pickable = []
+    for (const b of this.batches.values()) {
+      const g = new T.BufferGeometry()
+      g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
+      g.setAttribute('normal', new T.Float32BufferAttribute(b.normals, 3))
+      g.setAttribute('route', new T.Float32BufferAttribute(b.attrs, 4))
+      g.setIndex(b.faces)
+      b.positions = b.normals = b.attrs = b.faces = null
+      const mat = new T.ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        uniforms: {
+          tint: { value: new T.Vector3(...colors[b.type]) },
+          clock: this.time,
+          enabled: this.enabled,
+          beat: this.beat,
+          pixel: this.pixel,
+          fade: { value: 0 },
+          root: { value: lung(b.type) || ['aorta', 'cava'].includes(b.regions[0]) ? 1 : 0 },
+          alpha: { value: 1 },
+          accent: { value: 0 },
+          signFlow: { value: forward(b.type) ? 1 : -1 },
+          travel: { value: lung(b.type) ? 92 : b.type === 'H' ? 112 : b.type === 'V' ? 141 : 188 },
+        },
+      })
+      b.mesh = new T.Mesh(g, mat)
+      b.mesh.name = b.regions[0]
+      if (['aorta', 'cava'].includes(b.mesh.name)) this.pickable.push(b.mesh)
+      root.add(b.mesh)
+    }
+  }
+  show(body) {
+    const { id, focus, mode, vascular, hidden, sex, shell } = body.state
+    const cycle = mode === 1
+    const local = body.located
+    const selected = new Set(),
+      feeders = new Set()
+    const include = (b) => {
+      for (const parent of b.parents)
+        if (!feeders.has(parent)) {
+          feeders.add(parent)
+          include(parent)
+        }
+    }
+    for (const b of this.batches.values()) {
+      if (b.regions.includes(id) || (id === 'heart' && ['aorta', 'cava', 'lung'].includes(b.regions[0]))) {
+        selected.add(b)
+        include(b)
+      }
+    }
+    this.visible = new Set()
+    for (const b of this.batches.values()) {
+      const { type, regions, mesh } = b
+      const main = regions[0]
+      const sexOnly =
+        regions.length === 1 &&
+        (['ovary', 'uterus'].includes(main)
+          ? 'female'
+          : ['testis', 'prostate'].includes(main)
+            ? 'male'
+            : null)
+      let alpha = 1
+      if (focus || (sexOnly && sexOnly !== sex)) alpha = 0
+      else if (cycle) {
+        if (id === 'total' || (id === 'pulm') === lung(type)) alpha = 1
+        else if (['aorta', 'cava'].includes(main)) alpha = 0.35
+        else if (['arm', 'neck'].includes(main)) alpha = 0.17
+        else alpha = 0.063
+      } else if (
+        !vascular ||
+        (id === 'skin' && shell && !hidden.has('skin')) ||
+        (['aorta', 'cava'].includes(main) && hidden.has(main))
+      )
+        alpha = 0
+      else if (local) {
+        if (selected.has(b)) alpha = 1
+        else if (feeders.has(b)) alpha = 1
+        else if (type === 'H' && id === 'liver') alpha = 0.48
+        else if (id === 'aorta' || id === 'cava') alpha = type === (id === 'aorta' ? 'A' : 'V') ? 0.69 : 0.16
+        else if (['cava', 'aorta'].includes(main)) alpha = 0.28
+        else if (id === 'heart' && ['arm', 'neck'].includes(main)) alpha = 0.69
+        else if (feeders.size && ['iliac', 'neck', 'arm'].includes(main)) alpha = 0.34
+        else alpha = 0.095
+      } else if (['muscle', 'skeleton'].includes(id)) alpha = 0.15
+      else if (main === 'thorax' || main === 'gluteal') alpha = 0.55
+      const feeds =
+        (['iliac', 'leg', 'arm', 'neck', 'pelvic'].includes(main) || (type === 'H' && id === 'liver')) &&
+        [...b.parents].some((parent) => selected.has(parent) || feeders.has(parent))
+      mesh.material.uniforms.fade.value = local && feeds && alpha < 0.85 ? 0.96 : 0
+      mesh.visible = alpha > 0
+      if (!mesh.visible) continue
+      this.visible.add(main)
+      mesh.material.uniforms.alpha.value = alpha
+      mesh.material.uniforms.accent.value = alpha > 0.85 ? (cycle || local ? 1 : 0.4) : 0
+      mesh.material.depthWrite = alpha > 0.84
+      mesh.renderOrder =
+        alpha > 0.84 || ['aorta', 'cava'].includes(main) || lung(type) ? 4 : alpha > 0.18 ? 2 : 0
+    }
+  }
+  update(t, flow, pixel, beat) {
+    this.time.value = t
+    this.enabled.value = flow ? 1 : 0
+    this.pixel.value = Math.min(pixel, 3)
+    this.beat.value = beat
+  }
+}

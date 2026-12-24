@@ -79,6 +79,7 @@ const vertexShader = `
 ${motionVertex}
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
+  uniform vec3 archFit;
   #ifdef MUSCLE_BODY
     ${chestVertex}
     uniform float female;
@@ -99,6 +100,7 @@ ${motionVertex}
     gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
     #else
     vec3 p=animateOrgan(position);
+    p.z-=archFit.z*smoothstep(archFit.x,archFit.y,p.y);
     float base=1.-smoothstep(-22.,14.,p.y);
     float apex=1.-smoothstep(-60.,-8.,p.y);
     float phase=base*squeeze;
@@ -110,6 +112,8 @@ ${motionVertex}
     p.y+=phase*(1.15-.052*p.y);
     p.x-=apex*squeeze*1.28;
     vec3 n=normal;
+    float u=clamp((p.y-archFit.x)/(archFit.y-archFit.x),0.,1.);
+    n.y+=n.z*archFit.z*6.*u*(1.-u)/(archFit.y-archFit.x);
     n.xz=turn*n.xz;
     norm=normalMatrix*n;
     vec4 mv=modelViewMatrix*vec4(p,1.);
@@ -197,6 +201,7 @@ export function heartMesh(source, full = true) {
       roughness: { value: source.roughness },
       female: { value: 0 },
       squeeze: { value: 0 },
+      archFit: { value: new T.Vector3(0, 1, 0) },
       atrial: { value: 0 },
       alpha: { value: 1 },
       glow: { value: 0 },

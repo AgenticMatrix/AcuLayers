@@ -60,7 +60,10 @@ node scripts/assembly-test.mjs
 node scripts/layer-test.mjs
 node scripts/vascular-test.mjs
 node scripts/physiology-test.mjs
+npm run audit:vascular
 ```
+
+全身血管检查会将分帧汇总、器官接触记录和相交坐标写入 `work/vascular-audit/`。执行 `npm run audit:vascular -- --strict` 时，任何残留相交或缺失的器官接触都会使检查返回非零状态。判读范围和未解决项见[血管布局核验记录](./血管布局核验.md)。
 
 项目已包含 `src/meridians.json`，运行和构建均无需访问源项目。需要更新数据时执行 `node scripts/import-acupoints.mjs /path/to/3d-acupoint-atlas`。两套图谱的人体站姿不同，新增标点需要在导入脚本中设置对应体表参考坐标。运行 `node scripts/meridians-test.mjs` 可检查男女模型的标点贴合、左右侧、定位视角和连线连续性。
 

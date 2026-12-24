@@ -19,6 +19,11 @@ export function rings(path) {
   const pts = path.points
   const spline = new T.CatmullRomCurve3(pts.map((p) => new T.Vector3(...p)))
   let distance = path.from?.distance ?? 0
+  // Arc length always increases. The signed distance used for the moving
+  // highlight reverses at the portal bifurcation and must survive later forks.
+  const origin = distance
+  const phase = path.from?.phase ?? 0
+  const sign = path.outward ? 1 : -1
   const result = []
   for (let i = 1; i < pts.length; i++) {
     const r0 = pts[i - 1][3],
@@ -28,11 +33,15 @@ export function rings(path) {
       const t = j / n
       const pos = spline.getPoint((i - 1 + t) / (pts.length - 1))
       if (result.length) distance += pos.distanceTo(result.at(-1).pos)
-      if (!j) pts[0].distance = distance
-      if (j === n) pts[i].distance = distance
+      const wave = phase + sign * (distance - origin)
+      if (!j || j === n) {
+        const knot = pts[j ? i : 0]
+        knot.distance = distance
+        knot.phase = wave
+      }
       const flare = path.from && i === 1 ? 0.12 * Math.pow(1 - t, 3) : 0
       const r = T.MathUtils.lerp(r0, r1, t) * (1 + flare)
-      result.push({ pos, distance, r })
+      result.push({ pos, distance, wave, r })
     }
   }
   return result
@@ -50,6 +59,7 @@ function sweep(path, batch) {
       curve.push({
         pos: end.pos.clone().addScaledVector(axis, end.r * Math.sin(angle)),
         distance: end.distance,
+        wave: end.wave,
         r: end.r * Math.cos(angle),
         angle,
       })
@@ -91,9 +101,8 @@ function sweep(path, batch) {
         path.from?.path.region === path.region || (path.from && lung(path.type))
           ? 200
           : distance - curve[0].distance
-      const wave =
-        path.from && path.from.path.outward !== path.outward ? distance - 2 * curve[0].distance : distance
-      attrs.push(wave, r, entry, path.outward ? 1 : -1)
+      const sign = path.outward ? 1 : -1
+      attrs.push(sign * curve[i].wave, r, entry, sign)
       if (i) {
         const a = start + j,
           b = start + ((j + 1) % count)
@@ -161,7 +170,7 @@ void main(){
 }`
 
 export class Vasculature {
-  constructor(root, fit) {
+  constructor(root, fit, onSweep) {
     this.cavalJunction = { value: new T.Vector3() }
     this.time = { value: 0 }
     this.enabled = { value: 1 }
@@ -183,7 +192,11 @@ export class Vasculature {
         })
       const b = this.batches.get(key)
       if (from && from.path.region !== region) b.parents.add(this.batches.get(type + ':' + from.path.region))
+      const first = b.positions.length / 3
       sweep(path, b)
+      // Let the offline audit associate a rendered triangle with its source
+      // branch without keeping the entire control graph in the viewer.
+      onSweep?.(path, key, first, b.positions.length / 3)
     }
     this.pickable = []
     this.respiratoryBranches = []

@@ -2,7 +2,7 @@ import * as T from 'three'
 import { material, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
 import { Vasculature } from './vessels'
-import { heartOrigin, heartScale, vesselPins } from './circulation'
+import { archFit, heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
 import { defaultLayers, outerLayers } from './layers'
@@ -373,6 +373,11 @@ export class Body {
       mesh.geometry = detailed ? model.high : model.low
       mesh.position.fromArray(this.landmark(heartOrigin))
       mesh.scale.setScalar(detailed ? 1 : heartScale)
+      mesh.material.uniforms.archFit.value.set(
+        archFit.start,
+        archFit.end,
+        detailed ? 0 : archFit.depth / heartScale,
+      )
       if (this.female && !detailed) mesh.scale.fromArray(chestScale).multiplyScalar(heartScale)
       let alpha = 1
       if (!cycle && !detailed) {

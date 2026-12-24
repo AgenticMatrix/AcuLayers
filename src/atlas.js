@@ -45,6 +45,23 @@ export async function loadGeometry(source = meshBytes('atlas')) {
         const midline = 1 - smooth(Math.abs(pos[i]), 12, 40)
         const chest = 1 - smooth(Math.abs(pos[i + 1] - 1264), 12, 64)
         pos[i + 2] -= 3.25 * midline * chest * smooth(pos[i + 2], 85, 102)
+
+        // Give the subclavian vessels room above the first rib. Follow the
+        // slope of the clavicle shaft, leaving both joint surfaces fixed.
+        const side = Math.abs(pos[i]),
+          y = pos[i + 1],
+          z = pos[i + 2]
+        if (side < 46 || side > 115 || y < 1380 || y > 1445) continue
+        const plane = y + z * 0.68 + (side - 76) * 0.62
+        const shaft = smooth(side, 46, 69) * (1 - smooth(side, 88, 115))
+        const lift =
+          shaft *
+          smooth(plane, 1406, 1416) *
+          (1 - smooth(plane, 1425, 1441)) *
+          smooth(y, 1380, 1400) *
+          (1 - smooth(y, 1434, 1445))
+        pos[i + 1] += 4 * lift
+        pos[i + 2] += 5 * lift
       }
     }
     const g = new T.BufferGeometry()

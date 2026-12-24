@@ -2,20 +2,29 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
-import { vascularTree } from '../src/circulation.js'
+import { vascularTree, vesselPins } from '../src/circulation.js'
 import { rings } from '../src/vessels.js'
 const paths = vascularTree()
 for (const path of paths) {
   const curve = rings(path)
   if (path.from) {
     assert.equal(curve[0].distance, path.from.distance)
+    assert.equal(curve[0].wave, path.from.phase, 'phase jumps at ' + path.region)
+    if (path.confluence) {
+      assert.equal(path.confluence.path.type, path.type)
+      assert.deepEqual(path.confluence.slice(0, 3), path.from.slice(0, 3))
+      assert.notEqual(path.confluence.path, path.from.path)
+    }
     assert.deepEqual(curve[0].pos.toArray(), path.from.slice(0, 3))
     assert.ok(paths.indexOf(path.from.path) < paths.indexOf(path))
     assert.equal(path.from.path.type, path.type)
   }
   for (const [i, ring] of curve.entries()) {
     assert.ok(ring.r > 0 && ring.pos.toArray().every(Number.isFinite))
-    if (i) assert.ok(ring.distance > curve[i - 1].distance, path.region)
+    if (i) {
+      assert.ok(ring.distance > curve[i - 1].distance, path.region)
+      assert.equal(ring.wave > curve[i - 1].wave, path.outward, path.region)
+    }
   }
   assert.equal(path.outward, ['A', 'P'].includes(path.type) || (path.type === 'H' && path.region === 'liver'))
 }
@@ -41,6 +50,120 @@ for (const [name, pair] of Object.entries({
 })) {
   const found = new Set(paths.filter((p) => p.region.split(' ').includes(name)).map((p) => p.type))
   assert.deepEqual(found, new Set(pair), name)
+}
+// These are constraints of the two teaching subjects (atlas +X is left,
+// +Z is anterior). They do not describe every anatomical variant.
+const find = (region, type) => paths.filter((p) => p.region === region && p.type === type)
+const side = (p) => Math.sign(p.points.at(-1)[0])
+const at = (path, axis, value) => {
+  const curve = rings(path)
+  for (let i = 1; i < curve.length; i++) {
+    const { pos: a, r: r1 } = curve[i - 1],
+      { pos: b, r: r2 } = curve[i]
+    if (a[axis] !== b[axis] && (value - a[axis]) * (value - b[axis]) <= 0) {
+      const t = (value - a[axis]) / (b[axis] - a[axis])
+      return { pos: a.clone().lerp(b, t), r: r1 + (r2 - r1) * t }
+    }
+  }
+  assert.fail(`${path.region} does not cross ${axis}=${value}`)
+}
+const [aorta, innominate, leftSubclavian, leftCarotid] = find('aorta', 'A').filter((p) => !p.from)
+const [ivc, svc] = find('cava', 'V').filter((p) => !p.from)
+assert.equal(side(innominate), -1)
+assert.deepEqual(
+  find('aorta', 'A')
+    .filter((p) => p.from?.path === innominate)
+    .map(side),
+  [-1, -1],
+)
+assert.equal(side(leftSubclavian), 1)
+assert.equal(side(leftCarotid), 1)
+assert.deepEqual(
+  find('cava', 'V')
+    .filter((p) => p.from?.path === svc)
+    .map(side),
+  [-1, 1],
+)
+assert(aorta.points.at(-1)[1] > ivc.points.at(-1)[1])
+for (let y = 1030; y <= 1190; y += 2) {
+  const a = at(aorta, 'y', y),
+    v = at(ivc, 'y', y)
+  assert(
+    a.pos.x > 0 && v.pos.x < 0 && a.pos.distanceTo(v.pos) > a.r + v.r,
+    'aorta/IVC laterality and separation',
+  )
+}
+const renalA = find('kidney', 'A').filter((p) => p.from.path === aorta)
+const renalV = find('kidney', 'V').filter((p) => p.from.path === ivc)
+assert.deepEqual(renalA.map(side), [-1, 1])
+assert.deepEqual(renalV.map(side), [-1, 1])
+const [sma] = find('bowel colon', 'A'),
+  [smv] = find('bowel colon', 'H')
+assert.equal(sma.from.path, aorta)
+assert(renalA.every((p) => p.from[1] < sma.from[1]))
+const ra = at(renalA[0], 'x', -15),
+  cava = at(ivc, 'y', ra.pos.y)
+assert(ra.pos.z + ra.r < cava.pos.z - cava.r, 'right renal artery behind IVC')
+const lv = at(renalV[1], 'x', 10),
+  ao = at(aorta, 'y', lv.pos.y),
+  mes = at(sma, 'y', lv.pos.y)
+assert(
+  ao.pos.z + ao.r < lv.pos.z - lv.r && lv.pos.z + lv.r < mes.pos.z - mes.r,
+  'left renal vein between aorta and SMA',
+)
+const [portal] = paths.filter((p) => p.type === 'H' && !p.from)
+assert.equal(smv.from, portal.points.at(-1))
+assert.equal(find('spleen pancreas colon', 'H')[0].from, smv.from)
+assert.equal(find('colon', 'H')[0].from.path, find('spleen pancreas colon', 'H')[0])
+assert(find('liver', 'V').some((p) => p.from.path === ivc))
+for (const s of [-1, 1]) {
+  for (const [type, trunk] of [
+    ['A', aorta],
+    ['V', ivc],
+  ]) {
+    const iliac = find('iliac', type).find((p) => side(p) === s)
+    assert.equal(iliac.from, trunk.points.at(-1))
+    assert(find('pelvic', type).some((p) => p.from.path === iliac))
+    assert(find('leg', type).some((p) => p.from === iliac.points.at(-1)))
+  }
+  for (const region of ['adrenal', 'ovary']) {
+    const vein = find(region, 'V').find((p) => side(p) === s)
+    assert.equal(vein.from.path, s > 0 ? renalV[1] : ivc, region + ' venous drainage')
+  }
+  const pulmonary = paths.filter((p) => !p.from && p.region === 'lung' && side(p) === s)
+  assert.deepEqual(pulmonary.map((p) => p.type).sort(), ['P', 'R', 'R'])
+}
+assert.deepEqual(
+  paths.filter((p) => p.confluence).map((p) => p.region),
+  ['hindbrain', 'spinal'],
+)
+for (const id of [
+  'heart',
+  'lung',
+  'kidney',
+  'uterus',
+  'ovary',
+  'bladder',
+  'gall',
+  'adrenal',
+  'liver',
+  'spleen',
+  'pancreas',
+  'stomach',
+  'bowel',
+  'colon',
+  'thyroid',
+  'brain',
+  'aorta',
+  'cava',
+]) {
+  for (const pin of vesselPins(id, true)) {
+    if (!pin.vessel) continue
+    assert(
+      paths.some((p) => p.points.some((pt) => pin.point.every((v, i) => Math.abs(pt[i] - v) < 0.01))),
+      pin.name + ' detached from vessel',
+    )
+  }
 }
 console.log(paths.length, 'paths checked including arc length continuity and flow sign')
 if (process.argv.includes('geometry')) process.exit(0)

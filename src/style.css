@@ -720,8 +720,25 @@ main:not([data-mode='0']) #list {
   transform: none;
 }
 .off .pulse,
+.off #motion-note,
 .off .legend {
   opacity: 0.32;
+}
+#organ-phase {
+  color: var(--aqua);
+  min-width: 3em;
+  font-size: 21px;
+  font-weight: 600;
+}
+#motion-note {
+  font-size: 12px;
+  color: #b2c4dc;
+  margin-bottom: 14px;
+}
+#motion-note b {
+  margin-right: 7px;
+  font-weight: 500;
+  color: #f5c683;
 }
 .pulse {
   height: clamp(53px, 7.3vh, 76px);

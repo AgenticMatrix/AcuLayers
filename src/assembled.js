@@ -3,19 +3,18 @@ import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
 import { loadTissue } from './tissue'
 import { releaseModel, sexFor, showModel } from './female.js'
+import { thoraxFit, fitCostalMargin } from './thorax-fit'
+import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
 
 // Registration into the atlas frame (millimetres). The stand-alone studies
 // use a centred, 200-unit box. Keep that same local space at both resolutions.
 // Placement is approximate. Do not put isolated cutaways into a whole body.
 const poses = {
+  ...thoraxPoses,
   brain: [
     [0, 1629, -21],
     [0.86, 0.87, 0.88],
-  ],
-  lung: [
-    [0, 1335, -5],
-    [1.56, 1.49, 1.52],
   ],
   liver: [
     [-12, 1189, 30],
@@ -61,11 +60,6 @@ const poses = {
     [7.1, 1155, -18],
     [0.69, 0.69, 0.69],
   ],
-  diaphragm: [
-    [0, 1167, 15],
-    [1.215, 1.215, 1.215],
-    [-32, 0, 0],
-  ],
   bladder: [
     [0, 883, 10],
     [0.42, 0.31, 0.46],
@@ -94,10 +88,6 @@ const poses = {
   food: [
     [7, 1330, -13],
     [1.18, 1.35, 1.31],
-  ],
-  trachea: [
-    [4, 1339, -1],
-    [1.35, 1.35, 1.35],
   ],
   tongue: [
     [0, 1523, 40],
@@ -246,38 +236,6 @@ function alignPath(key, g) {
   }
   g.computeBoundingBox()
 }
-// Fit both assembled resolutions against the inner face of the cartilage.
-// Work in atlas millimetres, so the same smooth offsets apply to attached
-// structures and to the organ surface regardless of the specimen's pose.
-function fitCostalMargin(mesh) {
-  if (!['lung', 'liver', 'stomach', 'diaphragm'].includes(mesh.name)) return
-  const g = mesh.geometry
-  const p = g.attributes.position
-  const local = mesh.matrix.clone().invert()
-  const point = new T.Vector3()
-  const smooth = T.MathUtils.smoothstep
-  for (let i = 0; i < p.count; i++) {
-    point.fromBufferAttribute(p, i).applyMatrix4(mesh.matrix)
-    const { x, y, z } = point
-    const side = Math.abs(x)
-    if (mesh.name === 'lung') {
-      const upper = smooth(y, 1340, 1380) * (1 - smooth(y, 1401, 1430))
-      const firstRib = smooth(side, 8, 35) * (1 - smooth(side, 58, 90))
-      point.z -= 13 * smooth(z, -10, 22) * upper * firstRib
-    } else {
-      const arch = smooth(y, 1070, 1122) * (1 - smooth(y, 1204, 1250))
-      const flank = smooth(y, 1065, 1100) * (1 - smooth(y, 1198, 1240))
-      const depth = mesh.name === 'stomach' ? 9 : 14
-      point.z -= depth * smooth(z, 24, 72) * smooth(side, 24, 52) * arch
-      point.x -= Math.sign(x) * 10 * smooth(side, 78, 111) * smooth(z, -32, 8) * flank
-    }
-    if (point.z === z && point.x === x) continue
-    point.applyMatrix4(local)
-    p.setXYZ(i, point.x, point.y, point.z)
-  }
-  g.computeBoundingBox()
-  g.computeBoundingSphere()
-}
 async function instantiate(key, raw) {
   const source = textured.has(key) ? heartMesh(await loadHeart(key, raw), !raw) : await loadTissue(key, raw)
   const [center, scale, rotation = [0, 0, 0]] = poses[key]
@@ -293,6 +251,7 @@ async function instantiate(key, raw) {
     m.material.transparent = true
     m.material.forceSinglePass = true
     m.updateMatrix()
+    if (key === 'stomachShell') bindContraction(m, key)
     fitCostalMargin(m)
   }
   return group
@@ -314,9 +273,18 @@ export async function loadAssembly() {
 }
 export class Assembly {
   constructor(parts) {
+    this.fit = thoraxFit(parts)
+    for (const [key, meshes] of parts) this.prepare(key, meshes)
     this.parts = parts
+    this.animated = new Map()
     this.full = []
     this.request = 0
+  }
+  prepare(key, meshes) {
+    for (const mesh of meshes) {
+      this.fit(mesh)
+      bindMotion(mesh, key, true)
+    }
   }
   attach(root) {
     this.root = root
@@ -343,6 +311,7 @@ export class Assembly {
         meshes.forEach(destroyStudy)
         return
       }
+      this.prepare(key, meshes)
       this.full = meshes
       this.root.add(...meshes)
       update()
@@ -356,6 +325,7 @@ export class Assembly {
     const anatomy = !focus && (mode === 0 || cycle)
     const selected = body.located
     const active = new Set()
+    this.animated.clear()
     // Use the continuous specimen at the airway and cerebellum junctions.
     // Switch to the independent structures for isolation or layer removal.
     const pairedBrain = cycle || (id !== 'hindbrain' && !hidden.has('hindbrain') && !hidden.has('brain'))
@@ -379,6 +349,7 @@ export class Assembly {
           m.visible = false
           continue
         }
+        if (m.userData.motion) this.animated.set(name, m)
         if (name === 'brain' || name === 'lung') {
           const attached = name === 'brain' ? pairedBrain : pairedLung
           m.geometry.setDrawRange(0, attached ? Infinity : m.geometry.userData.primaryCount)
@@ -390,9 +361,12 @@ export class Assembly {
           alpha = ['bowel', 'colon', 'lung', 'brain', 'liver', 'diaphragm'].includes(name) ? 0.095 : 0.23
         if (selected && ['lung', 'trachea'].includes(id) && ['lung', 'trachea'].includes(name))
           alpha = name === 'lung' && id === 'trachea' ? 0.18 : 0.83
+        if (selected && name === 'diaphragm' && id === 'lung') alpha = 0.48
+        if (selected && name === 'lung' && id === 'diaphragm') alpha = 0.28
         if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
         if (on) alpha = 1
-        if (body.vascularView && anatomy) alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
+        if (body.vascularView && anatomy)
+          alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         else alpha *= layers.organs / 100
         const mat = m.material

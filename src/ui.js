@@ -167,8 +167,9 @@ export function buildUI() {
     </section>
     <section id="sim" class="panel">
       <div class="heading"><h2>${ic('Activity', 20)}<span id="sim-title">血流模拟</span></h2>
-      <button id="flow" role="switch" aria-checked="true" aria-label="血流模拟开关"><span></span></button></div>
-      <div class="pulse"><div class="metric">${ic('Heart', 16)}<strong>72</strong><span>BPM</span></div><canvas id="ecg" aria-label="模拟心电波形"></canvas></div>
+      <button id="flow" role="switch" aria-checked="true" aria-label="全部动态模拟开关" data-tip="开启或关闭器官运动和血流"><span></span></button></div>
+      <div class="pulse"><div class="metric">${ic('Heart', 16)}<strong>72</strong><span>BPM</span></div><strong id="organ-phase" hidden></strong><canvas id="ecg" aria-label="模拟心电波形"></canvas></div>
+      <div id="motion-note" hidden></div>
       <div class="legend"><span><i></i>富氧血</span><span><i></i>低氧血</span></div>
       <div id="playback"><button id="play" class="icon" aria-label="暂停">${ic('Pause', 17)}</button><span>播放速度</span>
         <div class="speeds">${[0.5, 1, 2].map((n) => '<button data-rate="' + n + '">' + n + '×</button>').join('')}</div>
@@ -187,13 +188,14 @@ export function buildUI() {
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。打开「取穴方法」查看体位、定位和《人纪》要诀，点「重演」回看定位示意。手机上点底部穴名可展开资料。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
+  <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>
     <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。搏动为示意动画，瓣膜保持展示姿态。</p>
     <p>BodyParts3D © The Database Center for Life Science · HuBMAP Human Reference Atlas · MakeHuman (CC0) · <a href="https://github.com/MervinR07/open-anatomy-3d" target="_blank" rel="noopener">open-anatomy-3d</a>。模型经重组、简化及着色，遵循 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。<a href="${window.__credits || './models/ATTRIBUTION.md'}" target="_blank">完整署名</a></p>
     <p>点击“血管透视”可查看供血和回流路径。血管分支、管径及流速经过简化，红色和蓝色区分含氧状态。参考 <a href="https://www.ncbi.nlm.nih.gov/sites/books/NBK547680/" target="_blank" rel="noopener">心脏大血管</a>、<a href="https://www.ncbi.nlm.nih.gov/books/NBK482385/" target="_blank" rel="noopener">肾脏解剖</a>和<a href="https://www.ncbi.nlm.nih.gov/books/NBK554589/" target="_blank" rel="noopener">肝门静脉系统</a>。</p>
-    <p>参考资料　<a href="https://www.nhlbi.nih.gov/health/heart/blood-flow" target="_blank" rel="noopener">心脏与血流</a>　<a href="https://www.hematology.org/education/patients/blood-basics" target="_blank" rel="noopener">血液成分</a>　<a href="https://www.ncbi.nlm.nih.gov/books/NBK263/" target="_blank" rel="noopener">血细胞形态</a>　<a href="https://training.seer.cancer.gov/anatomy/" target="_blank" rel="noopener">人体系统</a>　<a href="https://www.niddk.nih.gov/health-information/digestive-diseases/digestive-system-how-it-works" target="_blank" rel="noopener">消化系统</a></p>
+    <p>参考资料　<a href="https://www.nhlbi.nih.gov/health/heart/blood-flow" target="_blank" rel="noopener">心脏与血流</a>　<a href="https://www.nhlbi.nih.gov/health/lungs/breathing-benefits" target="_blank" rel="noopener">呼吸过程</a>　<a href="https://www.hematology.org/education/patients/blood-basics" target="_blank" rel="noopener">血液成分</a>　<a href="https://www.ncbi.nlm.nih.gov/books/NBK263/" target="_blank" rel="noopener">血细胞形态</a>　<a href="https://training.seer.cancer.gov/anatomy/" target="_blank" rel="noopener">人体系统</a>　<a href="https://www.niddk.nih.gov/health-information/digestive-diseases/digestive-system-how-it-works" target="_blank" rel="noopener">消化系统</a>　<a href="https://pubmed.ncbi.nlm.nih.gov/17031837/" target="_blank" rel="noopener">餐后胃窦运动</a></p>
   </details>
 </dialog>`
 }

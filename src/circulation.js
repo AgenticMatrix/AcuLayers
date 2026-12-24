@@ -111,6 +111,11 @@ export function vascularTree() {
   for (const p of paths.filter((p) => p.region === 'lung')) {
     for (const knot of p.points) {
       if (!p.from && p.points.indexOf(knot) < 3) continue
+      // Leave clearance under the fitted lung apex and above the sloping
+      // diaphragm. Move shared branch points together before the tubes are swept.
+      const [, y, z] = knot
+      if (y > 1368 && z > 5) knot[2] -= Math.min(1, (y - 1368) / 16) * (z - 5) * 0.72
+      if (y < 1250 && z > 0) knot[1] += (1250 - y) * Math.min(1, z / 24) * 0.53
       knot[3] *= p.from ? 0.84 : p.type === 'P' ? 0.99 : 0.87
     }
   }

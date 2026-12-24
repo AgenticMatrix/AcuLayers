@@ -6,6 +6,7 @@ import { loadGeometry } from './atlas'
 import { loadMuscle } from './muscle'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
+import { motions, breathing, gastricStrength, contractionAt } from './organ-motion'
 import { Body } from './body'
 import { sexFor } from './female'
 import { Meridians } from './meridians'
@@ -197,6 +198,7 @@ let tabIndex = 0,
   sequence = 0
 const isStudy = () => mode === 0 && focus
 const studyView = () => (isStudy() ? catalogue[chosen[0]]?.[tabIndex] : null)
+let motion
 function route() {
   const [id, view] = location.hash.slice(1).split('/')
   if (id === 'cutaway' || id === 'heart') return ['heart', id === 'cutaway' ? 'open' : 'heart']
@@ -220,7 +222,7 @@ async function loadStudy() {
   if (!view) return
   loading.textContent = '正在载入精细模型'
   try {
-    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female)
+    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest)
     mesh.userData.sex = body.state.sex
     if (request !== sequence) {
       destroyStudy(mesh)
@@ -357,9 +359,20 @@ function info(keepLayers = false) {
   $('#tags').hidden = focus && !isStudy()
   $('#layers').hidden = mode !== 0 || focus
   $('#spin').hidden = mode === 2 && !focus
-  $('#sim-title').textContent = mode === 2 ? (focus ? '形态观察' : '细胞流动') : '血流模拟'
+  motion = mode === 0 && motions[detail?.[0] || o.id]
+  $('#sim-title').textContent = motion
+    ? motion.title
+    : mode === 2
+      ? focus
+        ? '形态观察'
+        : '细胞流动'
+      : '血流模拟'
+  $('#sim .metric').hidden = $('#sim .legend').hidden = !!motion
+  $('#organ-phase').hidden = $('#motion-note').hidden = !motion
+  $('#ecg').setAttribute('aria-label', motion ? motion.title + '周期示意' : '模拟心电波形')
+  if (motion)
+    $('#motion-note').innerHTML = (motion.width && !motion.cycles ? '<b>加速示意</b>' : '') + motion.note
   $('#flow').hidden = mode === 2
-  $('#flow').setAttribute('aria-label', '血流模拟开关')
   main.classList.toggle('focus', focus)
   if (!keepLayers) showLayerMenu(false)
   lesson()
@@ -516,7 +529,7 @@ function drawPins() {
         ? live.find((c) => c.id === o.id)?.pixel
         : cardiacStudy()
           ? body.projectHeart(o.point)
-          : body.project(o.point)
+          : body.project(body.markerPoint(o))
     if (!pt) {
       el.hidden = true
       continue
@@ -882,6 +895,11 @@ function animate(now) {
   requestAnimationFrame(animate)
 }
 function pulse() {
+  const phase = motion && (t / motion.period) % 1
+  if (motion) {
+    const status = body.state.flow ? motion.stage(phase) : '已关闭'
+    if ($('#organ-phase').textContent !== status) $('#organ-phase').textContent = status
+  }
   const el = $('#ecg')
   const ratio = 2,
     w = el.clientWidth,
@@ -897,6 +915,28 @@ function pulse() {
   ctx.lineWidth = 1.6
   ctx.lineJoin = 'round'
   ctx.strokeStyle = '#37e4d0'
+  if (motion) {
+    const wave = (u) => {
+      if (!motion.width) return breathing(u * motion.period)
+      if (motion.cycles)
+        return (gastricStrength(u) / 0.33) * contractionAt(phase, u * motion.cycles, motion.width)
+      return contractionAt(phase, u, motion.width)
+    }
+    const height = (u) => h * (0.81 - 0.63 * wave(u))
+    ctx.beginPath()
+    for (let x = 0; x <= w; x++) ctx.lineTo(x, height(x / w))
+    ctx.stroke()
+    ctx.lineTo(w, h)
+    ctx.lineTo(0, h)
+    ctx.fillStyle = '#37e4d018'
+    ctx.fill()
+    if (motion.cycles) return
+    ctx.beginPath()
+    ctx.arc(phase * (w - 8) + 4, height(phase), 3.5, 0, Math.PI * 2)
+    ctx.fillStyle = '#82ffeb'
+    ctx.fill()
+    return
+  }
   const bump = (x, c, d) => Math.exp(-(((x - c) / d) ** 2))
   ctx.beginPath()
   for (let i = 0; i <= w; i += 0.45) {
@@ -969,7 +1009,7 @@ function bind() {
     reset()
     if (!zoomed) {
       body.manual = true
-      body.target.fromArray(mark.o.point)
+      body.target.fromArray(body.markerPoint(mark.o))
       if (cardiacStudy()) body.target.add(body.detailHeart.position)
       body.desired = body.start / 3
     }

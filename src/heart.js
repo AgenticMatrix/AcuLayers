@@ -1,3 +1,4 @@
+import { motionVertex, motionFragment, chestVertex } from './organ-motion'
 import { meshBytes } from './asset'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
@@ -75,9 +76,11 @@ export async function loadHeart(name, overview) {
 // The apex rotates a few degrees as the ventricles shorten. The great vessels
 // stay anchored. This is a stylised motion, not a pressure/volume calculation.
 const vertexShader = `
+${motionVertex}
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
   #ifdef MUSCLE_BODY
+    ${chestVertex}
     uniform float female;
     varying vec2 atlasPoint;
   #endif
@@ -91,10 +94,11 @@ const vertexShader = `
     #ifdef MUSCLE_BODY
     atlasPoint=position.xy+vec2(0.,female*51.);
     norm=normalMatrix*normal;
-    vView=(modelViewMatrix*vec4(position,1.)).xyz;
-    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    vec3 p=chestPosition(position);
+    vView=(modelViewMatrix*vec4(p,1.)).xyz;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
     #else
-    vec3 p=position;
+    vec3 p=animateOrgan(position);
     float base=1.-smoothstep(-22.,14.,p.y);
     float apex=1.-smoothstep(-60.,-8.,p.y);
     float phase=base*squeeze;
@@ -114,6 +118,7 @@ const vertexShader = `
     #endif
   }`
 const fragmentShader = `
+${motionFragment}
   varying vec2 tex;
   varying vec3 norm,vView;
   varying float occlusion,wall;
@@ -133,7 +138,7 @@ const fragmentShader = `
     return normalize(n*max(.28,bump.z)+(u*bump.x+v*bump.y)*scale*.74);
   }
   void main(){
-    vec3 face=normalize(norm)*(gl_FrontFacing?1.:-1.);
+    vec3 face=motionNormal(normalize(norm),vView)*(gl_FrontFacing?1.:-1.);
     vec3 n=perturb(face);
     vec3 base=texture2D(albedo,tex).rgb;
     float r=texture2D(roughness,tex).g;

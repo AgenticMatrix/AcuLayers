@@ -3,6 +3,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { registerSurface, fitSurface, exposed, pointRotation } from './meridian-surface'
+import { chestVertex, moveChestPoint } from './organ-motion'
 import atlas from './meridians.json'
 const { points, channels } = atlas
 const colors = Object.fromEntries(channels.map((c) => [c.code, c.color]))
@@ -38,6 +39,14 @@ function createModel(registration, body) {
         geometry,
         new LineMaterial({ color, transparent: true, depthWrite: false }),
       )
+      line.material.onBeforeCompile = (shader) => {
+        shader.uniforms.chest = body.chest
+        shader.vertexShader =
+          chestVertex +
+          shader.vertexShader
+            .replace('vec4( instanceStart,', 'vec4( chestPosition(instanceStart),')
+            .replace('vec4( instanceEnd,', 'vec4( chestPosition(instanceEnd),')
+      }
       line.renderOrder = i + 1
       group.add(line)
       return line
@@ -146,17 +155,18 @@ export class MeridianLayer {
     return nearest
   }
   draw(tags) {
-    // A heartbeat doesn't move the skin. Reuse its occlusion checks and labels
-    // until the body, camera, selection or tag visibility actually changes.
-    const { root, camera } = this.body
+    // Surface pins move with the torso even at a fixed camera angle.
+    const { root, camera, chest } = this.body
     if (
       this.replayStart == null &&
+      this.lastBreath === chest.value.x &&
       this.lastPins === this.pins &&
       this.lastTags === tags &&
       this.lastSpan === this.body.span &&
       this.lastWorld.equals(root.matrixWorld)
     )
       return
+    this.lastBreath = chest.value.x
     this.lastPins = this.pins
     this.lastTags = tags
     this.lastSpan = this.body.span
@@ -171,7 +181,7 @@ export class MeridianLayer {
     const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
-      pixel.copy(pin.position).applyMatrix4(root.matrixWorld).project(camera)
+      moveChestPoint(pixel.copy(pin.position), chest.value).applyMatrix4(root.matrixWorld).project(camera)
       if (Math.abs(pixel.x) > 1 || Math.abs(pixel.y) > 1 || !exposed(this.model.tree, pin, dir)) continue
       const x = ((1 + pixel.x) * w) / 2,
         y = ((1 - pixel.y) * h) / 2

@@ -1,3 +1,4 @@
+import { chestVertex } from './organ-motion.js'
 import { meshBytes } from './asset.js'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
@@ -200,6 +201,9 @@ export const vessels = [
 export const pulmonary = ['trunk', 'pulmA', 'pulmV']
 const inward = ['vein', 'cava', 'cardiac', 'pulmV']
 const vShader = `
+#ifdef CHEST_WALL
+${chestVertex}
+#endif
 attribute vec2 surface;
 varying vec3 vN, vP;
 varying vec2 vS;
@@ -209,7 +213,11 @@ void main(){
   vP.y+=female*(97.+(position.y-1623.)/9.);
   vS=surface;
   vN=normalMatrix*normal;
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*expand,1.);
+  vec3 p=position+normal*expand;
+  #ifdef CHEST_WALL
+  p=chestPosition(p);
+  #endif
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
 }`
 const fShader = `
 uniform vec3 base;

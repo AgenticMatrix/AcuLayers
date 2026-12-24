@@ -1,3 +1,4 @@
+import { motionVertex, motionFragment } from './organ-motion'
 import { meshBytes } from './asset'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
@@ -37,19 +38,21 @@ const palette = [
   '647773',
 ].map((c) => new T.Color('#' + c).convertLinearToSRGB())
 const vertexShader = `
+${motionVertex}
 attribute float ambient,kind,relief;
 varying vec3 p,view,normalV,tint;
 varying float ao,detail,slot;
 uniform vec3 palette[30];
 void main(){
  p=position;
- vec4 mv=modelViewMatrix*vec4(p,1.);
+ vec4 mv=modelViewMatrix*vec4(animateOrgan(p),1.);
  view=mv.xyz;normalV=normalMatrix*normal;
  tint=palette[int(kind+.5)];slot=kind;
  ao=ambient;detail=relief;
  gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
+${motionFragment}
 varying vec3 p,view,normalV,tint;
 varying float ao,detail,slot;
 uniform float tissue,alpha,glow;
@@ -66,7 +69,7 @@ float tissueGrain(vec3 x){
  return (noise(x)-.5)+.54*(noise(x*2.21)-.5)+.24*(noise(x*4.56)-.5);
 }
 void main(){
- vec3 n=normalize(normalV)*(gl_FrontFacing?1.:-1.);
+ vec3 n=motionNormal(normalize(normalV),view)*(gl_FrontFacing?1.:-1.);
  vec3 base=tint;
  float h=tissueGrain(p*.097);
  float medium=tissueGrain(.54*p+2.*h);

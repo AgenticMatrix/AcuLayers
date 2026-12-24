@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { femaleLandmark, sexFor, showModel } from './female.js'
 import { vascularTree } from './circulation.js'
+import { bindMotion, animateOrgan, motionVertex } from './organ-motion.js'
 
 const colors = {
   A: [0.773, 0.166, 0.125],
@@ -108,6 +109,7 @@ function sweep(path, batch) {
 }
 
 const vertexShader = `
+${motionVertex}
 attribute vec4 route;
 uniform vec3 cavalJunction;
 uniform float clock,enabled,signFlow,pixel,beat;
@@ -118,7 +120,7 @@ void main(){
   n=normalMatrix*normal;
   // Match the excursion of the inferior vena cava at the lower heart rim.
   float joint=1.-smoothstep(8.,26.,length(position-cavalJunction));
-  vec3 p=position+joint*beat*vec3(.23,4.65,-1.16);
+  vec3 p=animateOrgan(position)+joint*beat*vec3(.23,4.65,-1.16);
   float w=sin(6.283185*(clock*1.2-route.x/188.));
   float swell=enabled*.014*max(signFlow,0.)*route.y*w;
   // Keep small vessels legible when fitting the whole body in the viewport.
@@ -159,7 +161,7 @@ void main(){
 }`
 
 export class Vasculature {
-  constructor(root) {
+  constructor(root, fit) {
     this.cavalJunction = { value: new T.Vector3() }
     this.time = { value: 0 }
     this.enabled = { value: 1 }
@@ -184,6 +186,7 @@ export class Vasculature {
       sweep(path, b)
     }
     this.pickable = []
+    this.respiratoryBranches = []
     for (const b of this.batches.values()) {
       const g = new T.BufferGeometry()
       g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
@@ -212,6 +215,11 @@ export class Vasculature {
       })
       b.mesh = new T.Mesh(g, mat)
       b.mesh.name = b.regions[0]
+      if (lung(b.type) || (b.regions.length === 1 && ['liver', 'stomach'].includes(b.mesh.name))) {
+        fit(b.mesh)
+        bindMotion(b.mesh, lung(b.type) ? 'lung' : 'abdominalBranch', true)
+        this.respiratoryBranches.push(b.mesh)
+      }
       if (['aorta', 'cava'].includes(b.mesh.name)) this.pickable.push(b.mesh)
       root.add(b.mesh)
     }
@@ -281,5 +289,6 @@ export class Vasculature {
     this.enabled.value = flow ? 1 : 0
     this.pixel.value = Math.min(pixel, 3)
     this.beat.value = beat
+    for (const mesh of this.respiratoryBranches) if (mesh.visible) animateOrgan(mesh, t, flow)
   }
 }

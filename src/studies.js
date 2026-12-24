@@ -3,6 +3,7 @@ import { loadTissue } from './tissue'
 import { loadHeart, heartMesh } from './heart'
 import { loadGeometry, material } from './atlas'
 import scans from '../scripts/models.json'
+import { bindMotion } from './organ-motion'
 import { annotations } from './landmarks'
 
 // Each key is a distinct study, with front-facing annotations in its own view.
@@ -183,6 +184,7 @@ function landmarks(key, bounds, geometries) {
     const x = center.x + (u / 100 - 0.5) * span,
       y = center.y + (0.5 - v / 100) * span
     let best = Infinity
+    let vertex
     const hit = new T.Vector3()
     for (const g of geometries) {
       const pos = g.attributes.position.array
@@ -190,14 +192,15 @@ function landmarks(key, bounds, geometries) {
         const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
         if (d < best) {
           best = d
+          vertex = i / 3
           hit.fromArray(pos, i)
         }
       }
     }
-    return { name, point: hit.sub(center).toArray(), side, dy, desc }
+    return { name, point: hit.sub(center).toArray(), vertex, side, dy, desc }
   })
 }
-function skeletonStudy(atlas, female, view) {
+function skeletonStudy(atlas, female, view, chest) {
   const group = new T.Group()
   group.name = view
   const parts = view === 'skull' ? ['skull'] : ['skeleton', 'skull']
@@ -207,6 +210,10 @@ function skeletonStudy(atlas, female, view) {
   for (const key of parts) {
     const mesh = new T.Mesh(atlas[key], material(key, 'anatomy'))
     mesh.material.uniforms.female.value = Number(female)
+    if (key === 'skeleton' && chest) {
+      mesh.material.defines.CHEST_WALL = 1
+      mesh.material.uniforms.chest = chest
+    }
     // Centre the display objects only. The shared geometry stays in atlas space.
     mesh.position.sub(center)
     group.add(mesh)
@@ -219,9 +226,9 @@ function skeletonStudy(atlas, female, view) {
   group.userData.bounds = bounds.translate(center.negate())
   return group
 }
-export async function buildStudy(view, muscle, atlas, female = false) {
+export async function buildStudy(view, muscle, atlas, female = false, chest) {
   if (view === 'skeleton' || (female && view === 'skull'))
-    return skeletonStudy(atlas || (await loadGeometry()), female, view)
+    return skeletonStudy(atlas || (await loadGeometry()), female, view, chest)
   const [key, angle] = orientations[view] || [view, 0]
   const scan = scans[key]
   const shared = key === 'muscle' && muscle
@@ -238,6 +245,7 @@ export async function buildStudy(view, muscle, atlas, female = false) {
   g.center()
   g.computeBoundingBox()
   mesh.name = view
+  bindMotion(mesh, view)
   mesh.userData.bounds = g.boundingBox
   mesh.userData.pins = landmarks(female && view === 'muscle' ? 'femaleMuscle' : view, g.boundingBox, [g])
   if (!shared || !female) mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)

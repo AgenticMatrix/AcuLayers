@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { material, vessels } from './atlas'
+import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
 import { Vasculature } from './vessels'
 import { heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
@@ -63,7 +64,7 @@ export class Body {
       const parent = k === 'skin' ? this.root : k === 'muscle' ? this.interior : this.deep
       parent.add(m)
     }
-    this.network = new Vasculature(this.deep)
+    this.network = new Vasculature(this.deep, assembly.fit)
     this.assembly = assembly
     assembly.attach(this.deep)
     this.redraw = redraw
@@ -75,11 +76,13 @@ export class Body {
     this.deep.add(this.detailHeart)
     // Each transparent layer needs only its closest surface. A depth pass
     // prevents stacked muscle groups and overlapping ribs from turning opaque.
+    this.chest = { value: new T.Vector2() }
     this.depthPasses = {}
     const depthMaterial = new T.ShaderMaterial({
       vertexShader: this.nodes.skin.material.vertexShader,
       fragmentShader: 'void main(){gl_FragColor=vec4(0.);}',
-      uniforms: { expand: { value: 0 } },
+      defines: { CHEST_WALL: 1 },
+      uniforms: { expand: { value: 0 }, chest: this.chest },
       colorWrite: false,
       transparent: true,
       depthWrite: true,
@@ -92,6 +95,8 @@ export class Body {
         m.material.dispose()
         m.material = material(key, layer === 'shell' ? 'shell' : 'anatomy')
       }
+      m.material.defines.CHEST_WALL = 1
+      m.material.uniforms.chest = this.chest
       const mask = new T.Mesh(m.geometry, depthMaterial)
       this.depthPasses[key] = mask
       m.renderOrder = { bones: 23, muscle: 25, shell: 27 }[layer]
@@ -435,6 +440,10 @@ export class Body {
       const detailed = !this.deep.visible || this.span < 750
       muscle.geometry = this.depthPasses.muscle.geometry = detailed ? this.muscle.high : this.muscle.low
     }
+    this.chest.value.set(
+      this.state.flow && !this.state.mode ? chestExcursion(t) : 0,
+      Number(this.female),
+    )
     const beat = this.state.flow ? beats(t) : 0
     for (const k of cardiac) {
       const m = this.nodes[k]
@@ -451,6 +460,10 @@ export class Body {
       contraction = animateHeart(this.detailHeart, t, this.state.flow)
     }
     this.network.update(t, this.state.flow, this.span / this.height, contraction)
+    if (this.study?.userData.motion) animateOrgan(this.study, t, this.state.flow)
+    if (!this.state.focus && this.interior.visible && this.deep.visible) {
+      for (const m of this.assembly.animated.values()) animateOrgan(m, t, this.state.flow)
+    }
     this.halo.material.opacity = this.located
       ? 0.06
       : this.detailHeart.visible && this.state.id === 'heart'
@@ -471,6 +484,20 @@ export class Body {
   projectHeart(point) {
     return this.project(markerPosition(point, this.detailHeart))
   }
+  markerPoint(pin) {
+    if (!this.state.focus && !this.state.mode) {
+      const mesh = this.assembly.animated.get(pin.id)
+      return mesh ? moveBodyAnchor(mesh, pin.point) : pin.point
+    }
+    if (this.study?.name === 'skeleton' && pin.local) {
+      const offset = this.study.children[0].position
+      const p = vec().fromArray(pin.local).sub(offset)
+      return moveChestPoint(p, this.chest.value).add(offset).applyMatrix4(this.study.matrix).toArray()
+    }
+    if (!this.study?.userData.motion || pin.vertex == null) return pin.point
+    const p = vec().fromArray(pin.local)
+    return moveAnchor(this.study, pin.vertex, p).applyMatrix4(this.study.matrix).toArray()
+  }
   pins() {
     if (this.view === 'face' && !this.state.focus && !this.state.mode) return []
     const { mode, id, focus } = this.state
@@ -485,6 +512,7 @@ export class Body {
     if (focus && this.study)
       return this.study.userData.pins.map((pin) => ({
         ...pin,
+        local: pin.point,
         point: vec().fromArray(pin.point).applyMatrix4(this.study.matrix).toArray(),
       }))
     if (focus) return []

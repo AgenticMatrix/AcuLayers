@@ -164,6 +164,8 @@ try {
     await page.waitForTimeout(950)
     return PNG.sync.read(await page.locator('#main3d').screenshot())
   }
+  // Compare identical inspiratory positions while switching study meshes.
+  await click('#play')
   const reference = await bones()
   const checkBones = async () => {
     const { width, height, data } = await bones()
@@ -187,6 +189,7 @@ try {
   await click('#back')
   await checkBones()
   if (dev) assert.equal(new URL(page.url()).hash, '#body/skeleton')
+  await click('#play')
   await click('#tags')
   await click('#layers')
   for (const id of Object.keys(presets)) {

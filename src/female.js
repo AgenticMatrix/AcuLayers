@@ -340,6 +340,12 @@ export function femaleMuscle(g, skin, segments) {
 // An organ may be replaced by a newly loaded high-detail specimen while
 // the user switches models. Cache the pair on that mesh, not on its name.
 const pairs = new WeakMap()
+// Tubes built directly around a registered centreline already have their
+// own geometry. Preserve it when switching back and forth between models.
+export function registerFemaleModel(mesh, geometry) {
+  pairs.set(mesh, [mesh.geometry, geometry])
+}
+
 export function showModel(mesh, female, local = false) {
   let pair = pairs.get(mesh)
   if (!pair && female) {

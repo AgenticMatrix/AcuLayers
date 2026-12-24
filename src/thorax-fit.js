@@ -26,6 +26,7 @@ function fitUpperAbdomen(p, key) {
 export function fitCostalMargin(mesh) {
   if (!['lung', 'liver', 'stomach', 'diaphragm'].includes(mesh.name)) return
   const smooth = T.MathUtils.smoothstep
+  const bell = (d, width) => 1 - smooth(Math.abs(d), 0, width)
   register(mesh, (point) => {
     const { x, y, z } = point
     const side = Math.abs(x)
@@ -33,6 +34,17 @@ export function fitCostalMargin(mesh) {
       const upper = smooth(y, 1340, 1380) * (1 - smooth(y, 1401, 1430))
       const firstRib = smooth(side, 8, 35) * (1 - smooth(side, 58, 90))
       point.z -= 13 * smooth(z, -10, 22) * upper * firstRib
+      // The upper mediastinum is asymmetric. Fit the medial surface
+      // around the caval trunk on the right and the arch over the left
+      // main bronchus. Keep the anterior margin over the pulmonary outlet.
+      point.x -= 10 * bell(x + 27, 25) * bell(y - 1371, 40) * bell(point.z - 21, 39)
+      point.y -= 13 * bell(x - 23, 27) * bell(y - 1355, 34) * bell(point.z, 32)
+      // Leave the posterior mediastinum clear of the spine and rib heads.
+      const back = smooth(-z, 12, 43) * smooth(y, 1190, 1250) * (1 - smooth(y, 1345, 1380))
+      point.x += (x < 0 ? -22 : 6) * back * (1 - smooth(side, 10, 59))
+      point.z += 10 * back * (1 - smooth(side, 23, 58)) * smooth(-z, 45, 75)
+      point.x += (4 * bell(x - 39, 18) - 3 * bell(x - 18, 14)) * bell(y - 1354, 29) * bell(point.z + 6, 29)
+      point.z += 8.5 * bell(x - 46, 26) * bell(y - 1368, 32) * smooth(point.z, 15, 38)
     } else {
       const arch = smooth(y, 1070, 1122) * (1 - smooth(y, 1204, 1250))
       const flank = smooth(y, 1065, 1100) * (1 - smooth(y, 1198, 1240))
@@ -42,6 +54,84 @@ export function fitCostalMargin(mesh) {
     }
     fitUpperAbdomen(point, mesh.name)
   })
+}
+
+// Register the posterior surfaces of the imported studies to the same
+// retroperitoneal plane as the vascular tree. Atlas +Z is anterior.
+// Apply each displacement to the complete tissue, including the back wall.
+export function fitVascularRelations(mesh) {
+  const { name } = mesh
+  const smooth = T.MathUtils.smoothstep
+  const bell = (d, w) => 1 - smooth(Math.abs(d), 0, w)
+  const offsets = {
+    food(p, x, y) {
+      // The lower oesophagus crosses in front of the descending aorta.
+      const distal = 1 - smooth(y, 1241, 1298)
+      p.x += (16 + 7 * bell(y - 1241, 42)) * distal
+      p.z += 25 * (1 - smooth(y, 1237, 1283))
+    },
+    thymus(p) {
+      // Anterior mediastinum, behind the sternum and in front of the arch.
+      p.x *= 0.72
+      p.y -= 17
+      p.z = 43 + (p.z - 32) * 0.54 - 15 * smooth(p.y, 1361, 1390)
+    },
+    trachea(p, x, y, z) {
+      // Left main bronchus under the arch, anterior to the descending aorta.
+      const arch = bell(x - 32, 42) * bell(y - 1339, 56)
+      p.z += 29 * arch * bell(z + 26, 59)
+      p.y -= 23 * arch
+      p.x -= 8 * bell(x - 18, 28) * smooth(y, 1321, 1354)
+    },
+    pancreas(p, x, y, z) {
+      // The neck lies in front of the portal confluence. The tail runs
+      // back toward the splenic hilum, and the head sits in the duodenal bend.
+      const neck = 1 - smooth(Math.abs(x + 3), 6, 56)
+      const body = 1 - smooth(x, 33, 77)
+      p.z =
+        20 +
+        0.65 * (z - 19) +
+        body * (9 + 14 * neck) +
+        12 * bell(x + 15, 46) +
+        7 * bell(x + 21, 23) * bell(y - 1106, 39)
+      p.y += 3 * body
+    },
+    bowel(p, x, y, z) {
+      // Preserve the space for the mesenteric root behind the mobile loops.
+      const upper = smooth(y, 1025, 1080)
+      const central = 1 - smooth(Math.abs(x), 16, 62)
+      const back = 1 - smooth(z, 22, 83)
+      p.z +=
+        back *
+        (upper * (7 + 16 * central) +
+          8 * bell(x + 38, 24) * bell(y - 908, 46) +
+          23 * bell(x + 38, 27) * bell(y - 886, 27))
+    },
+    colon(p, x, y, z) {
+      // Keep the pelvic sigmoid on the medial side of the left iliac axis.
+      const loop = smooth(x, -9, 23) * bell(y - 933, 81)
+      p.x -= 11 * smooth(x, 4, 39) * bell(y - 917, 46)
+      p.y += loop * 22
+      p.z += loop * 43 * (1 - smooth(z, -18, 84))
+    },
+    ureter(p, x, y) {
+      // Pass over the iliac bifurcation, then descend on the pelvic wall.
+      const crossing = bell(y - 977, 64)
+      p.z += 14 * crossing - 4 * smooth(y, 996, 1038)
+      const pelvis = smooth(y, 888, 915) * (1 - smooth(y, 950, 986))
+      const distal = 1 - smooth(y, 894, 914)
+      p.x += Math.sign(x) * (7 * bell(y - 1001, 28) - (x > 0 ? 18 : 16) * pelvis - (x > 0 ? 8 : 0) * distal)
+      // Turn anteromedially to enter the posterior bladder wall.
+      p.z += 15 * distal
+      p.y -= 7 * distal
+    },
+  }
+  const offset = offsets[name]
+  if (!offset) return
+  register(mesh, (p) => offset(p, p.x, p.y, p.z))
+  // Packed normals are signed bytes. Accumulate face normals in floating point.
+  mesh.geometry.deleteAttribute('normal')
+  mesh.geometry.computeVertexNormals()
 }
 
 // Map both ends of the wall displacement. This keeps a ring travelling

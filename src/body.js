@@ -464,7 +464,7 @@ export class Body {
             : this.hearts.heart.low
       contraction = animateHeart(this.detailHeart, t, this.state.flow)
     }
-    this.network.update(t, this.state.flow, this.span / this.height, contraction)
+    this.network.update(t, this.state.flow, contraction)
     if (this.study?.userData.motion) animateOrgan(this.study, t, this.state.flow)
     if (!this.state.focus && this.interior.visible && this.deep.visible) {
       for (const m of this.assembly.animated.values()) animateOrgan(m, t, this.state.flow)
@@ -526,8 +526,8 @@ export class Body {
         ['心脏', [21, 1300, 62], 1],
         ['肺动脉', [-50, 1345, -9], -1],
         ['肺静脉', [69, 1332, 19], 1],
-        ['主动脉', [13, 1176, -38], 1],
-        ['腔静脉', [-15, 1101, -11], -1],
+        ['主动脉', [10.5, 1176, 6.15], 1],
+        ['腔静脉', [-15, 1101, 29], -1],
       ]
       return (id === 'pulm' ? pins.slice(0, 3) : [pins[0], ...pins.slice(3)]).map(([name, point, side]) => ({
         name,

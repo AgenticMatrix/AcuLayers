@@ -49,7 +49,6 @@ export function previews(geo, micro, hearts, network) {
         m.material.uniforms.enabled.value = 0
         m.material.uniforms.alpha.value = 1
         m.material.uniforms.accent.value = 1
-        m.material.uniforms.pixel.value = lung ? 0.5 : 3
         m.material.depthWrite = true
         m.visible = true
         holder.add(m)

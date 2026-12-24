@@ -3,7 +3,7 @@ import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
 import { loadTissue } from './tissue'
 import { releaseModel, sexFor, showModel } from './female.js'
-import { thoraxFit, fitCostalMargin } from './thorax-fit'
+import { thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
 import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
 
@@ -251,7 +251,8 @@ async function instantiate(key, raw) {
     m.material.transparent = true
     m.material.forceSinglePass = true
     m.updateMatrix()
-    if (key === 'stomachShell') bindContraction(m, key)
+    if (['stomachShell', 'bowel', 'colon', 'food', 'ureter'].includes(key)) bindContraction(m, key)
+    fitVascularRelations(m)
     fitCostalMargin(m)
   }
   return group
@@ -374,9 +375,11 @@ export class Assembly {
         mat.uniforms.glow.value = on ? 0.07 : 0
         mat.depthWrite = alpha > 0.98
         mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
+        // Blend the near lung surface over pulmonary branches even when
+        // another organ is selected. Vessels in front retain depth priority.
         m.renderOrder =
           body.vascularView && !cycle
-            ? on || !selected
+            ? on || !selected || name === 'lung'
               ? 6
               : 0
             : cycle
@@ -387,7 +390,7 @@ export class Assembly {
                 ? 20
                 : alpha > 0.98
                   ? 2
-                  : selected
+                  : selected && name !== 'lung'
                     ? 1
                     : 7
       }

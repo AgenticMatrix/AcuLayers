@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import * as T from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
 import { loadGeometry } from '../src/atlas.js'
-import { femalePoint } from '../src/female.js'
+import { femalePoint, showModel } from '../src/female.js'
 import { chestExcursion, moveChestPoint } from '../src/organ-motion.js'
 import { Vasculature } from '../src/vessels.js'
 
@@ -34,16 +34,17 @@ function section(g, margin = 0) {
   const out = new T.BufferAttribute(new Float32Array(source.length * 3), 3)
   mesh.setAttribute('position', out)
   mesh.setIndex(indices.map((i) => target.get(i)))
-  const { route, normal, inspiration } = g.attributes
-  return (chest) => {
+  return (chest, posed = g) => {
+    const { position, route, normal, inspiration } = posed.attributes
+    assert.equal(position.count, p.count)
     for (const [j, i] of source.entries()) {
-      point.fromBufferAttribute(p, i)
-      if (chest.y) femalePoint(point)
+      point.fromBufferAttribute(position, i)
+      if (chest.y && !route) femalePoint(point)
       if (route) {
         if (inspiration) point.addScaledVector(delta.fromBufferAttribute(inspiration, i), chest.x)
-        // Upper bound on pulse, wall texture and the overview's pixel compensation.
+        // Upper bound on the pulse and the wall texture at any zoom.
         const r = route.getY(i)
-        const swell = (0.014 + 0.019 + 0.016) * r + 3 * 0.245 * T.MathUtils.smoothstep(r, 0.2, 1.35)
+        const swell = (0.014 + 0.019 + 0.016) * r
         point.addScaledVector(delta.fromBufferAttribute(normal, i), swell)
       } else moveChestPoint(point, chest)
       out.setXYZ(j, point.x, point.y, point.z)
@@ -62,11 +63,14 @@ for (const [key, { mesh }] of network.batches) {
 }
 for (const key of ['A:aorta', 'V:cava', 'A:arm', 'V:arm', 'A:neck', 'V:neck']) assert(vessels.has(key), key)
 for (const female of [false, true]) {
+  // The registered arm and neck have their own cross-sections. Select
+  // the same variant as the viewer while retaining the atlas face IDs.
+  for (const name of vessels.keys()) showModel(network.batches.get(name).mesh, female)
   for (const phase of [0, chestExcursion(0), chestExcursion(0.8), chestExcursion(1.6)]) {
     const chest = new T.Vector2(phase, Number(female))
     const bone = bones(chest)
     for (const [name, at] of vessels) {
-      const hit = bone.bvhcast(at(chest), identity, {
+      const hit = bone.bvhcast(at(chest, network.batches.get(name).mesh.geometry), identity, {
         intersectsTriangles: (a, b) => a.intersectsTriangle(b),
       })
       assert(!hit, `${female ? 'female' : 'male'} ${name} intersects bone at chest excursion ${phase}`)

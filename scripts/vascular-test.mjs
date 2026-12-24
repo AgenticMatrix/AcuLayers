@@ -14,6 +14,8 @@ for (const path of paths) {
       assert.equal(path.confluence.path.type, path.type)
       assert.deepEqual(path.confluence.slice(0, 3), path.from.slice(0, 3))
       assert.notEqual(path.confluence.path, path.from.path)
+    } else {
+      assert(curve[0].r <= path.from[3] + 1e-6, 'oversized branch mouth in ' + path.region)
     }
     assert.deepEqual(curve[0].pos.toArray(), path.from.slice(0, 3))
     assert.ok(paths.indexOf(path.from.path) < paths.indexOf(path))
@@ -69,6 +71,20 @@ const at = (path, axis, value) => {
 }
 const [aorta, innominate, leftSubclavian, leftCarotid] = find('aorta', 'A').filter((p) => !p.from)
 const [ivc, svc] = find('cava', 'V').filter((p) => !p.from)
+// Design tolerances in mm for the teaching meshes, not clinical cutoffs.
+const checkDiameter = (path, y, min, max) => {
+  const d = 2 * at(path, 'y', y).r
+  assert(d >= min && d <= max, path.region + ' diameter at ' + y + ' = ' + d)
+}
+checkDiameter(aorta, 1331, 22, 26)
+checkDiameter(aorta, 1083, 16, 19)
+checkDiameter(aorta, 1025, 15, 17)
+for (const arm of find('arm', 'A').filter((p) => p.from.path.region === 'aorta')) {
+  checkDiameter(arm, 1147, 4, 5.2)
+  const forearm = find('arm', 'A').filter((p) => p.from === arm.points.at(-1))
+  assert.equal(forearm.length, 2)
+  for (const branch of forearm) checkDiameter(branch, 925, 2.2, 2.9)
+}
 assert.equal(side(innominate), -1)
 assert.deepEqual(
   find('aorta', 'A')

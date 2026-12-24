@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { femaleLandmark, sexFor, showModel } from './female.js'
+import { femaleLandmark, femalePoint, registerFemaleModel, sexFor, showModel } from './female.js'
 import { vascularTree } from './circulation.js'
 import { bindMotion, animateOrgan, motionVertex } from './organ-motion.js'
 
@@ -39,33 +39,76 @@ export function rings(path) {
         knot.distance = distance
         knot.phase = wave
       }
-      const flare = path.from && i === 1 ? 0.12 * Math.pow(1 - t, 3) : 0
-      const r = T.MathUtils.lerp(r0, r1, t) * (1 + flare)
+      // Keep the mouth of a branch within its parent. At a continuation
+      // (or a two-inlet confluence) there is no side-branch flare.
+      const flare =
+        path.from && !path.confluence && i === 1
+          ? T.MathUtils.clamp(path.from[3] / r0 - 1, 0, 0.08) * Math.pow(1 - t, 3)
+          : 0
+      // Ease the last narrowing into a constant-radius tip. Preserve the
+      // specified calibre at both knots, including tiny side branches.
+      const terminal = i === pts.length - 1 && r1 < 1 && r1 < r0
+      const r = T.MathUtils.lerp(r0, r1, terminal ? t + t * t * (1 - t) : t) * (1 + flare)
       result.push({ pos, distance, wave, r })
     }
   }
   return result
 }
 
-function sweep(path, batch) {
+function tubeData() {
+  return { positions: [], normals: [], attrs: [], faces: [] }
+}
+
+function geometry(data) {
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(data.positions, 3))
+  g.setAttribute('normal', new T.Float32BufferAttribute(data.normals, 3))
+  g.setAttribute('route', new T.Float32BufferAttribute(data.attrs, 4))
+  g.setIndex(data.faces)
+  return g
+}
+
+// Calibre ratios for the second teaching subject. Preserve the heart
+// sockets, the narrow passage at the first rib and the distal aortic taper.
+// The organ-specific lung and abdominal wall meshes keep their own fits.
+const { smoothstep, lerp } = T.MathUtils
+const registeredRadius = {
+  aorta: (_, y) => lerp(lerp(0.88, 0.905, smoothstep(y, 1130, 1270)), 0.73, smoothstep(y, 1390, 1420)),
+  kidney: () => 0.88,
+  iliac: () => 0.91,
+  leg: () => 0.91,
+  arm: (x) => lerp(0.73, 0.88, smoothstep(Math.abs(x), 96, 144)),
+  neck: (_, y) => lerp(0.73, 0.88, smoothstep(y, 1428, 1464)),
+}
+
+function sweep(path, batch, radiusScale) {
   const curve = rings(path)
+  const count = curve[0].r > 4.5 ? 22 : curve[0].r > 2.4 ? 16 : 10
+  // Both registered meshes share indices and path ranges.
+  const steps = curve.at(-1).r > 1 ? 5 : 3
+  // Mapping each wall vertex separately pinches the brachial artery at
+  // the axilla and the carotid at the base of the neck. Pose the centres
+  // first. Blend from the fitted clavicular passage to the free arm.
+  if (radiusScale) {
+    for (const ring of curve) {
+      ring.r *= radiusScale(ring.pos.x, ring.pos.y)
+      femalePoint(ring.pos)
+    }
+  }
   // Round terminal forks. Straight end disks are visible at oblique
   // takeoffs when adjacent branches taper or turn in different directions.
   const end = curve.at(-1)
-  if (end.r > 1) {
-    const axis = end.pos.clone().sub(curve.at(-2).pos).normalize()
-    for (let step = 1; step <= 5; step++) {
-      const angle = step * Math.PI * 0.098
-      curve.push({
-        pos: end.pos.clone().addScaledVector(axis, end.r * Math.sin(angle)),
-        distance: end.distance,
-        wave: end.wave,
-        r: end.r * Math.cos(angle),
-        angle,
-      })
-    }
+  const axis = end.pos.clone().sub(curve.at(-2).pos).normalize()
+  for (let step = 1; step <= steps; step++) {
+    const angle = (step * Math.PI * 0.49) / steps
+    curve.push({
+      pos: end.pos.clone().addScaledVector(axis, end.r * Math.sin(angle)),
+      distance: end.distance,
+      wave: end.wave,
+      r: end.r * Math.cos(angle),
+      angle,
+    })
   }
-  const count = curve[0].r > 4.5 ? 22 : curve[0].r > 2.4 ? 16 : 10
   const tangent = new T.Vector3(),
     last = new T.Vector3(),
     normal = new T.Vector3(),
@@ -115,13 +158,14 @@ function sweep(path, batch) {
         else faces.push(start, start + j + 1, start + j)
       }
   }
+  return count
 }
 
 const vertexShader = `
 ${motionVertex}
 attribute vec4 route;
 uniform vec3 cavalJunction;
-uniform float clock,enabled,signFlow,pixel,beat;
+uniform float clock,enabled,signFlow,beat;
 varying vec3 n,pt;
 varying vec4 span;
 void main(){
@@ -132,9 +176,9 @@ void main(){
   vec3 p=animateOrgan(position)+joint*beat*vec3(.23,4.65,-1.16);
   float w=sin(6.283185*(clock*1.2-route.x/188.));
   float swell=enabled*.014*max(signFlow,0.)*route.y*w;
-  // Keep small vessels legible when fitting the whole body in the viewport.
+  // Wall offsets are in atlas millimetres, independent of camera zoom.
   float tissue=.019*sin(route.x*.147)+.016*sin(dot(position,vec3(.37,.23,.27)));
-  p+=normal*(swell+route.y*tissue+pixel*.245*smoothstep(.2,1.35,route.y));
+  p+=normal*(swell+route.y*tissue);
   pt=p;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
 }`
@@ -174,7 +218,6 @@ export class Vasculature {
     this.cavalJunction = { value: new T.Vector3() }
     this.time = { value: 0 }
     this.enabled = { value: 1 }
-    this.pixel = { value: 0 }
     this.beat = { value: 0 }
     this.batches = new Map()
     for (const path of vascularTree()) {
@@ -185,27 +228,21 @@ export class Vasculature {
           type,
           regions: region.split(' '),
           parents: new Set(),
-          positions: [],
-          normals: [],
-          attrs: [],
-          faces: [],
+          ...tubeData(),
         })
       const b = this.batches.get(key)
       if (from && from.path.region !== region) b.parents.add(this.batches.get(type + ':' + from.path.region))
       const first = b.positions.length / 3
-      sweep(path, b)
+      const sides = sweep(path, b)
+      if (registeredRadius[region]) sweep(path, (b.female ??= tubeData()), registeredRadius[region])
       // Let the offline audit associate a rendered triangle with its source
       // branch without keeping the entire control graph in the viewer.
-      onSweep?.(path, key, first, b.positions.length / 3)
+      onSweep?.(path, key, first, b.positions.length / 3, sides)
     }
     this.pickable = []
     this.respiratoryBranches = []
     for (const b of this.batches.values()) {
-      const g = new T.BufferGeometry()
-      g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
-      g.setAttribute('normal', new T.Float32BufferAttribute(b.normals, 3))
-      g.setAttribute('route', new T.Float32BufferAttribute(b.attrs, 4))
-      g.setIndex(b.faces)
+      const g = geometry(b)
       b.positions = b.normals = b.attrs = b.faces = null
       const mat = new T.ShaderMaterial({
         vertexShader,
@@ -217,7 +254,6 @@ export class Vasculature {
           clock: this.time,
           enabled: this.enabled,
           beat: this.beat,
-          pixel: this.pixel,
           fade: { value: 0 },
           root: { value: lung(b.type) || ['aorta', 'cava'].includes(b.regions[0]) ? 1 : 0 },
           alpha: { value: 1 },
@@ -227,6 +263,10 @@ export class Vasculature {
         },
       })
       b.mesh = new T.Mesh(g, mat)
+      if (b.female) {
+        registerFemaleModel(b.mesh, geometry(b.female))
+        b.female = null
+      }
       b.mesh.name = b.regions[0]
       if (lung(b.type) || (b.regions.length === 1 && ['liver', 'stomach'].includes(b.mesh.name))) {
         fit(b.mesh)
@@ -297,10 +337,9 @@ export class Vasculature {
         alpha > 0.84 || ['aorta', 'cava'].includes(main) || lung(type) ? 4 : alpha > 0.18 ? 2 : 0
     }
   }
-  update(t, flow, pixel, beat) {
+  update(t, flow, beat) {
     this.time.value = t
     this.enabled.value = flow ? 1 : 0
-    this.pixel.value = Math.min(pixel, 3)
     this.beat.value = beat
     for (const mesh of this.respiratoryBranches) if (mesh.visible) animateOrgan(mesh, t, flow)
   }

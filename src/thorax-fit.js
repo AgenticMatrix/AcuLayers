@@ -83,6 +83,11 @@ export function fitVascularRelations(mesh) {
       p.y -= 23 * arch
       p.x -= 8 * bell(x - 18, 28) * smooth(y, 1321, 1354)
     },
+    gall(p, x, y) {
+      // The fundus lies lateral to the first duodenal bend. Keep the
+      // neck and its duct at the hepatic hilum.
+      p.x -= 10 * smooth(-x, 19, 37) * (1 - smooth(y, 1144, 1152))
+    },
     pancreas(p, x, y, z) {
       // The neck lies in front of the portal confluence. The tail runs
       // back toward the splenic hilum, and the head sits in the duodenal bend.
@@ -136,7 +141,7 @@ export function fitVascularRelations(mesh) {
 
 // Map both ends of the wall displacement. This keeps a ring travelling
 // through the same tissue after fitting the stomach into the abdomen.
-function register(mesh, transform) {
+export function register(mesh, transform) {
   const { geometry: g, matrix } = mesh
   const { position: p, contraction, route } = g.attributes
   const inv = matrix.clone().invert(),

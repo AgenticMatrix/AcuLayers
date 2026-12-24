@@ -4,6 +4,7 @@ import { heartMesh, loadHeart } from './heart'
 import { loadTissue } from './tissue'
 import { releaseModel, sexFor, showModel } from './female.js'
 import { thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
+import { fitDigestiveJunctions, showDigestiveEnds } from './digestive-fit'
 import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
 import { showSupply } from './supply-surface'
@@ -285,6 +286,7 @@ export class Assembly {
   prepare(key, meshes) {
     for (const mesh of meshes) {
       this.fit(mesh)
+      fitDigestiveJunctions(mesh)
       bindMotion(mesh, key, true)
     }
   }
@@ -346,6 +348,7 @@ export class Assembly {
           (cycle || (layers.organs > 0 && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name)))
         if (!m.visible) continue
         showModel(m, sex === 'female', true)
+        if (m.geometry.userData.seams) showDigestiveEnds(m.geometry, cycle ? null : hidden)
         active.add(name)
         if ((name === 'hindbrain' && pairedBrain) || (name === 'trachea' && pairedLung)) {
           m.visible = false

@@ -314,7 +314,7 @@ export function bindMotion(mesh, key, assembled = false) {
   const profile = motions[key]
   const wave = profile?.width
   const breathe =
-    (profile && !wave) || (assembled && ['stomachShell', 'gall', 'abdominalBranch'].includes(key))
+    (profile && !wave) || (assembled && ['stomachShell', 'bowel', 'gall', 'abdominalBranch'].includes(key))
   if (!wave && !breathe) return
   const { geometry: g, material: m } = mesh
   const positions = g.attributes.position
@@ -329,6 +329,9 @@ export function bindMotion(mesh, key, assembled = false) {
       point.fromBufferAttribute(positions, i)
       point.applyMatrix4(frame)
       inspiration(key, point, assembled, delta)
+      // The duodenal bulb follows the pylorus. Fade this excursion out
+      // along the descending duodenum, well before the mobile bowel loops.
+      if (key === 'bowel') delta.multiplyScalar(smooth(point.y, 1100, 1132))
       delta.applyMatrix3(fromWorld)
       if (g.attributes.route && key === 'abdominalBranch')
         delta.multiplyScalar(smooth(g.attributes.route.getZ(i), 3, 25))

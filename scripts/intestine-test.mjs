@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MeshoptDecoder as decoder } from 'meshoptimizer'
+import { createServer } from 'vite'
+import * as T from 'three'
+import { showModel } from '../src/female.js'
+import { animateOrgan, moveAnchor } from '../src/organ-motion.js'
 
 await decoder.ready
 function bundle(name) {
@@ -82,4 +86,103 @@ for (const name of ['bowel', 'colon']) {
   check(name, 'atlas', atlas[name])
   check(name, 'detail', readFileSync('public/models/' + name + '.bin'))
   check(name, 'assembled', assembled[name])
+}
+
+// Check the actual displayed openings. Source mesh closure alone cannot
+// detect two capped tubes overlapping or separating during respiration.
+globalThis.document = { getElementById: () => null }
+globalThis.fetch = async (path) => new Response(readFileSync('public/' + path))
+globalThis.createImageBitmap = async () => ({ close() {} })
+const server = await createServer({
+  configFile: false,
+  server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true },
+})
+const { loadAssembly } = await server.ssrLoadModule('/src/assembled.js')
+const { showDigestiveEnds } = await server.ssrLoadModule('/src/digestive-fit.js')
+await server.close()
+const body = await loadAssembly()
+body.attach(new T.Group())
+
+// An exposed rim has one wall face per edge. Restore a second, oppositely
+// directed face only when the neighbouring organ has been hidden.
+function checkRim(g, { neighbor, ring }, hidden) {
+  showDigestiveEnds(g, hidden)
+  const { start, count } = g.drawRange
+  const f = g.index.array
+  const order = new Map(ring.map((i, j) => [i, j]))
+  const edges = new Int8Array(ring.length)
+  const closing = new Int8Array(ring.length)
+  function edge(i, j) {
+    const a = order.get(i)
+    if (a === undefined) return
+    const b = (a + 1) % ring.length
+    if (ring[b] === j) closing[a]++
+    if (ring[(a + ring.length - 1) % ring.length] === j) edges[order.get(j)]++
+  }
+  for (let i = start; i < start + count; i += 3) {
+    edge(f[i], f[i + 1])
+    edge(f[i + 1], f[i + 2])
+    edge(f[i + 2], f[i])
+  }
+  assert(edges.every((n) => n === 1))
+  assert(closing.every((n) => n === Number(hidden.has(neighbor))))
+}
+
+function sample(mesh, neighbor, t) {
+  const g = mesh.geometry
+  const { ring } = g.userData.seams.find((s) => s.neighbor === neighbor)
+  animateOrgan(mesh, t ?? 0, t !== null)
+  return ring.map((i) => {
+    const point = new T.Vector3().fromBufferAttribute(g.attributes.position, i)
+    return moveAnchor(mesh, i, point).applyMatrix4(mesh.matrix)
+  })
+}
+
+const times = [null, ...Array.from({ length: 101 }, (_, i) => i / 5)]
+const meshes = ['stomachShell', 'bowel', 'colon'].map((key) => body.parts.get(key)[0])
+for (const key of ['stomach', 'bowel', 'colon']) {
+  await body.detail(key, () => {})
+  assert.equal(body.full[0].name, key)
+  meshes.push(body.full[0])
+}
+for (const female of [false, true]) {
+  for (const m of meshes) {
+    showModel(m, female, true)
+    for (const s of m.geometry.userData.seams) {
+      checkRim(m.geometry, s, new Set([s.neighbor]))
+      checkRim(m.geometry, s, new Set())
+    }
+  }
+  for (const [a, b] of [
+    [0, 1],
+    [1, 2],
+  ]) {
+    let maxGap = 0
+    for (const [left, right] of [
+      [a, b],
+      [a + 3, b],
+      [a, b + 3],
+      [a + 3, b + 3],
+    ]) {
+      const m = meshes[left],
+        n = meshes[right]
+      for (const t of times) {
+        const first = sample(m, n.name, t),
+          second = sample(n, m.name, t)
+        assert.equal(first.length, second.length)
+        assert(first.length >= 16 && first[0].distanceTo(first[first.length / 2]) > 10)
+        for (const [i, p] of first.entries())
+          maxGap = Math.max(maxGap, p.distanceTo(second[(first.length - i) % first.length]))
+      }
+    }
+    console.log(
+      female ? 'female' : 'male',
+      meshes[a].name,
+      meshes[b].name,
+      'max rim mismatch (mm)',
+      maxGap.toFixed(6),
+    )
+    assert(maxGap < 0.001)
+  }
 }

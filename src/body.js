@@ -13,7 +13,7 @@ const clamp = T.MathUtils.clamp
 const pivot = vec(19, 1303, 25)
 const beats = (t) => Math.pow(0.5 + 0.5 * Math.sin(Math.PI * 2 * (1.2 * t - 0.14)), 3)
 const cardiac = ['heart', 'crown', 'cardiac']
-const defaultPins = ['brain', 'lung', 'heart', 'liver', 'stomach', 'kidney', 'bowel']
+const defaultPins = ['brain', 'food', 'lung', 'heart', 'liver', 'stomach', 'kidney', 'bowel']
 function sprite() {
   const c = document.createElement('canvas')
   c.width = c.height = 128
@@ -222,6 +222,15 @@ export class Body {
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
+    } else if (this.located && id === 'food' && !this.vascularView) {
+      // Frame the cervical end and the stomach together, clear of the controls.
+      this.target.fromArray(this.landmark([17, 1295, 15]))
+      this.targetRotation.x = -0.28
+      this.desired = Math.max(
+        470,
+        (365 * this.height) / Math.max(155, this.height - (this.width < 550 ? 210 : 178)),
+        (230 * this.height) / this.width,
+      )
     } else if (this.located) {
       const point = this.anchor(id)
       const [x, y, z] = point
@@ -291,6 +300,8 @@ export class Body {
   anchor(id) {
     // Leave the anterior interventricular groove clear of the organ marker.
     if (id === 'heart' && this.located && this.vascularView) return this.landmark([50, 1307, 51])
+    if (id === 'food' && this.located && !this.vascularView)
+      return this.landmark(this.state.id === 'stomach' ? [20, 1250, 6] : [2, 1350, -23])
     const anchors = {
       aorta: [23, 1369, 9],
       cava: [-32, 1386, 28],
@@ -546,6 +557,8 @@ export class Body {
     let ids
     if (this.located) {
       ids = pelvic.includes(id) ? [id, ...pelvic.filter((key) => key !== id)] : [id]
+      if (!this.vascularView && (id === 'food' || id === 'stomach'))
+        ids.push(id === 'food' ? 'stomach' : 'food')
     } else if (this.coveringLayer) {
       ids = [this.coveringLayer]
     } else if (this.state.layers.organs < 20 && this.state.layers.vascular > 0) {

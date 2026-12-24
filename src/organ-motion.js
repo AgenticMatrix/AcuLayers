@@ -314,7 +314,8 @@ export function bindMotion(mesh, key, assembled = false) {
   const profile = motions[key]
   const wave = profile?.width
   const breathe =
-    (profile && !wave) || (assembled && ['stomachShell', 'bowel', 'gall', 'abdominalBranch'].includes(key))
+    (profile && !wave) ||
+    (assembled && ['stomachShell', 'bowel', 'food', 'gall', 'abdominalBranch'].includes(key))
   if (!wave && !breathe) return
   const { geometry: g, material: m } = mesh
   const positions = g.attributes.position
@@ -329,8 +330,9 @@ export function bindMotion(mesh, key, assembled = false) {
       point.fromBufferAttribute(positions, i)
       point.applyMatrix4(frame)
       inspiration(key, point, assembled, delta)
-      // The duodenal bulb follows the pylorus. Fade this excursion out
-      // along the descending duodenum, well before the mobile bowel loops.
+      // Follow the stomach at both junctions, fading along the oesophagus
+      // and descending duodenum before reaching their more distant segments.
+      if (key === 'food') delta.multiplyScalar(1 - smooth(point.y, 1215, 1270))
       if (key === 'bowel') delta.multiplyScalar(smooth(point.y, 1100, 1132))
       delta.applyMatrix3(fromWorld)
       if (g.attributes.route && key === 'abdominalBranch')
@@ -353,11 +355,13 @@ export function animateOrgan(mesh, t, enabled) {
   state.set(enabled ? chestExcursion(t) : 0, phase, enabled ? profile?.width || 0 : 0)
 }
 
-// Body callouts have one atlas landmark per organ. Cache the nearest
-// material point once per geometry, keeping the original label offset.
+// Adjacent structures can use a different landmark in a close-up.
+// Find the nearest material point only when the landmark changes.
 export function moveBodyAnchor(mesh, point) {
   const geometry = mesh.geometry
-  if (geometry.userData.motionVertex == null) {
+  const previous = geometry.userData.motionPoint
+  if (!previous || point.some((value, i) => value !== previous[i])) {
+    geometry.userData.motionPoint = point
     const target = new T.Vector3().fromArray(point).applyMatrix4(mesh.matrix.clone().invert())
     const p = new T.Vector3()
     const positions = geometry.attributes.position

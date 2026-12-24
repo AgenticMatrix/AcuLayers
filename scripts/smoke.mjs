@@ -61,6 +61,11 @@ try {
   assert.equal(new Set([...male, ...female]).size, 32)
   await click('[data-sex=male]')
   assert.equal(await active(), '心脏')
+  const organPins = () => page.locator('#markers button').allTextContents()
+  assert((await organPins()).includes('食管'))
+  await page.fill('#search', '食道')
+  assert.deepEqual(await catalogue(), ['food'])
+  await page.fill('#search', '')
   assert(
     await page.evaluate(
       () => document.images.length > 30 && Array.from(document.images).every((i) => i.naturalWidth > 0),
@@ -134,6 +139,7 @@ try {
     ['stomach', '胃蠕动'],
   ]) {
     await click('[data-select="' + id + '"]')
+    if (id === 'stomach') assert((await organPins()).includes('食管'))
     assert.equal(await page.textContent('#sim-title'), title)
     await click('#observe')
     await page.waitForSelector('#study-loading', { state: 'hidden' })

@@ -140,8 +140,9 @@ function sample(mesh, neighbor, t) {
 }
 
 const times = [null, ...Array.from({ length: 101 }, (_, i) => i / 5)]
-const meshes = ['stomachShell', 'bowel', 'colon'].map((key) => body.parts.get(key)[0])
-for (const key of ['stomach', 'bowel', 'colon']) {
+const meshes = ['food', 'stomachShell', 'bowel', 'colon'].map((key) => body.parts.get(key)[0])
+const detail = meshes.length
+for (const key of meshes.map((m) => m.name)) {
   await body.detail(key, () => {})
   assert.equal(body.full[0].name, key)
   meshes.push(body.full[0])
@@ -154,16 +155,14 @@ for (const female of [false, true]) {
       checkRim(m.geometry, s, new Set())
     }
   }
-  for (const [a, b] of [
-    [0, 1],
-    [1, 2],
-  ]) {
+  for (let a = 0; a < detail - 1; a++) {
+    const b = a + 1
     let maxGap = 0
     for (const [left, right] of [
       [a, b],
-      [a + 3, b],
-      [a, b + 3],
-      [a + 3, b + 3],
+      [a + detail, b],
+      [a, b + detail],
+      [a + detail, b + detail],
     ]) {
       const m = meshes[left],
         n = meshes[right]

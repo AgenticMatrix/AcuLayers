@@ -131,9 +131,10 @@ const definitions = [
     '食管',
     'Esophagus',
     '消化系统',
-    '食管从咽部向下延伸，穿过膈肌与胃相连。吞咽后，管壁肌肉依次收缩，将食物推向胃。',
-    [0, 1380, -21],
+    '食管又称食道，位于气管后方。它从咽部向下穿过膈肌，在贲门处与胃相连。吞咽后，食管通过蠕动把食物送入胃。',
+    [-2, 1440, -21],
     'food',
+    '食道',
   ],
   [
     'tongue',
@@ -289,9 +290,10 @@ const definitions = [
     'skin',
   ],
 ]
-export const organs = definitions.map(([id, name, en, system, desc, point, model]) => ({
+export const organs = definitions.map(([id, name, en, system, desc, point, model, alias]) => ({
   id,
   name,
+  alias,
   en,
   system,
   desc,

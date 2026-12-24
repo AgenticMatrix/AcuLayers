@@ -117,13 +117,16 @@ function list() {
   if (inspectingPoints()) return meridians?.search()
   const root = $('#list')
   const term = $('#search').value.trim().toLowerCase()
-  const rows = entries().filter((o) => (o.name + o.en + o.system).toLowerCase().includes(term))
+  const rows = entries().filter((o) =>
+    (o.name + o.en + o.system + (o.alias || '')).toLowerCase().includes(term),
+  )
   root.innerHTML =
     rows
       .map((o) => {
         const hide = !mode && hiddenInBody(o)
+        const label = o.alias ? `${o.name}（${o.alias}）` : o.name
         return `<div class="row ${hide ? 'hidden-item' : ''}" data-key="${o.id}">
-      <button class="select" data-select="${o.id}"><img id="thumb-${o.id}" alt=""><span>${o.name}<small>${mode === 1 ? o.en : o.system}</small></span></button>
+      <button class="select" data-select="${o.id}"><img id="thumb-${o.id}" alt=""><span>${label}<small>${mode === 1 ? o.en : o.system}</small></span></button>
       ${!mode ? '<button class="icon eye" data-eye="' + o.id + '" aria-label="' + (hide ? '显示' : '隐藏') + o.name + '">' + ic(hide ? 'EyeOff' : 'Eye', 17) + '</button>' : ''}
     </div>`
       })
@@ -568,6 +571,7 @@ function drawPins() {
           : reach)
     const offsets = {
       brain: -0.025,
+      food: -0.035,
       lung: -0.045,
       heart: -0.045,
       liver: -0.022,

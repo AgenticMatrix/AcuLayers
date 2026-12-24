@@ -382,6 +382,7 @@ export class Vasculature {
     this.cavalJunction.value.fromArray(sex === 'female' ? femaleLandmark(joint) : joint)
     const cycle = mode === 1
     const local = body.located
+    const dimForEsophagus = local && id === 'food' && !body.vascularView
     this.trace(body.vascularView && local && perfusion[id] ? id : null)
     const selected = new Set(),
       feeders = new Set()
@@ -413,7 +414,10 @@ export class Vasculature {
         else alpha = 0.063
       } else if (!layers.vascular || (['aorta', 'cava'].includes(main) && hidden.has(main))) alpha = 0
       else if (local) {
-        if (selected.has(b)) alpha = 1
+        // Keep the arch and brachiocephalic veins from masking the narrow
+        // oesophagus in the organ view. Supply mode retains their full route.
+        if (dimForEsophagus) alpha = selected.has(b) ? 0.42 : 0.095
+        else if (selected.has(b)) alpha = 1
         else if (feeders.has(b)) alpha = 1
         else if (type === 'H' && id === 'liver') alpha = 0.48
         else if (id === 'aorta' || id === 'cava') alpha = type === (id === 'aorta' ? 'A' : 'V') ? 0.69 : 0.16
@@ -432,7 +436,8 @@ export class Vasculature {
         [...b.parents].some((parent) => selected.has(parent) || feeders.has(parent))
       // Keep vessel mouths seated in the heart while fading the peripheral
       // tree behind the coronary lesson. Respect the vascular layer slider.
-      const join = this.organ === 'heart' ? selected.has(b) : local && feeds && alpha < 0.85
+      const join =
+        this.organ === 'heart' ? selected.has(b) : local && !dimForEsophagus && feeds && alpha < 0.85
       mesh.material.uniforms.fade.value = join ? (0.96 * layers.vascular) / 100 : 0
       mesh.visible = alpha > 0
       if (!mesh.visible) continue

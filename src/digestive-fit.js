@@ -3,6 +3,11 @@ import { register } from './thorax-fit'
 
 // Atlas millimetres, after costal and mesenteric registration. The outlet
 // and inlet must agree even when only one of the two studies is upgraded.
+const cardia = {
+  center: new T.Vector3(18, 1209, 18),
+  axis: new T.Vector3(-0.42, 0.9, 0.16).normalize(),
+  radius: 9.2,
+}
 const pylorus = {
   center: new T.Vector3(-21, 1141.5, 55.8),
   axis: new T.Vector3(0.775, -0.08, 0.63).normalize(),
@@ -28,18 +33,19 @@ const smooth = T.MathUtils.smoothstep
 function cutPatch(mesh, center, seed, reach, normal, depth) {
   const g = mesh.geometry
   const { position, kind } = g.attributes
-  const wall = mesh.name === 'bowel' ? 6 : 19
+  const wall = mesh.name === 'food' ? 7 : mesh.name === 'bowel' ? 6 : 19
   const p = new T.Vector3()
   const at = (i) => p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix)
-  const origin = new T.Vector3(...seed)
+  const origin = seed && new T.Vector3(...seed)
   const candidate = new Map()
   let start,
     near = Infinity
   for (let i = 0; i < position.count; i++) {
     if (kind.getX(i) !== wall || at(i).distanceToSquared(center) > reach * reach) continue
+    if (normal && p.dot(normal) - center.dot(normal) >= depth) continue
+    candidate.set(i, origin ? [] : null)
+    if (!origin) continue
     const d = p.distanceToSquared(origin)
-    if (normal && p.sub(center).dot(normal) >= depth) continue
-    candidate.set(i, [])
     if (d < near) {
       near = d
       start = i
@@ -57,9 +63,13 @@ function cutPatch(mesh, center, seed, reach, normal, depth) {
     candidate.get(b)?.push(c, a)
     candidate.get(c)?.push(a, b)
   }
-  if (start === undefined) throw new Error('Missing intestinal patch on ' + mesh.name)
-  const removed = new Set([start])
-  for (const i of removed) for (const j of candidate.get(i)) if (candidate.has(j)) removed.add(j)
+  if (!candidate.size) throw new Error('Missing digestive patch on ' + mesh.name)
+  // The isolated oesophagus includes an extra recessed end disc, separate
+  // from its wall. At this end only, take all components below the cut.
+  const removed = new Set(origin ? [start] : candidate.keys())
+  if (origin) {
+    for (const i of removed) for (const j of candidate.get(i)) if (candidate.has(j)) removed.add(j)
+  }
   const rim = new Map()
   let n = 0,
     last = 0
@@ -118,7 +128,13 @@ function connect(
   const sectors = new Map()
   for (const [a, b] of rim) {
     const middle = at(a).clone().add(at(b)).multiplyScalar(0.5).sub(rimCenter)
-    const j = Math.round(Math.atan2(middle.dot(v), middle.dot(u)) / step)
+    // The coarse oesophagus has long, oblique triangles. Measure around
+    // the centreline at the edge's own height before turning into the cardia.
+    const angle =
+      mesh.name === 'food'
+        ? Math.atan2(middle.z + 0.52 * middle.y, middle.x - 0.13 * middle.y)
+        : Math.atan2(middle.dot(v), middle.dot(u))
+    const j = Math.round(angle / step)
     sectors.set(a, (j + sides) % sides)
   }
   const n = g.index.count
@@ -190,11 +206,49 @@ function tuckTwigs(mesh) {
   }
 }
 
+// Turn the distal tube gradually into the cardia. Leave the new common
+// ring in place, and taper the superficial muscle fibres into the wall.
+function fitEsophagus(mesh) {
+  const { position, kind, contraction } = mesh.geometry.attributes
+  const local = mesh.matrix.clone().invert()
+  const tip = new T.Vector3(20, 1215, 18)
+  const p = new T.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix)
+    if (p.y >= 1242) continue
+    if (p.y >= 1220) {
+      const turn = 1 - smooth(p.y, 1210, 1242)
+      p.x -= 5.8 * turn
+      p.z -= 6.2 * turn
+    }
+    if (kind.getX(i) !== 7) {
+      const weight = 1 - smooth(p.y, 1216, 1230)
+      p.lerp(tip, weight * 0.85)
+      contraction.setXYZ(i, contraction.getX(i) * (1 - weight), 0, contraction.getZ(i) * (1 - weight))
+    }
+    p.applyMatrix4(local)
+    position.setXYZ(i, p.x, p.y, p.z)
+  }
+}
+
 function openings(mesh) {
   switch (mesh.name) {
+    case 'food':
+      return [
+        connect(mesh, cardia, 'stomach', {
+          sign: 1,
+          depth: 11,
+          reach: 45,
+          normal: new T.Vector3(0, 1, 0),
+          rimCenter: new T.Vector3(26.5, 1220, 23.3),
+        }),
+      ]
     case 'stomach':
       tuckTwigs(mesh)
-      return [connect(mesh, pylorus, 'bowel', { sign: 1, depth: 4, reach: 22, seed: [-18, 1142, 52] })]
+      return [
+        connect(mesh, pylorus, 'bowel', { sign: 1, depth: 4, reach: 22, seed: [-18, 1142, 52] }),
+        connect(mesh, cardia, 'food', { sign: -1, depth: 20, reach: 19, seed: [14, 1204, 18] }),
+      ]
     case 'bowel': {
       // Join FJ2598 to the retained copy of FJ2599 first.
       const { ring } = connect(mesh, ileum, null, { sign: -1, depth: 6, reach: 17, seed: [-70, 960, 32] })
@@ -221,9 +275,10 @@ export function fitDigestiveJunctions(mesh) {
   const seams = openings(mesh)
   if (!seams) return
   const g = mesh.geometry
-  // Give the pylorus and duodenal bulb a common bed in front of
-  // the pancreatic head. Carry surface vessels and wave offsets with them.
-  if (mesh.name !== 'colon')
+  if (mesh.name === 'food') fitEsophagus(mesh)
+  else if (mesh.name !== 'colon') {
+    // Give the pylorus and duodenal bulb a common bed in front of
+    // the pancreatic head. Carry surface vessels and wave offsets with them.
     register(mesh, (p) => {
       const { x, y, z } = p
       if (mesh.name === 'bowel' && y < 1000)
@@ -241,6 +296,7 @@ export function fitDigestiveJunctions(mesh) {
         p.y -= bend * 8
       }
     })
+  }
   g.deleteAttribute('normal')
   g.computeVertexNormals()
   // Put optional closing faces before and after the wall so hiding either

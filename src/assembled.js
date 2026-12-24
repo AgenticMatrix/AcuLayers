@@ -328,6 +328,7 @@ export class Assembly {
     const cycle = mode === 1
     const anatomy = !focus && (mode === 0 || cycle)
     const selected = body.located
+    const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.vascularView
     const active = new Set()
     this.animated.clear()
     // Use the continuous specimen at the airway and cerebellum junctions.
@@ -341,6 +342,7 @@ export class Assembly {
       for (const m of group) {
         const name = m.name
         const on = name === id
+        const highlight = on || (gastroesophageal && (name === 'food' || name === 'stomach'))
         const gender = sexFor(name)
         m.visible =
           anatomy &&
@@ -369,7 +371,7 @@ export class Assembly {
         if (selected && name === 'diaphragm' && id === 'lung') alpha = 0.48
         if (selected && name === 'lung' && id === 'diaphragm') alpha = 0.28
         if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
-        if (on) alpha = 1
+        if (highlight) alpha = 1
         if (body.vascularView && anatomy)
           alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
@@ -377,7 +379,7 @@ export class Assembly {
         const mat = m.material
         showSupply(m, body.network, on && body.network?.organ === name)
         mat.uniforms.alpha.value = alpha
-        mat.uniforms.glow.value = on ? 0.07 : 0
+        mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? 0.07 : 0
         mat.depthWrite = alpha > 0.98
         mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
         // Blend the near lung surface over pulmonary branches even when
@@ -391,7 +393,7 @@ export class Assembly {
               ? name === 'lung'
                 ? 6
                 : 0
-              : on
+              : highlight
                 ? 20
                 : alpha > 0.98
                   ? 2

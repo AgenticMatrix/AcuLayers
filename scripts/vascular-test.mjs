@@ -3,6 +3,9 @@ import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { vascularTree, vesselPins } from '../src/circulation.js'
+import { perfusion, inflow, supplyRoute } from '../src/perfusion.js'
+import { groups } from '../src/data.js'
+import { layerFor } from '../src/layers.js'
 import { rings } from '../src/vessels.js'
 const paths = vascularTree()
 for (const path of paths) {
@@ -153,34 +156,45 @@ assert.deepEqual(
   paths.filter((p) => p.confluence).map((p) => p.region),
   ['hindbrain', 'spinal'],
 )
-for (const id of [
-  'heart',
-  'lung',
-  'kidney',
-  'uterus',
-  'ovary',
-  'bladder',
-  'gall',
-  'adrenal',
-  'liver',
-  'spleen',
-  'pancreas',
-  'stomach',
-  'bowel',
-  'colon',
-  'thyroid',
-  'brain',
-  'aorta',
-  'cava',
-]) {
-  for (const pin of vesselPins(id, true)) {
-    if (!pin.vessel) continue
+const organs = groups[0].map((o) => o.id).filter((id) => layerFor(id) === 'organs')
+assert.deepEqual(new Set(Object.keys(perfusion)), new Set(organs))
+for (const id of [...organs, 'aorta', 'cava']) {
+  const route = supplyRoute(paths, id)
+  // Coronaries follow the textured cardiac surface rather than the tube tree.
+  if (perfusion[id] && id !== 'heart') {
+    assert.deepEqual(new Set([...route.keys()].map((p) => inflow(p.type, id))), new Set([true, false]), id)
+    for (const [path, stop] of route) {
+      assert.equal(stop.path, path)
+      for (const knot of [path.from, path.confluence])
+        if (knot) assert(route.get(knot.path)?.distance >= knot.distance, id + ' has an unlit fork')
+    }
+  }
+  const pins = vesselPins(id, true).filter((pin) => pin.vessel)
+  assert(pins.length > 0, id)
+  for (const pin of pins) {
     assert(
-      paths.some((p) => p.points.some((pt) => pin.point.every((v, i) => Math.abs(pt[i] - v) < 0.01))),
-      pin.name + ' detached from vessel',
+      paths.some((p) =>
+        p.points.some(
+          (pt) =>
+            pin.point.every((v, i) => Math.abs(pt[i] - v) < 0.01) &&
+            (!perfusion[id] || !route.size || pt.distance <= route.get(p)?.distance),
+        ),
+      ),
+      pin.name + ' detached from route to ' + id,
     )
   }
 }
+const kidney = supplyRoute(paths, 'kidney')
+assert.equal(kidney.get(aorta), renalA[0].from)
+assert.equal(kidney.get(ivc), renalV[0].from)
+assert(![...kidney.keys()].some((p) => ['iliac', 'ureter', 'adrenal'].includes(p.region)))
+assert.equal(inflow('H', 'liver'), true)
+assert.equal(inflow('H', 'stomach'), false)
+assert.equal(inflow('P', 'lung'), true)
+assert.equal(inflow('R', 'lung'), false)
+assert(supplyRoute(paths, 'liver').has(smv))
+assert(!supplyRoute(paths, 'gall').has(smv))
+assert(!supplyRoute(paths, 'pancreas').has(find('spleen', 'A')[0]))
 console.log(paths.length, 'paths checked including arc length continuity and flow sign')
 if (process.argv.includes('geometry')) process.exit(0)
 const dev = process.argv.includes('dev')
@@ -215,12 +229,24 @@ try {
   await open('#body/kidney/vessels')
   assert.equal(await pressed(), 'true')
   assert.ok((await labels()).includes('左肾静脉'))
+  const step = () => page.getAttribute('#perfusion [data-step][aria-pressed=true]', 'data-step')
+  assert.equal(await step(), '0')
   await snap('kidney')
+  await click('#perfusion [data-step="2"]')
+  assert.equal(await step(), '2')
+  await page.getByRole('button', { name: '左肾静脉', exact: true }).click()
+  assert.equal(await step(), '3')
+  await click('#perfusion [data-demo]')
+  assert.equal(await step(), '1')
+  await click('#perfusion [data-step="0"]')
+  assert.equal(await step(), '0')
   await click('#vascular-view')
   assert.equal(await pressed(), 'false')
   assert.ok(!(await labels()).includes('左肾静脉'))
+  assert(await page.isHidden('#perfusion'))
   await snap('solid')
-  await click('#vascular-view')
+  await click('#supply-toggle')
+  assert.equal(await pressed(), 'true')
   await click('#layers')
   await click('[data-layer=vascular]')
   assert.equal(await pressed(), 'false')
@@ -228,9 +254,21 @@ try {
   await click('#vascular-view')
   await click('[data-select=liver]')
   assert.ok((await labels()).includes('肝门静脉'))
+  assert.equal(await step(), '0')
+  assert.equal(await page.locator('#markers [data-step="1"]').count(), 2)
   await snap('liver')
+  await click('[data-select=lung]')
+  assert.equal(await page.innerText('#markers [data-step="1"] button'), '肺动脉')
+  assert.equal(await page.innerText('#markers [data-step="3"] button'), '肺静脉')
   await click('[data-select=heart]')
+  assert((await labels()).includes('冠状动脉'))
+  assert((await labels()).includes('心静脉'))
   await snap('heart')
+  await click('#observe')
+  assert(await page.isHidden('#perfusion'))
+  await click('#supply-toggle')
+  assert.equal(new URL(page.url()).hash, '#body/heart/vessels')
+  assert.equal(await step(), '0')
   await click('[data-view="1"]')
   await click('[data-select=pulm]')
   assert.ok((await labels()).includes('肺动脉'))
@@ -242,6 +280,10 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await open('#body/kidney/vessels')
   await page.waitForFunction(() => document.getElementById('title-cn').textContent === '肾脏')
+  await click('#mobile-info')
+  await click('#perfusion [data-step="3"]')
+  assert.equal(await step(), '3')
+  assert(await page.isHidden('#right'))
   for (const width of [390, 360, 320, 850, 870, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     const box = await page.locator('#body-views').boundingBox()

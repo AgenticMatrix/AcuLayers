@@ -6,6 +6,7 @@ import { releaseModel, sexFor, showModel } from './female.js'
 import { thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
 import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
+import { showSupply } from './supply-surface'
 
 // Registration into the atlas frame (millimetres). The stand-alone studies
 // use a centred, 200-unit box. Keep that same local space at both resolutions.
@@ -371,6 +372,7 @@ export class Assembly {
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         else alpha *= layers.organs / 100
         const mat = m.material
+        showSupply(m, body.network, on && body.network?.organ === name)
         mat.uniforms.alpha.value = alpha
         mat.uniforms.glow.value = on ? 0.07 : 0
         mat.depthWrite = alpha > 0.98

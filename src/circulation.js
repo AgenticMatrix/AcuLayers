@@ -146,7 +146,7 @@ export function vascularTree() {
         : draw('aorta', [inn.at(-1), 3.7], [-21, 1432, 5, 3.6])
     vertebral.push(head(draw, s, ca.at(-1), bv.at(-1), sc.at(-1)))
     arms(draw, s, sc.at(-1), bv.at(-1))
-    pelvis(draw, s, a, v, renal)
+    pelvis(draw, s, a, v, renal.left)
     // Posterior intercostal branches wind around the vertebral bodies
     // before turning laterally between the ribs and parietal pleura.
     const intercostal = (origin, ...points) =>
@@ -210,8 +210,15 @@ export function vascularTree() {
     )
   }
   draw('food', [a[4], 1.4], [16, 1289, -32, 1], [7.7, 1318, -23.5, 0.36])
-  draw('thymus', [inn[3], 1.12], [-10, 1388, 22, 0.95], [-6, 1366, 41, 0.48])
-  draw('thymus', [svc[4], 1.45], [-22, 1380, 27, 1.1], [-9, 1357, 41, 0.52])
+  draw(
+    'thymus',
+    [vertebral[0].sc, 1.23],
+    [-29, 1411, 4, 1.18],
+    [-16, 1399, 9, 1.05],
+    [-11, 1386, 26, 0.93],
+    [-6, 1366, 41, 0.48],
+  )
+  draw('thymus', [vertebral[1].bv, 1.45], [21, 1400, 18, 1.27], [5, 1380, 25, 1.1], [-9, 1357, 41, 0.52])
   draw('trachea', [a[3], 1.65], [15, 1344, -21, 1.3], [6, 1362, -14, 0.58])
   draw('spinal', [a[4], 1.6], [24, 1282, -53, 1.1], [20, 1281, -59, 0.4])
   // The two vertebral arteries converge. Only one basilar trunk ascends
@@ -236,6 +243,63 @@ export function vascularTree() {
       [s * 25, 1606, -54, 0.99],
       [s * 21, 1619, -78, 0.5],
     )
+  // Representative drainage territories. Keep the tributaries on the same
+  // centreline knots as their receiving veins, including the azygos arch.
+  const azygos = draw(
+    'azygos',
+    [svc[2], 3.2],
+    [-24, 1377, 8, 3],
+    [-18.05, 1378, -8, 2.65],
+    [-14.5, 1376.05, -20.01, 2.37],
+    [-13.57, 1367, -28, 2.25],
+    [-14.73, 1347, -30, 2.18],
+    [-16, 1321, -30, 2.12],
+  )
+  draw('food', [azygos.at(-1), 1.02], [-12, 1319, -24, 0.78], [-8.3, 1313, -20, 0.39])
+  for (const s of [-1, 1]) {
+    const { thyroid } = vertebral[s > 0 ? 1 : 0]
+    draw(
+      'trachea',
+      [thyroid[1], 1.04],
+      [s * 13, 1428, 14, 0.85],
+      [s * 5, 1428, 11, 0.69],
+      [s * 2, 1434, 1, 0.38],
+    )
+    draw(
+      'diaphragm',
+      [v[3], 1.68],
+      [s * 14, s < 0 ? 1245 : 1238, s < 0 ? 10 : 29, 1.24],
+      [s * 24, s < 0 ? 1245 : 1236, s < 0 ? 7 : 30, 0.91],
+      [s * 34, s < 0 ? 1250 : 1237, s < 0 ? 10 : 28, 0.43],
+    )
+  }
+  // A radicular vein through a lower cervical intervertebral foramen,
+  // into the vertebral vein and then the brachiocephalic vein.
+  draw(
+    'spinal',
+    [vertebral[1].bv, 1.8],
+    [31.57, 1431.23, 0.46, 1.4],
+    [24.45, 1439.04, -16.2, 1.28],
+    [22.08, 1447.75, -24.52, 1.11],
+    [15, 1450, -31, 1],
+    [8, 1450, -37, 0.78],
+    [4, 1450, -41, 0.54],
+    [3, 1450, -47, 0.37],
+  )
+  // Upper ureteric tributaries accompany branches from the renal pedicle.
+  draw('ureter', [renal.right, 1.08], [-26, 1081, 4, 0.82], [-29, 1063, -2, 0.46])
+  draw('ureter', [renal.left, 1.1], [35, 1092, 9, 0.89], [32, 1078, -5, 0.48])
+  draw('trachea', [azygos[4], 0.94], [-12, 1364, -25, 0.7], [-12, 1361, -21, 0.38])
+  for (const { thyroidArtery } of vertebral) {
+    const s = Math.sign(thyroidArtery[2][0])
+    draw(
+      'trachea',
+      [thyroidArtery[1], 0.84],
+      [s * 21, 1438, -8, 0.71],
+      [s * 13, 1435, -6, 0.57],
+      [s < 0 ? -9 : 3, 1434, -4, 0.33],
+    )
+  }
   return paths
 }
 
@@ -341,8 +405,8 @@ function renalBed(draw, a, v) {
     draw(
       'ureter',
       [art[3], 0.96],
-      [s * 44, y - 14, -14, 0.82],
-      [s * (left ? 56 : 47), y - 30, left ? -17 : -9, 0.55],
+      [left ? 36 : -29, y - 14, left ? -14 : -8, 0.82],
+      [s * (left ? 32 : 28), y - 30, left ? -11 : -5, 0.44],
     )
     draw(
       'adrenal',
@@ -358,7 +422,7 @@ function renalBed(draw, a, v) {
       [s * 83, 1220, 5, 0.41],
     )
   }
-  return lv[3]
+  return { left: lv[3], right: rv[1] }
 }
 
 function abdomen(draw, a, v) {
@@ -790,8 +854,14 @@ function head(draw, s, ca, bv, sc) {
   draw('tongue', [fv[1], 1.72], [s * 25, 1520, 29, 1.3], [s * 9, 1527, 41, 0.56])
   draw('thyroid', [face[1], 1.43], [s * 21, 1495, 6, 1.3], [s * 19, 1485, 8, 1.24], [s * 16, 1471, 11, 0.69])
   draw('thyroid', [j[1], 2], [s * 24, 1453, 10, 1.7], [s * 14, 1458, 12, 1.1])
-  draw('thyroid', [bv, 1.85], [s * 22, 1434, 16, 1.65], [s * 12, 1445, 14, 0.72])
-  draw('thyroid', [sc, 1.32], [s * 34, 1441, -6, 1.17], [s * 20, 1446, 3, 0.77], [s * 14, 1449, 10, 0.36])
+  const thyroid = draw('thyroid', [bv, 1.85], [s * 22, 1434, 16, 1.65], [s * 12, 1445, 14, 0.72])
+  const thyroidArtery = draw(
+    'thyroid',
+    [sc, 1.32],
+    [s * 34, 1441, -6, 1.17],
+    [s * 20, 1446, 3, 0.77],
+    [s * 14, 1449, 10, 0.36],
+  )
   draw(
     'eyes',
     [car.at(-2), 1.27],
@@ -860,7 +930,7 @@ function head(draw, s, ca, bv, sc) {
       [0, 1681, 26, 1.85],
       [0, 1641, 53, 0.77],
     )
-  return { artery: vert.at(-1), spinal: spinal.at(-1) }
+  return { artery: vert.at(-1), spinal: spinal.at(-1), bv, sc, thyroid, thyroidArtery }
 }
 
 function arms(draw, s, sc, bv) {
@@ -1284,7 +1354,7 @@ const splenic = [
   ['脾静脉', [56, 1147, 14], -1, 0.09, 'blue'],
 ]
 const supply = {
-  heart: [...mainPins, ...lungPins],
+  heart: [mainPins[0]],
   lung: [...lungPins, ['心脏', [21, 1300, 55], 1, 0.15]],
   kidney: renalPins,
   uterus: [
@@ -1295,13 +1365,76 @@ const supply = {
     ['卵巢动脉', [45, 910, -16], 1, -0.062, 'red'],
     ['卵巢静脉', [-50, 910, -21], -1, -0.064, 'blue'],
   ],
-  bladder: [['膀胱上动脉', [29, 899, -5], 1, -0.055, 'red']],
-  gall: [['胆囊动脉', [-29, 1160, 46], 1, -0.061, 'red'], portal],
-  adrenal: renalPins.slice(0, 2),
+  bladder: [
+    ['膀胱上动脉', [29, 899, -5], 1, -0.055, 'red'],
+    ['膀胱静脉', [-29, 899, -12], -1, 0.08, 'blue'],
+  ],
+  gall: [
+    ['胆囊动脉', [-29, 1160, 46], 1, -0.061, 'red'],
+    ['胆囊静脉', [-35, 1171, 28], -1, -0.08, 'blue'],
+  ],
+  adrenal: [
+    ['肾上腺下动脉', [34, 1141, -24], 1, -0.09, 'red'],
+    ['肾上腺静脉', [-31, 1132, 5], -1, -0.1, 'blue'],
+    renalPins[1],
+  ],
+  trachea: [
+    ['支气管动脉', [15, 1344, -21], 1, 0.07, 'red'],
+    ['甲状腺下静脉', [-22, 1434, 16], -1, -0.08, 'blue'],
+  ],
+  diaphragm: [
+    ['膈下动脉', [60, 1223, -12], 1, 0.09, 'red'],
+    ['膈下静脉', [-24, 1245, 7], -1, -0.09, 'blue'],
+  ],
+  food: [
+    ['食管动脉支', [16, 1289, -32], 1, 0.05, 'red'],
+    ['食管静脉', [-12, 1319, -24], -1, 0.06, 'blue'],
+    ['奇静脉', [-14.73, 1347, -30], -1, -0.08, 'blue'],
+  ],
+  tongue: [
+    ['舌动脉', [21, 1513, 20], 1, 0.09, 'red'],
+    ['舌静脉', [-25, 1520, 29], -1, -0.07, 'blue'],
+  ],
+  ureter: [
+    ['输尿管动脉支', [-29, 1083, -8], -1, -0.06, 'red'],
+    ['输尿管静脉', [33, 927, -43], 1, 0.06, 'blue'],
+  ],
+  hindbrain: [
+    ['基底动脉', [0, 1585, -24], 1, -0.1, 'red'],
+    ['小脑静脉', [-38, 1576, -54], -1, 0.1, 'blue'],
+  ],
+  spinal: [
+    ['脊髓前动脉', [0, 1485, -33], -1, -0.05, 'red'],
+    ['椎静脉', [24.45, 1439.04, -16.2], 1, 0.07, 'blue'],
+  ],
+  eyes: [
+    ['眼动脉', [27, 1592, 28], 1, -0.08, 'red'],
+    ['眼静脉', [-33, 1585, 13], -1, 0.08, 'blue'],
+  ],
+  pituitary: [
+    ['垂体动脉', [7, 1604, 6], 1, -0.08, 'red'],
+    ['垂体静脉', [-9, 1595, -6], -1, 0.09, 'blue'],
+  ],
+  thymus: [
+    ['胸腺动脉支', [-11, 1386, 26], -1, -0.07, 'red'],
+    ['胸腺静脉', [5, 1380, 25], 1, 0.08, 'blue'],
+  ],
+  prostate: [
+    ['前列腺动脉支', [25, 861, -22], 1, -0.07, 'red'],
+    ['前列腺静脉', [-25, 856.45, -29], -1, 0.09, 'blue'],
+  ],
   liver: [['肝静脉', [-7, 1227, 10], -1, -0.085, 'blue'], ['肝动脉', [-9, 1159, 52], 1, 0.03, 'red'], portal],
   spleen: [...splenic, portal],
-  pancreas: [...splenic, ['肠系膜上动脉', [11, 1110, 51], 1, 0.09, 'red']],
-  stomach: [['胃左动脉', [20, 1197, 20], -1, -0.09, 'red'], portal],
+  pancreas: [
+    ['脾动脉胰支', [48, 1152, 20], 1, -0.1, 'red'],
+    ['胰静脉', [36, 1132, 27], 1, 0.09, 'blue'],
+    portal,
+  ],
+  stomach: [
+    ['胃左动脉', [20, 1197, 20], -1, -0.09, 'red'],
+    ['胃左静脉', [37, 1183, 38], 1, 0.08, 'blue'],
+    portal,
+  ],
   bowel: [
     ['肠系膜上动脉', [6, 1087, 48], 1, -0.048, 'red'],
     ['肠系膜上静脉', [-10, 1056, 43], -1, -0.068, 'blue'],
@@ -1313,6 +1446,7 @@ const supply = {
   thyroid: [
     ['甲状腺上动脉', [19, 1485, 8], 1, -0.048, 'red'],
     ['甲状腺下动脉', [-20, 1446, 3], -1, 0.08, 'red'],
+    ['甲状腺静脉', [24, 1453, 10], 1, 0.08, 'blue'],
   ],
   brain: [
     ['颈内动脉', [24, 1546, 1], 1, 0.05, 'red'],

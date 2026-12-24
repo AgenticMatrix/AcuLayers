@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { femaleLandmark, femalePoint, registerFemaleModel, sexFor, showModel } from './female.js'
 import { vascularTree } from './circulation.js'
+import { inflow, perfusion, supplyRoute, territory } from './perfusion.js'
 import { bindMotion, animateOrgan, motionVertex } from './organ-motion.js'
 
 const colors = {
@@ -164,11 +165,14 @@ function sweep(path, batch, radiusScale) {
 const vertexShader = `
 ${motionVertex}
 attribute vec4 route;
+attribute vec2 territory;
+varying vec2 trace;
 uniform vec3 cavalJunction;
 uniform float clock,enabled,signFlow,beat;
 varying vec3 n,pt;
 varying vec4 span;
 void main(){
+  trace=territory;
   span=route;
   n=normalMatrix*normal;
   // Match the excursion of the inferior vena cava at the lower heart rim.
@@ -184,6 +188,9 @@ void main(){
 }`
 const fragmentShader = `
 uniform vec3 tint;
+uniform float studying, incoming;
+uniform vec3 stage;
+varying vec2 trace;
 uniform float clock,enabled,signFlow,alpha,travel,accent,fade,root;
 varying vec3 n,pt;
 varying vec4 span;
@@ -206,10 +213,21 @@ void main(){
   float d=fract(span.w*span.x/travel-clock*1.2);
   float line=1.-smoothstep(.0,.245,abs(d-.19));
   float head=exp(-pow(abs(d-.206)*31.,2.));
-  float pulse=enabled*smoothstep(.4,2.7,span.y)*(.42+.58*facing);
+  float pulse=(1.-studying)*enabled*smoothstep(.4,2.7,span.y)*(.42+.58*facing);
   color+=pulse*((.11+.07*accent)*line*tint+(.42+.21*accent)*head*mix(tint,vec3(1.),.73));
   float attach=fade*(1.-smoothstep(1.,max(15.,9.*span.y),span.z));
   if(root>.5&&alpha>.2&&accent>.0)attach=max(attach,1.-smoothstep(7.,33.,span.z));
+  if(studying>.5){
+    float activeSide=mix(stage.z,stage.x,incoming);
+    float distal=trace.y*stage.y;
+    float strength=max(activeSide,distal);
+    float trail=fract(span.w*span.x/55.-clock*.86);
+    float flash=enabled*(1.-smoothstep(.015,.19,abs(trail-.33)));
+    color+=strength*(.11*tint+flash*mix(tint,vec3(1.),.77)*mix(.8,.43,smoothstep(1.,6.,span.y)));
+    color=mix(color,vec3(1.,.79,.33),distal*.68);
+    gl_FragColor=vec4(color,alpha*mix(.08,.18+.82*strength,trace.x));
+    return;
+  }
   gl_FragColor=vec4(color,max(attach,alpha));
 }`
 
@@ -219,8 +237,10 @@ export class Vasculature {
     this.time = { value: 0 }
     this.enabled = { value: 1 }
     this.beat = { value: 0 }
+    this.stage = { value: new T.Vector3() }
+    this.paths = vascularTree()
     this.batches = new Map()
-    for (const path of vascularTree()) {
+    for (const path of this.paths) {
       const { type, region, from } = path
       const key = type + ':' + region
       if (!this.batches.has(key))
@@ -228,6 +248,7 @@ export class Vasculature {
           type,
           regions: region.split(' '),
           parents: new Set(),
+          spans: [],
           ...tubeData(),
         })
       const b = this.batches.get(key)
@@ -235,14 +256,16 @@ export class Vasculature {
       const first = b.positions.length / 3
       const sides = sweep(path, b)
       if (registeredRadius[region]) sweep(path, (b.female ??= tubeData()), registeredRadius[region])
-      // Let the offline audit associate a rendered triangle with its source
-      // branch without keeping the entire control graph in the viewer.
+      b.spans.push({ path, first, end: b.positions.length / 3, sides })
       onSweep?.(path, key, first, b.positions.length / 3, sides)
     }
     this.pickable = []
     this.respiratoryBranches = []
     for (const b of this.batches.values()) {
       const g = geometry(b)
+      // Both subjects share ring indices, including the rounded end caps.
+      b.territory = new T.Uint8BufferAttribute(new Uint8Array(g.attributes.position.count * 2), 2, true)
+      g.setAttribute('territory', b.territory)
       b.positions = b.normals = b.attrs = b.faces = null
       const mat = new T.ShaderMaterial({
         vertexShader,
@@ -250,6 +273,9 @@ export class Vasculature {
         transparent: true,
         uniforms: {
           tint: { value: new T.Vector3(...colors[b.type]) },
+          stage: this.stage,
+          studying: { value: 0 },
+          incoming: { value: 0 },
           cavalJunction: this.cavalJunction,
           clock: this.time,
           enabled: this.enabled,
@@ -264,17 +290,90 @@ export class Vasculature {
       })
       b.mesh = new T.Mesh(g, mat)
       if (b.female) {
-        registerFemaleModel(b.mesh, geometry(b.female))
+        const female = geometry(b.female)
+        female.setAttribute('territory', b.territory)
+        registerFemaleModel(b.mesh, female)
         b.female = null
       }
       b.mesh.name = b.regions[0]
-      if (lung(b.type) || (b.regions.length === 1 && ['liver', 'stomach'].includes(b.mesh.name))) {
-        fit(b.mesh)
+      const diaphragm = b.mesh.name === 'diaphragm' && b.type === 'V'
+      if (
+        diaphragm ||
+        lung(b.type) ||
+        (b.regions.length === 1 && ['liver', 'stomach'].includes(b.mesh.name))
+      ) {
+        if (!diaphragm) fit(b.mesh)
         bindMotion(b.mesh, lung(b.type) ? 'lung' : 'abdominalBranch', true)
         this.respiratoryBranches.push(b.mesh)
       }
       if (['aorta', 'cava'].includes(b.mesh.name)) this.pickable.push(b.mesh)
       root.add(b.mesh)
+    }
+  }
+  setStage(step) {
+    this.stage.value.set(
+      step === 0 || step === 1 ? 1 : 0,
+      step === 2 ? 1 : step === 0 ? 0.28 : 0,
+      step === 0 || step === 3 ? 1 : 0,
+    )
+  }
+  trace(id) {
+    if (this.organ === id) return
+    this.organ = id
+    this.setStage(0)
+    const route = id && supplyRoute(this.paths, id)
+    for (const b of this.batches.values()) {
+      const u = b.mesh.material.uniforms
+      u.studying.value = Number(!!id && id !== 'heart')
+      u.incoming.value = Number(inflow(b.type, id))
+      b.traced = false
+      if (!id) continue
+      b.territory.array.fill(0)
+      const { route: rings } = b.mesh.geometry.attributes
+      for (const { path, first, end, sides } of b.spans) {
+        const stop = route.get(path)
+        if (!stop) continue
+        b.traced = true
+        // Unlike absolute arc length, the signed phase can change direction
+        // at a portal fork. Convert back to distance along this branch.
+        const cutoff = stop.phase * (path.outward ? 1 : -1)
+        const terminal = stop === path.points.at(-1) && territory(path) === id
+        for (let i = first; i < end; i += sides) {
+          const distance = cutoff - rings.getX(i)
+          const weight = T.MathUtils.smoothstep(distance, -8, 0)
+          const tip = terminal ? 1 - T.MathUtils.smoothstep(distance, 3, 19) : 0
+          for (let j = i; j < i + sides; j++) b.territory.setXY(j, weight, tip)
+        }
+      }
+      b.territory.needsUpdate = true
+    }
+  }
+  // Resolve a callout against the rendered ring, after subject registration
+  // and thoracic fitting. Its mean inspiration offset follows that same ring.
+  pinAt(pin) {
+    for (const { mesh, spans, type } of this.batches.values()) {
+      if (!mesh.visible) continue
+      for (const { path, first, end, sides } of spans) {
+        const knot = path.points.find((p) => pin.point.every((x, i) => Math.abs(p[i] - x) < 0.01))
+        if (!knot) continue
+        const { route, position, inspiration } = mesh.geometry.attributes
+        const target = Math.fround(knot.phase * (path.outward ? 1 : -1))
+        let i = first
+        while (i < end && route.getX(i) !== target) i += sides
+        if (i === end) continue
+        function center(attribute) {
+          const point = new T.Vector3(),
+            sample = new T.Vector3()
+          for (let j = i; j < i + sides; j++) point.add(sample.fromBufferAttribute(attribute, j))
+          return point.divideScalar(sides)
+        }
+        return {
+          ...pin,
+          point: center(position).toArray(),
+          step: inflow(type, this.organ) ? 1 : 3,
+          excursion: inspiration && center(inspiration),
+        }
+      }
     }
   }
   show(body) {
@@ -283,6 +382,7 @@ export class Vasculature {
     this.cavalJunction.value.fromArray(sex === 'female' ? femaleLandmark(joint) : joint)
     const cycle = mode === 1
     const local = body.located
+    this.trace(body.vascularView && local && perfusion[id] ? id : null)
     const selected = new Set(),
       feeders = new Set()
     const include = (b) => {
@@ -299,6 +399,7 @@ export class Vasculature {
       }
     }
     this.visible = new Set()
+    this.tips = []
     for (const b of this.batches.values()) {
       const { type, regions, mesh } = b
       const main = regions[0]
@@ -321,20 +422,38 @@ export class Vasculature {
         else if (feeders.size && ['iliac', 'neck', 'arm'].includes(main)) alpha = 0.34
         else alpha = 0.095
       } else if (main === 'thorax' || main === 'gluteal') alpha = 0.55
+      if (this.organ && alpha) {
+        if (id === 'heart') alpha = selected.has(b) ? 0.45 : 0.065
+        else alpha = b.traced ? 1 : 0.67
+      }
       if (!cycle) alpha *= layers.vascular / 100
       const feeds =
         (['iliac', 'leg', 'arm', 'neck', 'pelvic'].includes(main) || (type === 'H' && id === 'liver')) &&
         [...b.parents].some((parent) => selected.has(parent) || feeders.has(parent))
-      mesh.material.uniforms.fade.value = local && feeds && alpha < 0.85 ? (0.96 * layers.vascular) / 100 : 0
+      // Keep vessel mouths seated in the heart while fading the peripheral
+      // tree behind the coronary lesson. Respect the vascular layer slider.
+      const join = this.organ === 'heart' ? selected.has(b) : local && feeds && alpha < 0.85
+      mesh.material.uniforms.fade.value = join ? (0.96 * layers.vascular) / 100 : 0
       mesh.visible = alpha > 0
       if (!mesh.visible) continue
       showModel(mesh, sex === 'female')
+      if (b.traced && mesh.material.uniforms.incoming.value) {
+        for (const { end } of b.spans) {
+          if (b.territory.getY(end - 1) > 0)
+            this.tips.push(new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, end - 1))
+        }
+      }
       this.visible.add(main)
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.uniforms.accent.value = alpha > 0.85 ? (cycle || local ? 1 : 0.4) : 0
-      mesh.material.depthWrite = alpha > 0.84
-      mesh.renderOrder =
-        alpha > 0.84 || ['aorta', 'cava'].includes(main) || lung(type) ? 4 : alpha > 0.18 ? 2 : 0
+      mesh.material.depthWrite = !this.organ && alpha > 0.84
+      // Draw transparent great vessels against the opaque myocardium's
+      // depth buffer so its cut sockets cannot cover the adjoining tubes.
+      if (this.organ === 'heart') mesh.renderOrder = selected.has(b) ? 20 : 0
+      else if (this.organ) mesh.renderOrder = b.traced ? 5 : 0
+      else
+        mesh.renderOrder =
+          alpha > 0.84 || ['aorta', 'cava'].includes(main) || lung(type) ? 4 : alpha > 0.18 ? 2 : 0
     }
   }
   update(t, flow, beat) {

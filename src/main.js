@@ -1,4 +1,6 @@
 import './style.css'
+import { perfusion } from './perfusion'
+import { SupplyPanel } from './supply-panel'
 import * as T from 'three'
 import { loadHeart } from './heart'
 import { layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers } from './layers'
@@ -29,7 +31,7 @@ let mode = 0,
   speed = 1,
   rotating = false,
   tags = true
-let engine, body, micro, pics, renderer, meridians
+let engine, body, micro, pics, renderer, meridians, supply
 let pointDirectory = false
 let t = 0,
   last = performance.now(),
@@ -329,17 +331,14 @@ function info(keepLayers = false) {
     $('#desc').textContent =
       '拖动查看正面、侧面和耳廓。切换男性和女性模型，可从同一角度比较眉弓、颧部和下颌轮廓。'
   }
+  const tracing = bodyMode() && body.network.organ
+  supply.show(tracing || null)
+  $('#supply-toggle').hidden = mode !== 0 || !perfusion[o.id]
+  $('#supply-toggle').setAttribute('aria-expanded', String(!!tracing))
+  $('#supply-toggle span').textContent = tracing ? '退出供血' : '查看供血'
   if (bodyMode() && body.vascularView) {
     $('#system').textContent = '血管透视'
-    $('#desc').textContent =
-      {
-        kidney: '红色肾动脉从腹主动脉分出。左肾静脉从腹主动脉前方跨过，和右肾静脉一起汇入下腔静脉。',
-        liver: '肝动脉和肝门静脉把血液送入肝脏，肝静脉将血液送回下腔静脉。旋转模型可以查看肝后方。',
-        spleen: '脾动脉沿胰腺上缘走向脾门。脾静脉与肠系膜上静脉汇合，血液经肝门静脉流入肝脏。',
-        lung: '蓝色肺动脉将低氧血送入双肺，红色肺静脉把富氧血送回左心房。拖动模型可查看肺门。',
-        heart: '沿主动脉、上腔静脉和下腔静脉追踪体循环。肺循环的血管从心脏两侧伸向双肺。',
-      }[o.id] ||
-      '观察血管如何进入和离开器官。拖动模型可查看背面，亮点表示血流方向。红蓝配色和血管分支为教学示意。'
+    $('#desc').textContent = '亮带表示血流方向。点选器官可追踪它的供血和回流路径。'
   }
   if (heartMode) {
     $('#system').textContent = section ? '内部剖面' : '外部形态'
@@ -507,6 +506,11 @@ function createPins() {
         $('#desc').textContent = o.desc
         if (mobile()) $('#mobile-info').click()
       }
+    } else if (supply.id && o.step) {
+      const step = o.step
+      el.dataset.step = step
+      el.classList.toggle('dim', !!supply.step && supply.step !== step)
+      el.querySelector('button').onclick = () => supply.select(supply.step === step ? 0 : step)
     } else if (o.id) el.querySelector('button').onclick = () => choose(o.id)
     else el.querySelector('button').disabled = true
     $('#markers').append(el)
@@ -871,6 +875,7 @@ function animate(now) {
   if (moving) t += dt * speed
   if (rotating) engine.drag(dt * 40, 0, false)
   engine.update(dt, t)
+  supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
   const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
@@ -1037,6 +1042,15 @@ function bind() {
   }
   on('#xray-view', () => toggleXray('organs'))
   on('#vascular-view', () => toggleXray('vessels'))
+  on('#supply-toggle', () => {
+    hideDrawers()
+    if (supply.id) return toggleXray('vessels')
+    focus = false
+    setXray('vessels')
+    tags = true
+    $('#tags').classList.add('active')
+    choose(chosen[0])
+  })
   function changeView(view) {
     focus = false
     if (inspectingPoints() && view === 'local') return meridians.toggleFocus(true)
@@ -1349,6 +1363,15 @@ async function init() {
   ])
   geo.muscle = muscle.high
   body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
+  supply = new SupplyPanel(
+    body.network,
+    () => {
+      if (mobile()) hideDrawers()
+    },
+    () => {
+      if (!playing || !body.state.flow) togglePlay()
+    },
+  )
   micro = new Micro()
   pics = previews(geo, micro, { heart, open }, body.network)
   resize()

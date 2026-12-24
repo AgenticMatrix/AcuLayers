@@ -1,5 +1,6 @@
 import { motionVertex, motionFragment, chestVertex } from './organ-motion'
 import { meshBytes } from './asset'
+import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
@@ -77,6 +78,10 @@ export async function loadHeart(name, overview) {
 // stay anchored. This is a stylised motion, not a pressure/volume calculation.
 const vertexShader = `
 ${motionVertex}
+${supplyVertex}
+  #ifdef CORONARY
+    varying vec3 rest;
+  #endif
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
   uniform vec3 archFit;
@@ -89,6 +94,10 @@ ${motionVertex}
   varying vec3 norm, vView;
   varying float occlusion,wall;
   void main(){
+    bed=terminalField(position);
+    #ifdef CORONARY
+      rest=position;
+    #endif
     tex=uv;
     occlusion=ambient;
     wall=lumen;
@@ -123,6 +132,34 @@ ${motionVertex}
   }`
 const fragmentShader = `
 ${motionFragment}
+${supplyFragment}
+  #ifdef CORONARY
+    uniform bool coronary;
+    varying vec3 rest;
+    // Anterior surface landmarks on this specimen, in heart-local mm.
+    // Paint the existing grooves before deformation so they follow the beat.
+    float segment(vec3 a,vec3 b){
+      vec3 d=b-a;
+      return distance(rest,a+d*clamp(dot(rest-a,d)/dot(d,d),0.,1.));
+    }
+    vec3 traceCoronary(vec3 surface) {
+      vec3 a=vec3(13.,-.8,22.6), b=vec3(13.9,-12.4,27.6), c=vec3(16.1,-23.1,29.4);
+      vec3 d=vec3(20.1,-35.7,27.9), e=vec3(25.1,-46.4,25.2);
+      float lad=min(min(segment(a,b),segment(b,c)),min(segment(c,d),min(segment(d,e),segment(e,vec3(33.8,-55.7,20.8)))));
+      a=vec3(-15.1,6.5,19.6); b=vec3(-20.4,.6,22.6); c=vec3(-25.8,-7.3,22.6);
+      d=vec3(-29.7,-16.,20.2); e=vec3(-32.3,-22.8,16.4);
+      float right=min(min(segment(a,b),segment(b,c)),min(segment(c,d),segment(d,e)));
+      a=vec3(8.5,5.9,18.5); b=vec3(11.7,1.4,21.); c=vec3(10.5,-11.5,28.4);
+      d=vec3(13.3,-20.8,29.2); e=vec3(12.5,-30.4,29.1);
+      float vein=min(min(segment(a,b),segment(b,c)),min(segment(c,d),segment(d,e)));
+      vein=min(vein,min(segment(e,vec3(15.8,-38.5,26.5)),segment(vec3(15.8,-38.5,26.5),vec3(20.3,-49.5,22.2))));
+      vec2 paths=(1.-smoothstep(vec2(.5),vec2(2.5),vec2(min(lad,right),vein)))*supplyStage.xz;
+      vec2 wave=pow(.5+.5*cos(6.283185*(supplyClock*.86+vec2(1.,-1.)*rest.y/23.)),vec2(7.));
+      float myocardium=(1.-smoothstep(-25.,-5.,rest.y))*supplyStage.y;
+      return surface+paths.x*(vec3(.56,.09,.035)+wave.x*.77)
+        +paths.y*(vec3(.04,.33,.88)+wave.y*.77)+myocardium*vec3(.34,.22,.034);
+    }
+  #endif
   varying vec2 tex;
   varying vec3 norm,vView;
   varying float occlusion,wall;
@@ -187,7 +224,10 @@ ${motionFragment}
         *(1.-smoothstep(1382.,1455.,atlasPoint.y));
       opacity*=mix(1.,mix(1.15,.234,trunk)*(.94+.28*rim),context*(1.-smoothstep(.52,.98,alpha)));
     #endif
-    gl_FragColor=vec4(color,min(1.,opacity));
+    #ifdef CORONARY
+      if(coronary)color=traceCoronary(color);
+    #endif
+    gl_FragColor=exchangeGlow(vec4(color,min(1.,opacity)));
   }`
 
 export function heartMesh(source, full = true) {
@@ -196,6 +236,7 @@ export function heartMesh(source, full = true) {
     vertexShader,
     fragmentShader,
     uniforms: {
+      ...supplyUniforms(),
       albedo: { value: source.albedo },
       normalMap: { value: source.normalMap },
       roughness: { value: source.roughness },
@@ -359,8 +400,8 @@ export function markerPosition(point, mesh) {
     phase * 0.061 -
     atrial.value * 0.029 * T.MathUtils.smoothstep(y, -4, 13) * (1 - T.MathUtils.smoothstep(y, 18, 38))
   return [
-    (c * x - s * z) * scale - apex * squeeze.value * 1.28 + mesh.position.x,
-    y + phase * (1.15 - 0.052 * y) + mesh.position.y,
-    (s * x + c * z) * scale + mesh.position.z,
+    ((c * x - s * z) * scale - apex * squeeze.value * 1.28) * mesh.scale.x + mesh.position.x,
+    (y + phase * (1.15 - 0.052 * y)) * mesh.scale.y + mesh.position.y,
+    (s * x + c * z) * scale * mesh.scale.z + mesh.position.z,
   ]
 }

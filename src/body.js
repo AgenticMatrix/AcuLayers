@@ -72,6 +72,10 @@ export class Body {
     this.hearts = hearts
     this.heartView = 'heart'
     this.detailHeart = heartMesh(hearts.heart)
+    this.detailHeart.material.defines.CORONARY = 1
+    this.detailHeart.material.uniforms.coronary = { value: false }
+    this.detailHeart.material.uniforms.supplyClock = this.network.time
+    this.detailHeart.material.uniforms.supplyStage = this.network.stage
     this.detailHeart.name = 'heart'
     this.deep.add(this.detailHeart)
     // Each transparent layer needs only its closest surface. A depth pass
@@ -285,6 +289,8 @@ export class Body {
     return this.state.xray === 'vessels'
   }
   anchor(id) {
+    // Leave the anterior interventricular groove clear of the organ marker.
+    if (id === 'heart' && this.located && this.vascularView) return this.landmark([50, 1307, 51])
     const anchors = {
       aorta: [23, 1369, 9],
       cava: [-32, 1386, 28],
@@ -363,6 +369,7 @@ export class Body {
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
+    mesh.material.uniforms.coronary.value = this.network.organ === 'heart'
     mesh.visible = detailed || inBody
     if (mesh.visible) {
       const model = this.hearts[detailed ? this.heartView : 'heart']
@@ -445,10 +452,7 @@ export class Body {
       const detailed = !this.deep.visible || this.span < 750
       muscle.geometry = this.depthPasses.muscle.geometry = detailed ? this.muscle.high : this.muscle.low
     }
-    this.chest.value.set(
-      this.state.flow && !this.state.mode ? chestExcursion(t) : 0,
-      Number(this.female),
-    )
+    this.chest.value.set(this.state.flow && !this.state.mode ? chestExcursion(t) : 0, Number(this.female))
     const beat = this.state.flow ? beats(t) : 0
     for (const k of cardiac) {
       const m = this.nodes[k]
@@ -490,6 +494,9 @@ export class Body {
     return this.project(markerPosition(point, this.detailHeart))
   }
   markerPoint(pin) {
+    if (pin.coronary) return markerPosition(pin.point, this.detailHeart)
+    if (pin.excursion)
+      return vec().fromArray(pin.point).addScaledVector(pin.excursion, this.chest.value.x).toArray()
     if (!this.state.focus && !this.state.mode) {
       const mesh = this.assembly.animated.get(pin.id)
       return mesh ? moveBodyAnchor(mesh, pin.point) : pin.point
@@ -570,8 +577,29 @@ export class Body {
           ),
       )
       return [
-        ...(this.located ? labels : labels.filter((o) => ['heart', 'brain', 'lung'].includes(o.id))),
-        ...pins.map((pin) => ({ ...pin, point: this.landmark(pin.point) })),
+        ...(this.located
+          ? labels.filter((o) => !this.network.organ || o.id === id)
+          : labels.filter((o) => ['heart', 'brain', 'lung'].includes(o.id))),
+        ...pins.map(
+          (pin) =>
+            (this.network.organ !== 'heart' && this.network.pinAt(pin)) || {
+              ...pin,
+              point: this.landmark(pin.point),
+            },
+        ),
+        ...(this.network.organ === 'heart'
+          ? cardiacPins.heart
+              .filter(([name]) => ['冠状动脉', '心静脉'].includes(name))
+              .map(([name, point, side, dy]) => ({
+                name,
+                point,
+                side,
+                dy,
+                coronary: true,
+                vessel: side > 0 ? 'red' : 'blue',
+                step: name === '冠状动脉' ? 1 : 3,
+              }))
+          : []),
       ]
     }
     return labels

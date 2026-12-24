@@ -160,7 +160,10 @@ export function buildUI() {
     <section id="acu-index" class="panel"></section>
     <section id="detail" class="panel">
       <div class="heading"><h2 id="item-heading"><span id="title-cn"></span><span id="title-en"></span></h2><div class="switch">${tool('prev', 'ChevronLeft', '上一项', '', 17)}${tool('next', 'ChevronRight', '下一项', '', 17)}</div></div>
-      <div class="system-row"><span id="system"></span><button id="inspect-landmark" hidden>${ic('ZoomIn', 15)}<span>放大此处</span></button></div>
+      <div class="system-row"><span id="system"></span><button id="inspect-landmark" hidden>${ic('ZoomIn', 15)}<span>放大此处</span></button>
+        <button id="supply-toggle" aria-controls="perfusion" hidden>${ic('HeartPulse', 16)}<span>查看供血</span></button>
+      </div>
+      <div id="perfusion" hidden></div>
       <button id="preview" aria-label="单独观察模型"><div class="dial"></div><img alt="" id="organ-image"></button>
       <p id="desc"></p>
       <button id="observe" class="primary"></button>
@@ -185,7 +188,7 @@ export function buildUI() {
   <section>${ic('Move', 22)}<div><b>转动与缩放</b><p>拖动旋转，滚轮或双指缩放。按住 Shift 或鼠标右键拖动平移。点击底部人形按钮查看全身。</p></div></section>
   <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部选择「男性」或「女性」切换整个人体，可在全身、躯干、面部和定位视图中比较。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 搜索。</p></div></section>
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
-  <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>切换到血液循环，对比体循环和肺循环。亮带表示血流方向，红色为富氧血，蓝色为低氧血。低氧血实际为暗红色。空格键可暂停或继续。</p></div></section>
+  <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」或「血管透视」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。金色标示末梢附近的组织，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。打开「取穴方法」查看体位、定位和《人纪》要诀，点「重演」回看定位示意。手机上点底部穴名可展开资料。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>

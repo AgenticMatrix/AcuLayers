@@ -1752,7 +1752,8 @@ dialog summary {
 .system-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
 #inspect-landmark {
   font-size: 12px;
@@ -1911,5 +1912,166 @@ dialog summary {
   }
   #body-views button {
     font-size: 10px;
+  }
+}
+
+/* In-body supply lesson shares the existing organ inspector and playback controls. */
+#supply-toggle {
+  color: var(--aqua);
+  gap: 5px;
+  font-size: 13px;
+  margin-left: auto;
+  border-bottom: 1px solid #4ae5d540;
+}
+#supply-toggle:hover {
+  color: white;
+}
+#detail:has(#perfusion:not([hidden])) {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#perfusion {
+  --entry: #ff927c;
+  --return: #89bbff;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  margin-top: 15px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  font-size: 13px;
+}
+#perfusion.pulmonary {
+  --entry: #89bbff;
+  --return: #ff927c;
+}
+.supply-title,
+.supply-title b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.supply-title b svg {
+  color: var(--aqua);
+}
+.supply-title b {
+  margin-right: auto;
+}
+.supply-title button {
+  font-size: 12px;
+  color: #adc1d8;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px 8px;
+}
+.supply-title button[aria-pressed='true'],
+.supply-title button:hover {
+  color: var(--aqua);
+  background: #143d49;
+}
+.bed-diagram {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  margin: 8px 0;
+  min-height: 51px;
+  background: radial-gradient(ellipse at center, #387aa724, transparent 72%);
+}
+.bed-diagram svg {
+  display: block;
+  width: 100%;
+  max-height: 84px;
+}
+.bed-diagram .stream {
+  stroke-dasharray: 2 22;
+}
+.bed-diagram .still .stream {
+  display: none;
+}
+.supply-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.supply-steps button {
+  --tone: var(--entry);
+  white-space: normal;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.58;
+  justify-content: start;
+  align-items: baseline;
+  gap: 10px;
+  color: #d4e2f1;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #08182c7d;
+  padding: 9px 10px;
+}
+.supply-steps button:nth-child(2) {
+  --tone: #ffcc7a;
+}
+.supply-steps button:last-child {
+  --tone: var(--return);
+}
+.supply-steps b {
+  color: var(--tone);
+  flex-shrink: 0;
+}
+.supply-steps button:hover,
+.supply-steps button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tone) 11%, #08182c);
+  border-color: color-mix(in srgb, var(--tone) 63%, transparent);
+}
+#perfusion small {
+  font-size: 12px;
+  margin-top: 11px;
+  color: #9ab1cc;
+}
+.marker[data-step] {
+  transition: opacity 0.2s;
+}
+.marker.dim:not(:hover) {
+  opacity: 0.32;
+}
+.marker.vessel-label button:enabled:hover {
+  color: white;
+  border-color: var(--mark);
+}
+@media (max-height: 850px), (max-width: 1120px) {
+  #perfusion {
+    margin-top: 8px;
+    padding-top: 7px;
+  }
+  .bed-diagram {
+    margin: 3px 0;
+  }
+  .bed-diagram svg {
+    max-height: 56px;
+  }
+  .supply-steps {
+    gap: 4px;
+  }
+  .supply-steps button {
+    font-size: 12px;
+    padding: 6px 8px;
+    gap: 7px;
+  }
+  #perfusion small {
+    font-size: 11px;
+    margin-top: 7px;
+  }
+  #perfusion:not([hidden]) ~ .primary {
+    margin-top: 10px;
+  }
+}
+@media (max-width: 850px) {
+  .show-info #detail:has(#perfusion:not([hidden])) {
+    flex: none;
+  }
+  .supply-steps button {
+    font-size: 14px;
+    padding: 10px;
   }
 }

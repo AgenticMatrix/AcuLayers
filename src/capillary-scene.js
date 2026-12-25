@@ -192,7 +192,37 @@ export function flowCells(kind, bed) {
   return { cells, update }
 }
 
-function tissue(group, kind, surface) {
+function tissue(group, kind, { surface, pits }) {
+  if (pits?.length) {
+    // Recess the gland openings inside their own loops on the curved sheet.
+    const sheet = new T.PlaneGeometry(212, 196, 120, 110)
+    const p = sheet.attributes.position
+    const colors = []
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i)
+      const d = Math.min(...pits.map((c) => Math.hypot(c.x - x, c.y - y)))
+      const recess = 1 - smoothstep(d, 2, 10)
+      const v = surface(x, y)
+      p.setXYZ(i, x, y, v.z - 6 - 16 * recess)
+      const tone = 0.94 - 0.75 * recess + 0.03 * sin(x + 2 * cos(y))
+      const edge = (x / 106) ** 6 + (y / 98) ** 6 + 0.05 * sin(x * 0.16 + y * 0.14)
+      colors.push(tone, tone * (kind === 'colon' ? 0.41 : 0.29), tone * 0.25, 1 - smoothstep(edge, 0.46, 1))
+    }
+    sheet.setAttribute('color', new T.Float32BufferAttribute(colors, 4))
+    sheet.computeVertexNormals()
+    mesh(
+      group,
+      sheet,
+      new T.MeshPhongMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.55,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+  }
   if (kind === 'lung') {
     const patch = new T.BufferGeometry()
     // Concentric rings for a curved shared septum, thin tissue between
@@ -271,7 +301,7 @@ function tissue(group, kind, surface) {
 export function buildNetwork(kind) {
   const group = new T.Group()
   const bed = createBed(kind)
-  tissue(group, kind, bed.surface)
+  tissue(group, kind, bed)
   const flow = perfuse(group, kind, bed)
   const bounds = new T.Box3().setFromObject(group)
   const center = bounds.getCenter(v())

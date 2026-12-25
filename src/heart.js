@@ -1,4 +1,4 @@
-import { motionVertex, motionFragment, chestVertex } from './organ-motion'
+import { cardiacVertex, motionVertex, motionFragment, chestVertex } from './organ-motion'
 import { meshBytes } from './asset'
 import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
 import * as T from 'three'
@@ -78,6 +78,7 @@ export async function loadHeart(name, overview) {
 // stay anchored. This is a stylised motion, not a pressure/volume calculation.
 const vertexShader = `
 ${motionVertex}
+${cardiacVertex}
 ${supplyVertex}
   #ifdef CORONARY
     varying vec3 rest;
@@ -110,16 +111,8 @@ ${supplyVertex}
     #else
     vec3 p=animateOrgan(position);
     p.z-=archFit.z*smoothstep(archFit.x,archFit.y,p.y);
-    float base=1.-smoothstep(-22.,14.,p.y);
-    float apex=1.-smoothstep(-60.,-8.,p.y);
-    float phase=base*squeeze;
-    float twist=apex*.107*squeeze;
-    float c=cos(twist),s=sin(twist);
-    mat2 turn=mat2(c,s,-s,c);
-    float contraction=1.-phase*.061-atrial*.029*smoothstep(-4.,13.,p.y)*(1.-smoothstep(18.,38.,p.y));
-    p.xz=turn*p.xz*contraction;
-    p.y+=phase*(1.15-.052*p.y);
-    p.x-=apex*squeeze*1.28;
+    mat2 turn;
+    p=cardiacPosition(p,squeeze,atrial,turn);
     vec3 n=normal;
     float u=clamp((p.y-archFit.x)/(archFit.y-archFit.x),0.,1.);
     n.y+=n.z*archFit.z*6.*u*(1.-u)/(archFit.y-archFit.x);

@@ -387,6 +387,7 @@ export class Vasculature {
     const dimThoracicVessels = local && (id === 'food' || id === 'trachea') && !body.vascularView
     this.trace(body.vascularView && local && perfusion[id] ? id : null)
     this.plexus?.show(body)
+    this.beds?.show(body)
     const selected = new Set(),
       feeders = new Set()
     const include = (b) => {

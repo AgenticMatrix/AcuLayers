@@ -1,6 +1,7 @@
 import './style.css'
 import { meshBytes } from './asset'
 import { PulmonaryPlexus } from './pulmonary'
+import { OrganBeds } from './organ-beds'
 import { Capillaries } from './capillaries'
 import { perfusion } from './perfusion'
 import { SupplyPanel } from './supply-panel'
@@ -647,10 +648,7 @@ function updateCapillaries() {
   const { layers } = body.state
   const available = mode !== 2 && !inspectingPoints()
   const button = $('#cap-switch')
-  button.hidden =
-    !available ||
-    focus ||
-    (mode === 1 ? current().id === 'body' : !layers.vascular || body.state.hidden.has('lungL'))
+  button.hidden = !available || focus || (mode !== 1 && !layers.vascular)
   for (const toggle of all('.cap-toggle')) toggle.setAttribute('aria-checked', String(layers.capillaries > 0))
   capillaries.show(current().id, available)
 }
@@ -823,7 +821,7 @@ function setStrength(key, value) {
       beforeXray.previous[key] = previous[key]
     }
     if (key === 'capillaries') {
-      body.network.plexus.show(body)
+      body.configure()
       updateCapillaries()
       layers()
       invalidate()
@@ -1401,13 +1399,14 @@ async function init() {
     alpha: true,
     powerPreference: 'high-performance',
   })
-  const [geo, heart, open, assembly, muscle, pulmonary] = await Promise.all([
+  const [geo, heart, open, assembly, muscle, pulmonary, beds] = await Promise.all([
     loadGeometry(),
     loadHeart('heart'),
     loadHeart('open'),
     loadAssembly(),
     loadMuscle(),
     meshBytes('pulmonary'),
+    meshBytes('organ-beds'),
   ])
   geo.muscle = muscle.high
   body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
@@ -1421,6 +1420,7 @@ async function init() {
     },
   )
   body.network.plexus = new PulmonaryPlexus(body, pulmonary)
+  body.network.beds = new OrganBeds(beds)
   capillaries = new Capillaries(body, hideDrawers, invalidate)
   for (const toggle of all('.cap-toggle')) {
     toggle.onclick = () => setStrength('capillaries', body.state.layers.capillaries ? 0 : previous.capillaries)

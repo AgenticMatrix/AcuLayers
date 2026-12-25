@@ -183,6 +183,23 @@ try {
       assert.equal(page.url(), url)
       assert.equal(await page.textContent('#percent'), zoom)
     }
+    if (id === 'stomach') {
+      await click('#cap-launch')
+      await frame()
+      assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'organ')
+      assert.equal(await page.getAttribute('#capillary', 'data-subject'), id)
+      const portrait = async () => PNG.sync.read(await page.locator('#cap-model').screenshot()).data
+      const network = await portrait()
+      await click('#cap-detail-switch')
+      await frame()
+      assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), 'false')
+      assert(changed(network, await portrait()) > 3000, 'organ portrait must include its vascular bed')
+      await click('#cap-detail-switch')
+      await click('#cap-net')
+      assert.equal(await page.getAttribute('#capillary', 'data-sample'), id)
+      assert(await page.isHidden('#cap-gas'))
+      await click('#cap-close')
+    }
     await click('#study-tabs [data-study="1"]')
     await page.waitForSelector('#study-loading', { state: 'hidden' })
     assert.equal(await page.textContent('#sim-title'), title)

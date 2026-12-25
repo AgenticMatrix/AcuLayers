@@ -436,3 +436,19 @@ vec3 motionNormal(vec3 n,vec3 viewPoint){
 #else
 vec3 motionNormal(vec3 n,vec3 viewPoint){return n;}
 #endif`
+
+// Shared by the heart surface and its coronary microcirculation.
+export const cardiacVertex = `
+vec3 cardiacPosition(vec3 p,float squeeze,float atrial,out mat2 turn) {
+    float base=1.-smoothstep(-22.,14.,p.y);
+    float apex=1.-smoothstep(-60.,-8.,p.y);
+    float phase=base*squeeze;
+    float twist=apex*.107*squeeze;
+    float c=cos(twist),s=sin(twist);
+    turn=mat2(c,s,-s,c);
+    float contraction=1.-phase*.061-atrial*.029*smoothstep(-4.,13.,p.y)*(1.-smoothstep(18.,38.,p.y));
+    p.xz=turn*p.xz*contraction;
+    p.y+=phase*(1.15-.052*p.y);
+    p.x-=apex*squeeze*1.28;
+    return p;
+}`

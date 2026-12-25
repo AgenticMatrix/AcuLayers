@@ -385,7 +385,10 @@ export class Assembly {
         showSupply(
           m,
           body.network,
-          on && body.network?.organ === name && !(name === 'lung' && body.network.plexus),
+          on &&
+            body.network?.organ === name &&
+            !(name === 'lung' && body.network.plexus) &&
+            !(body.network.beds?.data[name] && layers.capillaries),
         )
         mat.uniforms.alpha.value = alpha
         mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? 0.07 : 0

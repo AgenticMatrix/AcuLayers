@@ -52,6 +52,20 @@ export const samples = {
     '小静脉',
     '毛细血管在真皮乳头内折返。表皮没有血管，靠扩散获得营养。',
   ],
+  stomach: [
+    '胃体黏膜',
+    '小动脉',
+    '胃小凹周围网',
+    '小静脉',
+    '这里放大了胃小凹周围的浅层血管网。胃腺深部还有另一层血管网，图中未展开。',
+  ],
+  colon: [
+    '结肠黏膜',
+    '小动脉',
+    '肠腺周围网',
+    '小静脉',
+    '从黏膜表面观察，毛细血管环绕肠腺开口，形成蜂窝状的网。可与小肠绒毛对照。',
+  ],
   bowel: [
     '小肠绒毛',
     '绒毛小动脉',
@@ -69,7 +83,8 @@ export const samples = {
   tissue,
 }
 export function sampleFor(id) {
-  if (id === 'trachea' || id === 'pulm') return 'lung'
+  if (id === 'pulm') return 'lung'
+  if (id === 'diaphragm') return 'muscle'
   if (id === 'hindbrain') return 'brain'
   return Object.hasOwn(samples, id) ? id : 'tissue'
 }
@@ -119,8 +134,9 @@ export function createBed(kind) {
     liver = kind === 'liver'
   const muscle = kind === 'heart' || kind === 'muscle',
     villus = kind === 'bowel'
-  const half = muscle ? 99 : renal ? 88 : villus ? 102 : 72
-  const gap = lung ? 15.3 : muscle ? 18 : renal ? 16 : liver ? 21 : 19
+  const mucosa = kind === 'stomach' || kind === 'colon'
+  const half = mucosa ? 90 : muscle ? 99 : renal ? 88 : villus ? 102 : 72
+  const gap = mucosa ? 29 : lung ? 15.3 : muscle ? 18 : renal ? 16 : liver ? 21 : 19
   // The lung sample follows a curved portion of the shared alveolar septum.
   // Human capillary diameter ~5–8 µm, mean ~6.3 (PMCID PMC3630377).
   const radius = lung ? 3.15 : liver ? 5.6 : renal ? 4.35 : 3.35
@@ -145,6 +161,8 @@ export function createBed(kind) {
         0.87 * y + 8 * sin(a * 4 + y / 12),
       )
     }
+    if (kind === 'stomach') return v(x, y, 16 * sin(y / 36) + 6 * cos(x / 19))
+    if (kind === 'colon') return v(x, y, 15 * cos(y / 60) + 3 * sin(x / 30))
     if (villus) return v(46 * sin(y / 50), -x * 0.85, 46 * cos(y / 50) - 10)
     if (liver) return v(x, y * (1 - (0.32 * x) / half), 8 * sin(y / 20 + x / 44))
     if (kind === 'brain')
@@ -189,12 +207,13 @@ export function createBed(kind) {
 
   // Alternating split and merge rows form an anastomosing sheet. Edge rows
   // turn back into the mesh instead of ending blindly in tissue.
-  const sections = lung ? 8 : muscle ? 6 : 5
+  const sections = mucosa ? 4 : lung ? 8 : muscle ? 6 : 5
+  const pits = []
   let first, last
   for (let col = 0; col <= sections * 2; col++) {
     const step = Math.floor((col + 1) / 2)
     const p = col / (sections * 2)
-    const count = 8 + (muscle ? 0 : step % 2)
+    const count = (mucosa ? 6 : 8) + (muscle ? 0 : step % 2)
     const row = Array.from({ length: count }, (_, i) => {
       const x = half * (p * 2 - 1) + jitter(muscle ? 5 : 2.4)
       const y = (i - (count - 1) / 2) * gap + jitter(muscle ? 1.6 : 3.2) + 3 * sin(i * 4 + p * 8)
@@ -202,6 +221,17 @@ export function createBed(kind) {
       pos.z += jitter(renal ? 4 : lung ? 1.15 : 2.5)
       return node(pos, radius + jitter(radius * 0.115), p)
     })
+    if (mucosa && last?.length === row.length) {
+      for (let i = 1; i < count; i++) {
+        const center = row[i].pos
+          .clone()
+          .add(row[i - 1].pos)
+          .add(last[i].pos)
+          .add(last[i - 1].pos)
+          .multiplyScalar(0.25)
+        pits.push(center)
+      }
+    }
     if (!last) first = row
     else {
       for (let i = 0; i < last.length; i++) {
@@ -278,7 +308,7 @@ export function createBed(kind) {
     if (reverse) join(trunk, root)
     else join(root, trunk)
   }
-  return { edges, roots, outlet, surface }
+  return { edges, roots, outlet, surface, pits }
 }
 
 // Stagger cells between consecutive branches. For a subpapillary plexus

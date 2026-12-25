@@ -1,6 +1,9 @@
 import './capillaries.css'
 import * as T from 'three'
 import { $, ic } from './ui'
+import { organPortrait } from './organ-beds'
+import { lookup } from './data'
+import { perfusion } from './perfusion'
 import { lungPortrait } from './pulmonary'
 import { sampleFor, samples } from './capillary-bed'
 import { buildNetwork, buildExchange } from './capillary-scene'
@@ -27,13 +30,13 @@ export class Capillaries {
       this.visible = true
       this.resizeWindow(false)
       this.show(this.id, true)
-      this.view(sample ? 'lung' : this.kind === 'lung' ? 'pulmonary' : this.kind)
+      this.view(sample ? this.kind : this.macro || this.kind)
     }
     $('#cap-launch').onclick = () => open(false)
     $('#cap-sample').onclick = () => open(true)
     $('#cap-close').onclick = () => this.close()
-    $('#cap-lungs').onclick = () => this.view('pulmonary')
-    $('#cap-net').onclick = () => this.view('lung')
+    $('#cap-lungs').onclick = () => this.view(this.macro)
+    $('#cap-net').onclick = () => this.view(this.kind)
     $('#cap-gas').onclick = () => this.view('exchange')
     $('#cap-cast').onclick = () => {
       this.cast = !this.cast
@@ -77,17 +80,22 @@ export class Capillaries {
   }
   show(id, available) {
     const kind = this.overview() ? 'lung' : sampleFor(id)
-    if (!available || this.kind !== kind) this.visible = false
+    const organ = this.body.network.beds.data[id] && (this.body.located || this.body.state.focus)
+    const macro = kind === 'lung' ? 'pulmonary' : organ ? 'organ' : null
+    if (!available || this.kind !== kind || macro !== this.macro || (organ && this.id !== id))
+      this.visible = false
+    if (this.id !== id) this.cast = false
+    this.macro = macro
     this.id = id
     this.kind = kind
     const launch = $('#cap-launch')
-    launch.hidden = !available || this.visible || (kind === 'tissue' && id !== 'body')
+    launch.hidden = !available || this.visible || (!macro && kind === 'tissue' && id !== 'body')
     launch.innerHTML = ic('Microscope', 16) + (kind === 'lung' ? '肺部特写' : '微循环特写')
     this.panel.hidden = !this.visible
     if (!this.visible) $('#cap-leader').hidden = true
     else {
       if (!this.renderer) this.init()
-      if (this.current === 'pulmonary' && this.female !== this.body.female) this.view('pulmonary')
+      if (this.current === macro && this.female !== this.body.female) this.view(macro)
     }
   }
   init() {
@@ -104,7 +112,12 @@ export class Capillaries {
     this.scene.add(this.root, key, rim, new T.HemisphereLight(0xffeeed, 0x9ba2cf, 1.35))
   }
   load(id) {
-    if (id !== this.current || this.female !== this.body.female) {
+    if (
+      id !== this.current ||
+      this.female !== this.body.female ||
+      (id === 'organ' && this.subject !== this.id)
+    ) {
+      this.subject = this.id
       this.female = this.body.female
       if (this.current !== 'lung')
         this.root.traverse((obj) => {
@@ -114,22 +127,40 @@ export class Capillaries {
         })
       this.root.clear()
       this.model =
-        id === 'pulmonary'
-          ? lungPortrait(this.body)
-          : id === 'exchange'
-            ? buildExchange()
-            : id === 'lung'
-              ? (this.septum ??= buildNetwork(id))
-              : buildNetwork(id)
+        id === 'organ'
+          ? organPortrait(this.body, this.id)
+          : id === 'pulmonary'
+            ? lungPortrait(this.body)
+            : id === 'exchange'
+              ? buildExchange()
+              : id === 'lung'
+                ? (this.septum ??= buildNetwork(id))
+                : buildNetwork(id)
       this.root.add(this.model.group)
       this.current = id
     }
   }
   view(id) {
     this.load(id)
+    this.large = id === this.macro
     this.gas = id === 'exchange'
     this.caption()
     this.reset()
+  }
+  organCaption() {
+    const id = this.id
+    const route = {
+      heart: ['冠脉分支', '心肌毛细血管', '心静脉'],
+      liver: ['肝动脉＋门静脉', '肝血窦', '肝静脉'],
+      kidney: ['入球小动脉', '肾小球及管周网', '小静脉'],
+      bowel: ['小动脉', '肠壁毛细血管', '门静脉属支'],
+      colon: ['小动脉', '肠壁毛细血管', '门静脉属支'],
+      stomach: ['小动脉', '胃壁毛细血管', '胃静脉'],
+    }[id] || ['小动脉', '毛细血管网', '小静脉']
+    const note = this.cast
+      ? '铸型使用红色系显示分支层次。关闭铸型可对照器官轮廓和血流方向。'
+      : perfusion[id][1]
+    return [lookup[id].name, ...route, note]
   }
   caption() {
     const id = this.current,
@@ -145,16 +176,22 @@ export class Capillaries {
             ? '铸型用红色突出分支层次。拖动看肺背面，滚轮或双指放大查看末梢。'
             : '蓝色表示流入侧，红色表示回流侧，中间用紫色过渡。血液在肺泡隔内摄氧。管径已放大。',
         ]
-      : samples[this.kind]
-    $('#cap-detail-switch').hidden = !lungs
-    $('#cap-cast').hidden = !lungs
+      : id === 'organ'
+        ? this.organCaption()
+        : samples[this.kind]
+    $('#cap-detail-switch').hidden = !this.large
+    $('#cap-cast').hidden = !this.large
     $('#cap-cast').setAttribute('aria-pressed', String(!!this.cast))
-    $('#cap-lungs').setAttribute('aria-pressed', String(lungs))
-    $('#cap-context').textContent = lungs ? '双肺 · 末梢放大示意' : '局部放大 · 血流慢放'
-    this.panel.classList.toggle('cast', lungs && !!this.cast)
+    $('#cap-lungs').setAttribute('aria-pressed', String(this.large))
+    $('#cap-context').textContent = this.large ? '末梢放大示意' : '局部放大 · 血流慢放'
+    this.panel.classList.toggle('cast', this.large && !!this.cast)
     $('#cap-title').textContent = gas ? '血气屏障' : title
-    $('#cap-tabs').hidden = this.kind !== 'lung'
-    $('#cap-net').setAttribute('aria-pressed', String(id === 'lung'))
+    const pulmonary = this.kind === 'lung'
+    $('#cap-tabs').hidden = !this.macro || this.kind === 'tissue'
+    $('#cap-lungs').textContent = pulmonary ? '双肺' : '器官全貌'
+    $('#cap-net').textContent = pulmonary ? '肺泡网' : '微观'
+    $('#cap-gas').hidden = !pulmonary
+    $('#cap-net').setAttribute('aria-pressed', String(id === this.kind))
     $('#cap-gas').setAttribute('aria-pressed', String(gas))
     $('#cap-gases').hidden = !gas
     this.canvas.setAttribute(
@@ -162,6 +199,7 @@ export class Capillaries {
       gas ? '肺泡与毛细血管纵切面' : '拖动旋转' + title + '毛细血管网，滚轮缩放',
     )
     this.panel.dataset.sample = id
+    this.panel.dataset.subject = this.id
     const arrow = ic('ArrowRight', 15)
     $('#cap-route').innerHTML = gas
       ? '<span>O₂ 进入血液</span><span>CO₂ 进入肺泡</span>'
@@ -174,8 +212,8 @@ export class Capillaries {
     this.zoomLevel = 1
     this.root.position.set(0, 0, 0)
     this.root.rotation.set(
-      this.gas || this.current === 'pulmonary' ? 0 : -0.12,
-      this.kind === 'kidney' ? -0.5 : 0,
+      this.gas || this.large ? 0 : -0.12,
+      this.kind === 'kidney' && !this.large ? -0.5 : 0,
       0,
     )
     this.redraw()
@@ -183,9 +221,8 @@ export class Capillaries {
   zoom(f, anchor) {
     const old = this.zoomLevel
     this.zoomLevel = T.MathUtils.clamp(this.zoomLevel * f, 0.8, this.gas ? 1.22 : 5)
-    // At high magnification keep the selected lung under the pointer,
-    // rather than zooming into the gap between the two lungs.
-    if (this.current === 'pulmonary' && this.scale) {
+    // Keep the selected region under the pointer on the organ view.
+    if (this.large && this.scale) {
       const offset = this.root.position
       if (this.zoomLevel <= 1) offset.set(0, 0, 0)
       else if (anchor) {
@@ -313,13 +350,13 @@ export class Capillaries {
     const leader = $('#cap-leader')
     const tips = body.network.tips
     const linked =
-      this.compact && body.network.organ === this.kind && tips.length && !body.state.mode && !body.state.focus
+      this.compact && body.network.organ === this.id && tips.length && !body.state.mode && !body.state.focus
     leader.hidden = !linked
     if (linked) {
       const point =
         this.kind === 'lung'
           ? body.network.plexus.anchor(body)
-          : body.markerPoint({ id: this.kind, point: tips[0].toArray() })
+          : body.markerPoint({ id: this.id, point: tips[0].toArray() })
       const [x, y] = body.project(point)
       const end = this.panel.offsetLeft + this.panel.offsetWidth / 2
       const top = this.panel.offsetTop + this.panel.offsetHeight / 2
@@ -347,7 +384,7 @@ export class Capillaries {
       const bar = $('#cap-scale')
       const um = [1, 2, 5, 10, 20, 50, 100].find((n) => n * scale >= 36) || 100
       bar.style.width = um * scale + 'px'
-      bar.textContent = um + (this.current === 'pulmonary' ? ' mm' : ' μm')
+      bar.textContent = um + (this.large ? ' mm' : ' μm')
       this.field.style.setProperty('--um', scale + 'px')
     }
     this.model.display?.(scale, this.cast)

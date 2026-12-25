@@ -420,6 +420,7 @@ export class Body {
       let alpha = 1
       if (!cycle && !detailed) {
         if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
+        if (this.vascularView && (!this.located || id === 'heart') && layers.capillaries) alpha = 0.46
         if (['aorta', 'cava'].includes(id)) alpha = 0.56
         if (this.vascularView && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
         alpha *= layers.organs / 100
@@ -501,6 +502,7 @@ export class Body {
     }
     this.network.update(t, this.state.flow, contraction)
     this.network.plexus?.update(t, this)
+    this.network.beds?.update(t, this)
     if (this.study?.userData.motion) animateOrgan(this.study, t, this.state.flow)
     if (!this.state.focus && this.interior.visible && this.deep.visible) {
       for (const m of this.assembly.animated.values()) animateOrgan(m, t, this.state.flow)

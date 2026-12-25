@@ -194,6 +194,7 @@
 #capillary[data-sample='kidney'] {
   --outlet: #ff7269;
 }
+#capillary[data-sample='organ'][data-subject='liver'],
 #capillary[data-sample='liver'] {
   --inlet: linear-gradient(90deg, #80adff 50%, #ff7b6e 50%);
 }
@@ -421,6 +422,7 @@ button.cap-toggle[aria-checked='true'] {
 #stage:has(#capillary:not([hidden]):not(.compact)) #cap-switch {
   visibility: hidden;
 }
+#capillary.cast[data-sample='organ'][data-subject],
 #capillary.cast[data-sample='pulmonary'] {
   --inlet: #bc4050;
   --outlet: #ff685d;

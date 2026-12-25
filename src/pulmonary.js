@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { lungWallTransition } from './capillary-bed.js'
+import { capillaryMesh, strandGeometry } from './capillary-renderer.js'
 import { femalePoint, showModel } from './female.js'
 import { chestExcursion, inspiration } from './organ-motion.js'
 
@@ -8,9 +8,7 @@ import { chestExcursion, inspiration } from './organ-motion.js'
 // supplying branches (-1..0) via gas exchange (0..1) to return (1..2).
 export function pulmonaryGeometry(buffer, female) {
   const data = new Int16Array(buffer)
-  const g = new T.InstancedBufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3))
-  g.setIndex([0, 2, 1, 1, 2, 3])
+  const g = strandGeometry()
   g.instanceCount = data.length / 12
   const route = new T.InstancedBufferAttribute(new Float32Array(g.instanceCount * 3), 3)
   const radii = new T.InstancedBufferAttribute(new Uint8Array(g.instanceCount * 2), 2, true)
@@ -45,111 +43,11 @@ export function pulmonaryGeometry(buffer, female) {
   return g
 }
 
-// Camera-facing strips around 3-D centre lines, with rounded junctions.
-// Width has a subpixel floor. Attenuate dense beds at whole-body scale.
-function vessels(geometry, network, detail) {
-  const mat = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    forceSinglePass: true,
-    uniforms: {
-      clock: network.time,
-      flow: network.enabled,
-      stage: network.stage,
-      excursion: { value: 0 },
-      pixel: { value: 1 },
-      strength: { value: 1 },
-      tracing: { value: 0 },
-      castMode: { value: 0 },
-    },
-    vertexShader: `
-      attribute vec4 start,finish;
-      attribute vec3 startShift,finishShift,branch;
-      attribute vec2 radii;
-      uniform float tracing,castMode;
-      uniform float excursion,pixel;
-      varying vec2 uvLine;
-      varying float extent,progress,thin,alphaScale,depth,delay;
-      // Match the signed wave in vessels.js at each end. Unwrap through
-      // the field so that a highlight always travels artery -> vein.
-      float flowPhase(float p) {
-        float period=mix(92.,55.,tracing);
-        float entry=branch.y/period+.65;
-        float exitPhase=-branch.z/period-.65;
-        if(p<=0.)return entry+p*.65;
-        if(p>=1.)return exitPhase+ceil(entry-exitPhase+.45)+(p-1.)*.65;
-        return mix(entry,exitPhase+ceil(entry-exitPhase+.45),p);
-      }
-      void main(){
-        vec3 a=(modelViewMatrix*vec4(start.xyz+startShift*excursion,1.)).xyz;
-        vec3 b=(modelViewMatrix*vec4(finish.xyz+finishShift*excursion,1.)).xyz;
-        vec2 axis=b.xy-a.xy;
-        float len=max(.00001,length(axis));
-        axis/=len;
-        float t=position.x;
-        progress=mix(start.w,finish.w,t);
-        thin=step(0.,start.w)*step(finish.w,1.);
-        // At body scale several beds occupy one pixel. Reveal complete
-        // paths in order, keeping both sides of a field equally readable.
-        float scale=1./pixel;
-        float limit=.025+.975*smoothstep(.38,3.8,scale);
-        float visible=1.-smoothstep(limit,limit*1.56,branch.x);
-        float r=mix(radii.x,radii.y,t);
-        float width=sqrt(r*r+pixel*pixel*mix(.52,.31,thin));
-        alphaScale=mix(.47,.85,smoothstep(.2,2.7,scale))*mix(1.,.64,thin)*visible;
-        if(branch.x<0.)alphaScale=thin>.5 ? .58 : .91;
-        // At high zoom individual strands no longer overlap as much.
-        alphaScale*=1.+thin*(1.-castMode)*mix(.14,.5,smoothstep(1.5,7.,scale));
-        vec3 pos=mix(a,b,t);
-        pos.xy+=width*(axis*(2.*t-1.)+vec2(-axis.y,axis.x)*position.y);
-        uvLine=vec2(mix(-1.,len/width+1.,t),position.y);
-        extent=len/width;
-        delay=flowPhase(progress);
-        depth=(modelMatrix*vec4(mix(start.xyz,finish.xyz,t),1.)).z;
-        gl_Position=projectionMatrix*vec4(pos,1.);
-      }`,
-    fragmentShader: `
-      varying vec2 uvLine;
-      varying float extent,progress,thin,alphaScale,depth,delay;
-      uniform float strength,clock,flow,tracing,castMode;
-      uniform vec3 stage;
-      void main(){
-        if(alphaScale<=.0)discard;
-        float x=uvLine.x-clamp(uvLine.x,0.,extent);
-        float dist=length(vec2(x,uvLine.y));
-        if(dist>1.)discard;
-        float profile=sqrt(max(0.,1.-dist*dist));
-        vec3 cool=mix(vec3(.01,.6,1.),vec3(.08,.46,.96),smoothstep(0.,1.,-progress));
-        vec3 warm=mix(vec3(1.,.32,.33),vec3(.97,.24,.18),smoothstep(1.,2.,progress));
-        float route=smoothstep(${lungWallTransition.start},${lungWallTransition.end},progress);
-        vec3 base=mix(cool,warm,route);
-        base+=vec3(.065,.01,.25)*4.*route*(1.-route);
-        // Compensate for the translucent red tissue above the inflow side.
-        float opacity=min(1.,alphaScale*(1.+.18*(1.-route)*(1.-castMode)));
-        base=mix(base,mix(vec3(.71,.085,.13),vec3(1.,.34,.25),smoothstep(-1.,1.6,progress)),castMode);
-        float phase=fract(delay-clock*mix(1.2,.86,tracing));
-        float bright=flow*(1.-smoothstep(.0,.16,abs(phase-mix(.206,.33,tracing))));
-        float focusWeight=thin>.5?stage.y:(progress<0.?stage.x:stage.z);
-        float weight=mix(1.,.23+.77*min(1.,focusWeight*2.5),tracing);
-        vec3 color=base*(.72+.35*profile)+.11*pow(profile,9.)+bright*vec3(.19,.16,.13);
-        color+=tracing*stage.y*thin*vec3(.12,.13,.01);
-        color*=mix(1.,mix(.48,1.06,smoothstep(-65.,62.,depth)),castMode);
-        gl_FragColor=vec4(color,(1.-smoothstep(.64,1.,dist))*opacity*strength*weight);
-      }`,
-  })
-  const mesh = new T.Mesh(geometry, mat)
-  mesh.frustumCulled = false
-  mesh.renderOrder = detail ? 2 : 3
-  mesh.name = 'pulmonaryPlexus'
-  return mesh
-}
-
 export class PulmonaryPlexus {
   constructor(body, data) {
     this.data = data
     this.atlas = []
-    this.mesh = vessels(this.geometry(false), body.network, false)
+    this.mesh = capillaryMesh(this.geometry(false), body.network, false)
     body.deep.add(this.mesh)
   }
   geometry(female) {
@@ -159,7 +57,8 @@ export class PulmonaryPlexus {
     const { mode, id, focus, layers, hidden } = body.state
     const cycle = mode === 1
     const alpha = (layers.capillaries / 100) * (cycle ? 1 : layers.vascular / 100)
-    this.mesh.visible = !!alpha && !focus && (cycle ? id !== 'body' : !hidden.has('lungL'))
+    this.mesh.visible =
+      !!alpha && !focus && (cycle ? id !== 'body' : !hidden.has('lungL') && (!body.located || id === 'lung'))
     if (!this.mesh.visible) return
     this.mesh.geometry = this.geometry(body.female)
     const u = this.mesh.material.uniforms
@@ -225,7 +124,7 @@ export function lungPortrait(body) {
     motion.push(obj)
     group.add(obj)
   }
-  const fine = vessels(network.plexus.geometry(body.female), network, true)
+  const fine = capillaryMesh(network.plexus.geometry(body.female), network, true)
   fine.userData.shared = true
   group.add(fine)
   const box = new T.Box3()

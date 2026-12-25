@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { samples, createBed, bloodPaths, oxygen } from '../src/capillary-bed.js'
+import { samples, createBed, bloodPaths, oxygen, wallMix } from '../src/capillary-bed.js'
 import { vesselWall } from '../src/capillary-wall.js'
 import { buildExchange, exchangeRadius, flowCells } from '../src/capillary-scene.js'
 
@@ -92,7 +92,14 @@ for (const kind of Object.keys(samples)) {
   checkSurface(wall, kind)
   wall.dispose()
 }
-assert(oxygen('lung', 0) < oxygen('lung', 1 / 3))
+// Cells can finish oxygenating while the inlet wall is still blue. Check
+// the route at the same six intervals used by the in-body lung fields.
+assert.equal(oxygen('lung', 0), 0)
+assert.equal(oxygen('lung', 1 / 3), 1)
+const lungWall = Array.from({ length: 7 }, (_, i) => wallMix('lung', i / 6))
+assert(lungWall[2] < 0.25 && lungWall[4] > 0.75)
+assert(lungWall[3] > 0.35 && lungWall[3] < 0.65)
+assert(lungWall.every((mix, i) => i === 0 || mix >= lungWall[i - 1]))
 assert(oxygen('heart', 0) > oxygen('heart', 1))
 assert(oxygen('kidney', 1) > 0.85)
 

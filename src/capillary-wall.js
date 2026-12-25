@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js'
-import { oxygen } from './capillary-bed.js'
+import { wallMix } from './capillary-bed.js'
 
 // Sweep a radius field along the flow paths. Extract the union once, so
 // overlapping cylinders and cut ends never show through translucent forks.
@@ -10,7 +10,7 @@ export function vesselWall(kind, edges) {
     stride = 44,
     size = stride + 3
   const tiles = new Map()
-  const cold = new T.Color(0x597de7),
+  const cold = new T.Color(kind === 'lung' ? 0x168aff : 0x597de7),
     warm = new T.Color(0xfa584c)
   for (const { points, source } of edges) {
     for (const { pos, radius, p } of points) {
@@ -26,9 +26,7 @@ export function vesselWall(kind, edges) {
         .addScalar(r + 3)
         .divideScalar(stride)
         .floor()
-      const color = cold
-        .clone()
-        .lerp(warm, source === 'artery' ? 1 : source === 'portal' ? 0 : oxygen(kind, p))
+      const color = cold.clone().lerp(warm, wallMix(kind, p, source))
       for (let x = lo.x; x <= hi.x; x++)
         for (let y = lo.y; y <= hi.y; y++)
           for (let z = lo.z; z <= hi.z; z++) {

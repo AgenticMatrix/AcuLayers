@@ -15,7 +15,7 @@ export const samples = {
     '肺小动脉',
     '肺泡毛细血管网',
     '肺小静脉',
-    '蓝色小动脉送入低氧血。血液在肺泡隔的毛细血管网中逐渐摄氧，汇入红色小静脉。颜色表示含氧变化。',
+    '沿蓝、紫、红渐变的管壁追踪血流。红细胞从暗红变为鲜红，示意血液在肺泡隔内摄氧。',
   ],
   heart: [
     '心肌',
@@ -80,6 +80,16 @@ export function oxygen(kind, p) {
   if (kind === 'lung') return MathUtils.smoothstep(p, 0, 1 / 3)
   if (kind === 'kidney') return 1 - 0.09 * p
   return (kind === 'liver' ? 0.6 : 1) * (1 - MathUtils.smoothstep(p, 0, 1))
+}
+
+// Wall colours trace the route from inlet to outlet at both scales.
+// Only the cells follow the earlier rise in oxygenation.
+export const lungWallTransition = { start: 0.2, end: 0.8 }
+export function wallMix(kind, p, source) {
+  if (kind === 'lung') return MathUtils.smoothstep(p, lungWallTransition.start, lungWallTransition.end)
+  if (source === 'artery') return 1
+  if (source === 'portal') return 0
+  return oxygen(kind, p)
 }
 
 const v = (x, y, z) => new Vector3(x, y, z)

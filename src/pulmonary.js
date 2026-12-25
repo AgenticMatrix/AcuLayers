@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { lungWallTransition } from './capillary-bed.js'
 import { femalePoint, showModel } from './female.js'
 import { chestExcursion, inspiration } from './organ-motion.js'
 
@@ -66,7 +67,7 @@ function vessels(geometry, network, detail) {
       attribute vec4 start,finish;
       attribute vec3 startShift,finishShift,branch;
       attribute vec2 radii;
-      uniform float tracing;
+      uniform float tracing,castMode;
       uniform float excursion,pixel;
       varying vec2 uvLine;
       varying float extent,progress,thin,alphaScale,depth,delay;
@@ -98,6 +99,8 @@ function vessels(geometry, network, detail) {
         float width=sqrt(r*r+pixel*pixel*mix(.52,.31,thin));
         alphaScale=mix(.47,.85,smoothstep(.2,2.7,scale))*mix(1.,.64,thin)*visible;
         if(branch.x<0.)alphaScale=thin>.5 ? .58 : .91;
+        // At high zoom individual strands no longer overlap as much.
+        alphaScale*=1.+thin*(1.-castMode)*mix(.14,.5,smoothstep(1.5,7.,scale));
         vec3 pos=mix(a,b,t);
         pos.xy+=width*(axis*(2.*t-1.)+vec2(-axis.y,axis.x)*position.y);
         uvLine=vec2(mix(-1.,len/width+1.,t),position.y);
@@ -117,9 +120,13 @@ function vessels(geometry, network, detail) {
         float dist=length(vec2(x,uvLine.y));
         if(dist>1.)discard;
         float profile=sqrt(max(0.,1.-dist*dist));
-        vec3 dark=mix(vec3(.24,.62,1.),vec3(.26,.48,.89),smoothstep(0.,1.,-progress));
+        vec3 cool=mix(vec3(.01,.6,1.),vec3(.08,.46,.96),smoothstep(0.,1.,-progress));
         vec3 warm=mix(vec3(1.,.32,.33),vec3(.97,.24,.18),smoothstep(1.,2.,progress));
-        vec3 base=mix(dark,warm,smoothstep(.0,1./3.,progress));
+        float route=smoothstep(${lungWallTransition.start},${lungWallTransition.end},progress);
+        vec3 base=mix(cool,warm,route);
+        base+=vec3(.065,.01,.25)*4.*route*(1.-route);
+        // Compensate for the translucent red tissue above the inflow side.
+        float opacity=min(1.,alphaScale*(1.+.18*(1.-route)*(1.-castMode)));
         base=mix(base,mix(vec3(.71,.085,.13),vec3(1.,.34,.25),smoothstep(-1.,1.6,progress)),castMode);
         float phase=fract(delay-clock*mix(1.2,.86,tracing));
         float bright=flow*(1.-smoothstep(.0,.16,abs(phase-mix(.206,.33,tracing))));
@@ -128,7 +135,7 @@ function vessels(geometry, network, detail) {
         vec3 color=base*(.72+.35*profile)+.11*pow(profile,9.)+bright*vec3(.19,.16,.13);
         color+=tracing*stage.y*thin*vec3(.12,.13,.01);
         color*=mix(1.,mix(.48,1.06,smoothstep(-65.,62.,depth)),castMode);
-        gl_FragColor=vec4(color,(1.-smoothstep(.64,1.,dist))*alphaScale*strength*weight);
+        gl_FragColor=vec4(color,(1.-smoothstep(.64,1.,dist))*opacity*strength*weight);
       }`,
   })
   const mesh = new T.Mesh(geometry, mat)

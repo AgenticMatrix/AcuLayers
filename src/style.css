@@ -1153,7 +1153,7 @@ main:not([data-mode='0']) #list {
 }
 @media (max-width: 850px) and (min-height: 531px) {
   main:has(#layer-menu:not([hidden])) #stage {
-    bottom: calc(318px + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(352px + max(8px, env(safe-area-inset-bottom)));
   }
   main:has(#layer-menu:not([hidden])) #tools {
     bottom: 5px;
@@ -1172,7 +1172,7 @@ main:not([data-mode='0']) #list {
     height: 30px;
   }
   main:has(#layer-menu:not([hidden])) #stage {
-    bottom: calc(269px + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(299px + max(8px, env(safe-area-inset-bottom)));
   }
   main:has(#layer-menu:not([hidden])) #markers {
     display: none;

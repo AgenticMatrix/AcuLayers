@@ -43,6 +43,17 @@ try {
   await page.goto(url + '#body/full')
   await page.waitForSelector('#loading', { state: 'detached' })
   await checkPelvis()
+  await click('#vascular-view')
+  const fullURL = page.url()
+  await click('#cap-sample')
+  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'lung')
+  await click('#cap-lungs')
+  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'pulmonary')
+  await click('#cap-close')
+  await page.waitForSelector('#cap-mini canvas')
+  assert.equal(page.url(), fullURL)
+  await pressed('[data-body-view=full]')
+  await click('#vascular-view')
   await click('#layers')
   await preset('combined')
   assert.deepEqual(defaultLayers(), {
@@ -52,6 +63,7 @@ try {
     organs: 100,
     vascular: 100,
     meridians: 0,
+    capillaries: 100,
   })
   // Drag from the default position without enabling either X-ray mode.
   for (const key of Object.keys(layerNames)) {
@@ -69,6 +81,63 @@ try {
   await manualLayers()
   await click('#all-visible')
   await preset('combined')
+  // The anatomical and magnified views share the same plexus setting.
+  // Toggling the layer should never open the magnifier or move the camera.
+  await page.fill('[data-opacity=capillaries]', '67')
+  await click('#close-layers')
+  await click('[data-select=lung]')
+  await click('#vascular-view')
+  const capEnabled = async (enabled) => {
+    assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), String(enabled))
+    assert(await page.isHidden('#capillary'))
+    await pressed('#vascular-view')
+  }
+  await capEnabled(true)
+  await page.waitForSelector('#cap-sample')
+  await click('#play')
+  await page.waitForTimeout(850)
+  const lungFrame = async () => {
+    await page.mouse.move(0, 0)
+    const { width, height, data } = PNG.sync.read(await page.locator('#main3d').screenshot())
+    return data.subarray(width * 4 * 150, width * 4 * (height - 130))
+  }
+  const before = await lungFrame()
+  await click('#cap-switch')
+  await capEnabled(false)
+  await page.waitForSelector('#cap-inset', { state: 'hidden' })
+  const without = await lungFrame()
+  await click('#cap-switch')
+  await capEnabled(true)
+  const restored = await lungFrame()
+  const changes = (other) => before.reduce((n, value, i) => n + Number(Math.abs(value - other[i]) > 8), 0)
+  assert(changes(without) > 3000, 'the switch must change the rendered lung network')
+  assert(changes(restored) < 200, 'the same network and camera must be restored')
+  await click('#play')
+  await click('#layers')
+  assert.equal(await page.inputValue('[data-opacity=capillaries]'), '67')
+  await click('#close-layers')
+  await click('#cap-launch')
+  await click('#cap-detail-switch')
+  assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), 'false')
+  await click('#cap-detail-switch')
+  await click('#cap-size')
+  await page.waitForSelector('#cap-leader', { state: 'visible' })
+  await click('[data-sex=female]')
+  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'pulmonary')
+  await click('#cap-close')
+  await click('#layers')
+  await page.fill('[data-opacity=capillaries]', '45')
+  await click('#vascular-view')
+  await click('#cap-switch')
+  await click('#cap-switch')
+  await click('#layers')
+  assert.equal(await page.inputValue('[data-opacity=capillaries]'), '45')
+  await click('#all-visible')
+  assert(await page.isHidden('#capillary'))
+  await click('#close-layers')
+  await click('[data-sex=male]')
+  await click('[data-body-view=full]')
+  await click('#layers')
   // The meridian layer shares the anatomy camera, body and opacity controls.
   const overlay = '[data-opacity=meridians]'
   const enabled = async (value) => {
@@ -289,7 +358,9 @@ try {
   await page.waitForSelector('#loading', { state: 'detached' })
   await checkPelvis()
   assert.deepEqual(errors, [])
-  console.log('Verified all six layers, six presets, catalogue sync, pelvic views, mobile layout and reset.')
+  console.log(
+    'Verified all seven layers, six presets, catalogue sync, pelvic views, mobile layout and reset.',
+  )
 } finally {
   await browser.close()
 }

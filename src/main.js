@@ -1,4 +1,7 @@
 import './style.css'
+import { meshBytes } from './asset'
+import { PulmonaryPlexus } from './pulmonary'
+import { Capillaries } from './capillaries'
 import { perfusion } from './perfusion'
 import { SupplyPanel } from './supply-panel'
 import * as T from 'three'
@@ -31,7 +34,7 @@ let mode = 0,
   speed = 1,
   rotating = false,
   tags = true
-let engine, body, micro, pics, renderer, meridians, supply
+let engine, body, micro, pics, renderer, meridians, supply, capillaries
 let pointDirectory = false
 let t = 0,
   last = performance.now(),
@@ -338,6 +341,7 @@ function info(keepLayers = false) {
   }
   const tracing = bodyMode() && body.network.organ
   supply.show(tracing || null)
+  updateCapillaries()
   $('#supply-toggle').hidden = mode !== 0 || !perfusion[o.id]
   $('#supply-toggle').setAttribute('aria-expanded', String(!!tracing))
   $('#supply-toggle span').textContent = tracing ? '退出供血' : '查看供血'
@@ -638,7 +642,18 @@ function drawPins() {
   }
 }
 // Single source of truth for the catalogue, presets and individual sliders.
-const previous = { ...defaultLayers(), meridians: 100 }
+const previous = { ...defaultLayers(), meridians: 100, capillaries: 100 }
+function updateCapillaries() {
+  const { layers } = body.state
+  const available = mode !== 2 && !inspectingPoints()
+  const button = $('#cap-switch')
+  button.hidden =
+    !available ||
+    focus ||
+    (mode === 1 ? current().id === 'body' : !layers.vascular || body.state.hidden.has('lungL'))
+  for (const toggle of all('.cap-toggle')) toggle.setAttribute('aria-checked', String(layers.capillaries > 0))
+  capillaries.show(current().id, available)
+}
 let beforeXray
 // A projection has its own opacity settings. Going back restores even a
 // custom layer mix and the values remembered by the eye buttons.
@@ -651,7 +666,11 @@ function setXray(next) {
     Object.assign(previous, beforeXray.previous)
     if (beforeXray.outer && !body.located && chosen[0] === 'heart') chosen[0] = beforeXray.outer
     else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer)
-      state.layers = { ...defaultLayers(), meridians: state.layers.meridians }
+      state.layers = {
+        ...defaultLayers(),
+        meridians: state.layers.meridians,
+        capillaries: state.layers.capillaries,
+      }
     beforeXray = null
   } else if (!state.xray) {
     const outer = wholeSystem(chosen[0]) ? chosen[0] : null
@@ -702,8 +721,10 @@ function setPreset(id, reset = false) {
   beforeXray = null
   body.state.bronze = false
   beforeBronze = null
-  const opacity = reset ? 0 : body.state.layers.meridians
-  body.state.layers = { ...defaultLayers(id), meridians: opacity }
+  const saved = body.state.layers
+  body.state.layers = reset ? defaultLayers(id) : { ...defaultLayers(id), meridians: saved.meridians }
+  if (!reset && saved.vascular && body.state.layers.vascular)
+    body.state.layers.capillaries = saved.capillaries
   if (reset) {
     pointDirectory = false
     meridians?.releaseCamera()
@@ -712,7 +733,11 @@ function setPreset(id, reset = false) {
   body.state.hidden.clear()
   Object.assign(
     previous,
-    { ...defaultLayers(), meridians: reset ? 100 : previous.meridians },
+    {
+      ...defaultLayers(),
+      meridians: reset ? 100 : previous.meridians,
+      capillaries: reset ? 100 : previous.capillaries,
+    },
     Object.fromEntries(Object.entries(body.state.layers).filter(([, v]) => v > 0)),
   )
 }
@@ -792,11 +817,17 @@ function setStrength(key, value) {
   if (old === value && !stopVascular) return
   if (!value && old) previous[key] = old
   state.layers[key] = value
-  if (key === 'meridians') {
-    // This is an independent overlay, including during either X-ray view.
+  if (key === 'meridians' || key === 'capillaries') {
     if (beforeXray) {
-      beforeXray.layers.meridians = value
-      beforeXray.previous.meridians = previous.meridians
+      beforeXray.layers[key] = value
+      beforeXray.previous[key] = previous[key]
+    }
+    if (key === 'capillaries') {
+      body.network.plexus.show(body)
+      updateCapillaries()
+      layers()
+      invalidate()
+      return
     }
     if (!old || !value) {
       pointDirectory = value > 0
@@ -888,6 +919,7 @@ function animate(now) {
   engine.update(dt, t)
   supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
+  capillaries.draw(t, body, tags && !inspectingPoints() && $('#layer-menu').hidden)
   const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
   $('#deeper').hidden =
@@ -1227,6 +1259,10 @@ function bind() {
       $('#layers').focus()
       return
     }
+    if (e.key === 'Escape' && !main.matches('.show-info,.show-list') && capillaries.visible) {
+      capillaries.close()
+      return
+    }
     if (e.target.tagName === 'INPUT') {
       if (e.key === 'Escape') {
         $('#search').value = ''
@@ -1365,12 +1401,13 @@ async function init() {
     alpha: true,
     powerPreference: 'high-performance',
   })
-  const [geo, heart, open, assembly, muscle] = await Promise.all([
+  const [geo, heart, open, assembly, muscle, pulmonary] = await Promise.all([
     loadGeometry(),
     loadHeart('heart'),
     loadHeart('open'),
     loadAssembly(),
     loadMuscle(),
+    meshBytes('pulmonary'),
   ])
   geo.muscle = muscle.high
   body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
@@ -1383,6 +1420,11 @@ async function init() {
       if (!playing || !body.state.flow) togglePlay()
     },
   )
+  body.network.plexus = new PulmonaryPlexus(body, pulmonary)
+  capillaries = new Capillaries(body, hideDrawers, invalidate)
+  for (const toggle of all('.cap-toggle')) {
+    toggle.onclick = () => setStrength('capillaries', body.state.layers.capillaries ? 0 : previous.capillaries)
+  }
   micro = new Micro()
   pics = previews(geo, micro, { heart, open }, body.network)
   resize()

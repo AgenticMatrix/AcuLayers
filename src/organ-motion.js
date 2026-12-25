@@ -134,7 +134,7 @@ function breathingFrame(mesh, key, assembled) {
 
 // The motion is greatest at the two domes and the dependent lung bases.
 // Keep the trachea, apices, spinal attachments and pulmonary roots steady.
-function inspiration(key, p, assembled, out) {
+export function inspiration(key, p, assembled, out) {
   const { x, y, z } = p
   if (!assembled && (key === 'liver' || key === 'liverBack'))
     return out.set(0, -7 - 3 * smooth(y, -60, 55), 1)

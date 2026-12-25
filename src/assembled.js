@@ -376,12 +376,17 @@ export class Assembly {
         if (selected && name === 'lung' && id === 'diaphragm') alpha = 0.28
         if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
         if (highlight) alpha = 1
+        if (on && name === 'lung' && layers.vascular) alpha = 0.32
         if (body.vascularView && anatomy)
           alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         else alpha *= layers.organs / 100
         const mat = m.material
-        showSupply(m, body.network, on && body.network?.organ === name)
+        showSupply(
+          m,
+          body.network,
+          on && body.network?.organ === name && !(name === 'lung' && body.network.plexus),
+        )
         mat.uniforms.alpha.value = alpha
         mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? 0.07 : 0
         mat.depthWrite = alpha > 0.98

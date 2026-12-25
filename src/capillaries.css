@@ -1,0 +1,523 @@
+.layer-row[data-row='capillaries'] {
+  --tone: #f799b0;
+}
+#cap-launch {
+  position: absolute;
+  right: 4%;
+  bottom: calc(var(--gap) + 70px);
+  padding: 8px 13px;
+  background: #102944ed;
+  color: #78f0e7;
+  border: 1px solid #5addd676;
+  box-shadow: 0 4px 20px #06102477;
+  font-size: 13px;
+  border-radius: 20px;
+  gap: 6px;
+}
+#cap-launch:hover {
+  background: #204c5e;
+}
+#cap-leader {
+  position: absolute;
+  transform-origin: left;
+  height: 1px;
+  background: #78f0e7;
+  pointer-events: none;
+}
+#cap-leader::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #82fff5;
+  box-shadow: 0 0 0 6px #72fff433;
+}
+#capillary {
+  position: absolute;
+  z-index: 2;
+  inset: calc(var(--gap) + 53px) 10px calc(var(--gap) + 69px);
+  margin: auto;
+  max-width: 760px;
+  max-height: 586px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(125deg, #10273efc, #09182bfc 74%);
+  border: 1px solid #78c1e060;
+  border-radius: 18px;
+  box-shadow: 0 18px 70px #0008;
+  overflow: hidden;
+  container-type: inline-size;
+}
+#capillary.compact {
+  inset: auto 12px calc(var(--gap) + 67px) auto;
+  width: min(336px, 62%);
+  height: min(258px, 45%);
+  border-radius: 14px;
+}
+#capillary.compact :is(.cap-info, #cap-tabs, #cap-context, .cap-overlay button) {
+  display: none;
+}
+#capillary.compact .cap-head {
+  min-height: 37px;
+}
+#capillary.compact .cap-head h2 {
+  font-size: 13px;
+}
+#capillary.compact #cap-gases b {
+  display: none;
+}
+#capillary.compact #cap-scale {
+  font-size: 10px;
+}
+.cap-head,
+.cap-head h2,
+#cap-tabs,
+.cap-overlay,
+#cap-route {
+  display: flex;
+  align-items: center;
+}
+.cap-head {
+  min-height: 54px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 13px 0 20px;
+  gap: 6px;
+}
+.cap-head h2 {
+  font-size: 17px;
+  gap: 9px;
+  margin-right: auto;
+}
+.cap-head h2 svg {
+  color: var(--aqua);
+}
+#cap-tabs {
+  padding: 3px;
+  background: #071629;
+  border-radius: 9px;
+  margin-right: 7px;
+}
+#capillary button {
+  color: #aac2da;
+  border-radius: 7px;
+  min-width: 30px;
+  height: 30px;
+}
+#capillary button:is(:hover, [aria-pressed='true']) {
+  color: var(--aqua);
+  background: #1b4954;
+}
+#cap-tabs button {
+  font-size: 13px;
+  padding: 0 13px;
+}
+#cap-field {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: radial-gradient(ellipse at 50% 50%, #253e5e, #0c1e35 62%, #08172a);
+  overflow: hidden;
+}
+#cap-model {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -3px;
+}
+#cap-model:active {
+  cursor: grabbing;
+}
+#capillary[data-sample='exchange'] #cap-model {
+  cursor: default;
+}
+.cap-overlay {
+  position: absolute;
+  inset: auto 13px 10px;
+  pointer-events: none;
+  gap: 5px;
+  color: #adc7df;
+  text-shadow: 0 1px 4px #051023;
+  font-size: 12px;
+}
+#cap-scale {
+  text-align: center;
+  white-space: nowrap;
+  border-bottom: 2px solid currentColor;
+  padding-bottom: 2px;
+  margin-right: auto;
+}
+#cap-context {
+  margin-right: 7px;
+}
+.cap-overlay button {
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  background: #0e2038c9;
+}
+.cap-info {
+  padding: 14px 18px 16px;
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+#cap-route {
+  justify-content: center;
+  gap: 11px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#cap-route svg {
+  color: #7895b6;
+}
+#cap-route span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#cap-route span::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--inlet, #ff7b6e);
+}
+#cap-route span:last-child::before {
+  background: var(--outlet, #80adff);
+}
+#capillary[data-sample='lung'] {
+  --inlet: #80adff;
+  --outlet: #ff7b6e;
+}
+#capillary[data-sample='kidney'] {
+  --outlet: #ff7269;
+}
+#capillary[data-sample='liver'] {
+  --inlet: linear-gradient(90deg, #80adff 50%, #ff7b6e 50%);
+}
+#capillary[data-sample='exchange'] {
+  --inlet: #63fff0;
+  --outlet: #ffcf67;
+}
+#capillary[data-sample='exchange'] #cap-route {
+  gap: 28px;
+}
+#cap-note {
+  margin: 7px 0 0;
+  font-size: 13px;
+  color: #a8bfd7;
+  line-height: 1.65;
+}
+#cap-gases {
+  position: absolute;
+  inset: 0;
+  font-size: clamp(12px, 2.7cqw, 16px);
+  pointer-events: none;
+  text-shadow: 0 2px 4px #041126;
+}
+#cap-gases > * {
+  position: absolute;
+  top: max(16px, calc(50% - var(--um) * 6.3));
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+#cap-gases b:first-child {
+  left: 21%;
+  color: #d1dfed;
+  font-weight: 500;
+}
+#cap-gases span:nth-child(2) {
+  left: calc(50% - var(--um) * 1.8);
+  color: var(--inlet);
+}
+#cap-gases span:nth-child(3) {
+  left: calc(50% + var(--um) * 6.6);
+  color: var(--outlet);
+}
+#cap-gases b:last-child {
+  left: 50%;
+  top: min(calc(50% + var(--um) * 7.95), 100% - 28px);
+  font-weight: 500;
+}
+#stage:has(#capillary:not([hidden])) :is(#deeper, #scale) {
+  visibility: hidden;
+}
+@container (max-width: 480px) {
+  .cap-head {
+    padding: 0 8px 0 12px;
+    min-height: 46px;
+    gap: 2px;
+  }
+  .cap-head h2 {
+    font-size: 14px;
+    gap: 5px;
+  }
+  #cap-tabs {
+    margin-right: 0;
+    padding: 2px;
+  }
+  #cap-tabs button {
+    font-size: 12px;
+    padding: 0 8px;
+    height: 27px;
+  }
+  #cap-route {
+    gap: 5px;
+    font-size: 12px;
+  }
+  #cap-route span {
+    gap: 4px;
+  }
+  #cap-route span::before {
+    width: 6px;
+    height: 6px;
+  }
+  .cap-info {
+    padding: 12px 9px;
+  }
+  #cap-note {
+    font-size: 12px;
+  }
+  .cap-overlay {
+    font-size: 11px;
+    inset: auto 9px 9px;
+  }
+}
+@container (max-width: 340px) {
+  .cap-head h2 svg,
+  #cap-context {
+    display: none;
+  }
+  #cap-route {
+    gap: 3px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 850px) {
+  #capillary {
+    max-height: 454px;
+    inset: 64px 8px 65px;
+  }
+  #cap-launch {
+    bottom: 68px;
+    padding: 6px 10px;
+    right: 12px;
+    font-size: 12px;
+  }
+  #capillary.compact {
+    bottom: 65px;
+    height: min(197px, 38%);
+    width: min(260px, 61%);
+  }
+  main:has(#layer-menu:not([hidden])) #capillary .cap-info {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .cap-head {
+    min-height: 38px;
+  }
+  .cap-info {
+    padding: 6px;
+  }
+  #cap-note {
+    display: none;
+  }
+  #capillary {
+    inset: 56px 9px 58px;
+  }
+}
+.cap-toggle,
+#cap-cast {
+  position: absolute;
+  right: 4%;
+  top: calc(var(--gap) + 52px);
+  color: #cde1f6;
+  background: #0c2035ed;
+  border: 1px solid #71adc45e;
+  padding: 7px 11px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+.cap-toggle i {
+  width: 30px;
+  height: 17px;
+  display: flex;
+  border-radius: 12px;
+  background: #465973;
+  align-items: center;
+  padding: 2px;
+}
+.cap-toggle i::before {
+  content: '';
+  background: white;
+  width: 13px;
+  height: 13px;
+  border-radius: 100%;
+}
+button.cap-toggle[aria-checked='true'] i {
+  background: #26bcb3;
+  justify-content: flex-end;
+}
+button.cap-toggle[aria-checked='true'] {
+  color: #7af3e3;
+}
+#capillary :is(#cap-cast, #cap-detail-switch) {
+  top: 12px;
+  right: var(--cap-edge, 13px);
+  font-size: 12px;
+  gap: 5px;
+  z-index: 1;
+}
+#cap-cast::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #fe7e71;
+  border-radius: 50%;
+}
+#capillary #cap-cast[aria-pressed='true'] {
+  color: #ffaea0;
+  background: #472538;
+  border-color: #fa816e99;
+}
+#capillary #cap-detail-switch {
+  left: var(--cap-edge, 13px);
+  right: auto;
+}
+#capillary #cap-detail-switch[aria-checked='true'] {
+  color: #7af3e3;
+}
+#capillary.compact :is(#cap-cast, #cap-detail-switch) {
+  display: none;
+}
+#capillary[data-sample='pulmonary'] {
+  --inlet: #80adff;
+  --outlet: #ff7b6e;
+}
+@container (max-width:380px) {
+  #cap-tabs button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  #capillary :is(#cap-cast, #cap-detail-switch) {
+    --cap-edge: 8px;
+    top: 7px;
+    padding: 4px 7px;
+    height: 25px;
+  }
+}
+@media (max-width: 850px) {
+  #cap-switch {
+    font-size: 12px;
+    right: 10px;
+    top: 60px;
+    padding: 5px 8px;
+  }
+}
+
+#stage:has(#capillary:not([hidden]):not(.compact)) #cap-switch {
+  visibility: hidden;
+}
+#capillary.cast[data-sample='pulmonary'] {
+  --inlet: #bc4050;
+  --outlet: #ff685d;
+}
+#cap-inset,
+#cap-inset > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#cap-inset {
+  container-type: inline-size;
+}
+#cap-inset > svg {
+  fill: none;
+  stroke: #7cfff2e0;
+  filter: drop-shadow(0 1px 1px #010915);
+  stroke-width: 1.2;
+}
+#cap-inset > svg circle:first-of-type {
+  fill: #0920329c;
+  stroke: #6bfff1;
+}
+#cap-inset > svg circle:last-of-type {
+  fill: #7efff4;
+  stroke: none;
+}
+#cap-sample {
+  position: absolute;
+  pointer-events: auto;
+  left: 3.5%;
+  bottom: calc(var(--gap) + 80px);
+  width: clamp(132px, 25%, 224px);
+  display: block;
+  padding: 10px 12px;
+  background: radial-gradient(ellipse closest-side, #213b56, #0f243ce8 98%);
+  border: 1px solid #55c3c69c;
+  box-shadow: 0 8px 28px #010e2140;
+  border-radius: 15px;
+  font-size: 13px;
+  color: #d8fbff;
+}
+#cap-inset.overview #cap-sample {
+  bottom: clamp(90px, 24%, 230px);
+}
+#cap-sample:hover {
+  border-color: var(--aqua);
+  background: #152f48;
+}
+#cap-sample > span:not(#cap-mini),
+.cap-key b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+#cap-sample svg {
+  color: #78eadf;
+}
+#cap-mini {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.57;
+}
+#cap-mini canvas {
+  pointer-events: none;
+}
+.cap-key b {
+  font-size: 12px;
+  color: #adccff;
+  font-weight: 500;
+}
+.cap-key b:last-child {
+  color: #ff9f95;
+}
+.cap-key b:before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@container (max-width:520px) {
+  #cap-sample {
+    font-size: 11px;
+    padding: 7px;
+    left: 2%;
+    width: 118px;
+    bottom: 85px;
+    border-radius: 11px;
+  }
+  #cap-sample .cap-key b {
+    font-size: 10px;
+  }
+  #cap-sample .cap-key b:before {
+    display: none;
+  }
+}

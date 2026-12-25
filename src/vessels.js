@@ -213,7 +213,9 @@ void main(){
   float d=fract(span.w*span.x/travel-clock*1.2);
   float line=1.-smoothstep(.0,.245,abs(d-.19));
   float head=exp(-pow(abs(d-.206)*31.,2.));
-  float pulse=(1.-studying)*enabled*smoothstep(.4,2.7,span.y)*(.42+.58*facing);
+  // The pulmonary continuation uses the same signed distance and clock.
+  float amplitude=travel==92.?mix(.5,1.,smoothstep(.2,1.8,span.y)):smoothstep(.4,2.7,span.y);
+  float pulse=(1.-studying)*enabled*amplitude*(.42+.58*facing);
   color+=pulse*((.11+.07*accent)*line*tint+(.42+.21*accent)*head*mix(tint,vec3(1.),.73));
   float attach=fade*(1.-smoothstep(1.,max(15.,9.*span.y),span.z));
   if(root>.5&&alpha>.2&&accent>.0)attach=max(attach,1.-smoothstep(7.,33.,span.z));
@@ -384,6 +386,7 @@ export class Vasculature {
     const local = body.located
     const dimThoracicVessels = local && (id === 'food' || id === 'trachea') && !body.vascularView
     this.trace(body.vascularView && local && perfusion[id] ? id : null)
+    this.plexus?.show(body)
     const selected = new Set(),
       feeders = new Set()
     const include = (b) => {

@@ -137,6 +137,39 @@ export function buildUI() {
       <i></i>${tool('reset', 'RotateCcw', '重置视角')}
     </div>
     <button id="back" class="panel" hidden>${ic('ArrowLeft', 16)}<span>返回人体</span></button>
+    <button id="cap-switch" class="cap-toggle" role="switch" title="显示或隐藏肺内毛细血管网" aria-checked="true" hidden>毛细血管<i></i></button>
+    <button id="cap-launch" aria-controls="capillary" hidden>${ic('Microscope',16)}毛细血管</button>
+    <div id="cap-leader" hidden></div>
+    <div id="cap-inset" hidden>
+      <svg aria-hidden="true"><path/><circle r="7"/><circle r="2.5"/></svg>
+      <button id="cap-sample" aria-label="放大右肺的肺泡毛细血管网" aria-controls="capillary">
+        <span>肺泡毛细血管网${ic('ZoomIn',14)}</span>
+        <span id="cap-mini"></span>
+        <span class="cap-key"><b>小动脉</b>${ic('ArrowRight',14)}<b>小静脉</b></span>
+      </button>
+    </div>
+    <section id="capillary" aria-label="毛细血管局部放大" hidden>
+      <div class="cap-head">
+        <h2>${ic('Microscope',18)}<span id="cap-title"></span></h2>
+        <div id="cap-tabs" role="group" aria-label="肺泡微循环观察方式">
+          <button id="cap-lungs">双肺</button><button id="cap-net">肺泡网</button><button id="cap-gas">气体交换</button>
+        </div>
+        <button id="cap-size" aria-label="缩小观察窗"></button>
+        <button id="cap-close" aria-label="关闭毛细血管">${ic('X',18)}</button>
+      </div>
+      <div id="cap-field">
+        <canvas id="cap-model" tabindex="0" aria-label="毛细血管三维模型"></canvas>
+        <button id="cap-detail-switch" class="cap-toggle" role="switch" aria-checked="true" hidden>毛细血管<i></i></button>
+        <button id="cap-cast" aria-pressed="false" hidden>血管铸型</button>
+        <div id="cap-gases" hidden><b>肺泡气</b><span>O₂ ↓</span><span>CO₂ ↑</span><b>血液流向 →</b></div>
+        <div class="cap-overlay"><span id="cap-scale"></span><span id="cap-context">局部放大 · 血流慢放</span>
+          <button id="cap-minus" aria-label="缩小毛细血管模型">${ic('Minus',15)}</button>
+          <button id="cap-reset" aria-label="重置毛细血管视角">${ic('RotateCcw',15)}</button>
+          <button id="cap-plus" aria-label="放大毛细血管模型">${ic('Plus',15)}</button>
+        </div>
+      </div>
+      <div class="cap-info"><div id="cap-route"></div><p id="cap-note"></p></div>
+    </section>
     <button id="deeper" hidden>进入血管 ${ic('ArrowRight', 16)}</button>
   </div>
   <section id="layer-menu" class="panel" aria-label="人体图层" hidden>
@@ -189,6 +222,7 @@ export function buildUI() {
   <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部选择「男性」或「女性」切换整个人体，可在全身、躯干、面部和定位视图中比较。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 搜索。</p></div></section>
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」或「血管透视」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。金色标示末梢附近的组织，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
+  <section>${ic('ZoomIn', 22)}<div><b>放大毛细血管</b><p>选「肺」后用「毛细血管」开关对照肺内分支，或在「图层」里调整不透明度。在全身血管视图中，点右肺连线旁的「肺泡毛细血管网」放大观察。点击「肺部特写」查看同一双肺的血管网，打开「血管铸型」隐藏肺表面。拖动旋转，滚轮或双指缩放。点击缩小观察窗可与人体对照。切换到「肺泡网」或「气体交换」，观察红细胞和血气屏障。血流和气体扩散为慢放示意，跟随主播放键暂停。关闭后保留原视角。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。按经脉筛选，或搜索穴名、拼音与编号。点击体表圆点或穴名可定位，双侧穴位可切换左右。打开「取穴方法」查看体位、定位和《人纪》要诀，点「重演」回看定位示意。手机上点底部穴名可展开资料。数据来自「观穴」图谱，363 个条目中有 152 个体表示意。连线表示同经穴位的顺序，仅供传统文化学习，不可用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
@@ -198,6 +232,7 @@ export function buildUI() {
     <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。搏动为示意动画，瓣膜保持展示姿态。</p>
     <p>BodyParts3D © The Database Center for Life Science · HuBMAP Human Reference Atlas · MakeHuman (CC0) · <a href="https://github.com/MervinR07/open-anatomy-3d" target="_blank" rel="noopener">open-anatomy-3d</a>。模型经重组、简化及着色，遵循 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。<a href="${window.__credits || './models/ATTRIBUTION.md'}" target="_blank">完整署名</a></p>
     <p>点击“血管透视”可查看供血和回流路径。血管分支、管径及流速经过简化，红色和蓝色区分含氧状态。参考 <a href="https://www.ncbi.nlm.nih.gov/sites/books/NBK547680/" target="_blank" rel="noopener">心脏大血管</a>、<a href="https://www.ncbi.nlm.nih.gov/books/NBK482385/" target="_blank" rel="noopener">肾脏解剖</a>和<a href="https://www.ncbi.nlm.nih.gov/books/NBK554589/" target="_blank" rel="noopener">肝门静脉系统</a>。</p>
+    <p>人体中的毛细血管网目前覆盖双肺，按肺形和血管末端生成，管径放大显示。其他组织提供代表性微循环特写。红蓝色表示相对含氧状态，铸型模式用红色系区分血管层次。流速、间距、分支和气体标记经过简化，比例尺为近似值。参考 <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3630377/" target="_blank" rel="noopener">肺微血管形态</a>、<a href="https://www.ncbi.nlm.nih.gov/books/NBK493219/" target="_blank" rel="noopener">肺泡换气</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10828957/" target="_blank" rel="noopener">肾小球滤过</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3036477/" target="_blank" rel="noopener">肝血窦</a>。</p>
     <p>参考资料　<a href="https://www.nhlbi.nih.gov/health/heart/blood-flow" target="_blank" rel="noopener">心脏与血流</a>　<a href="https://www.nhlbi.nih.gov/health/lungs/breathing-benefits" target="_blank" rel="noopener">呼吸过程</a>　<a href="https://www.hematology.org/education/patients/blood-basics" target="_blank" rel="noopener">血液成分</a>　<a href="https://www.ncbi.nlm.nih.gov/books/NBK263/" target="_blank" rel="noopener">血细胞形态</a>　<a href="https://training.seer.cancer.gov/anatomy/" target="_blank" rel="noopener">人体系统</a>　<a href="https://www.niddk.nih.gov/health-information/digestive-diseases/digestive-system-how-it-works" target="_blank" rel="noopener">消化系统</a>　<a href="https://pubmed.ncbi.nlm.nih.gov/17031837/" target="_blank" rel="noopener">餐后胃窦运动</a></p>
   </details>
 </dialog>`

@@ -500,6 +500,7 @@ export class Body {
       contraction = animateHeart(this.detailHeart, t, this.state.flow)
     }
     this.network.update(t, this.state.flow, contraction)
+    this.network.plexus?.update(t, this)
     if (this.study?.userData.motion) animateOrgan(this.study, t, this.state.flow)
     if (!this.state.focus && this.interior.visible && this.deep.visible) {
       for (const m of this.assembly.animated.values()) animateOrgan(m, t, this.state.flow)

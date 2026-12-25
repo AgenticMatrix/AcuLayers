@@ -1,3 +1,4 @@
+import { regionalBeds, regionalParent } from './regional-beds.js'
 import { territory } from './perfusion.js'
 import * as T from 'three'
 import {
@@ -23,7 +24,13 @@ export function readBeds(buffer) {
     const stride = 7 + 3 * Number(breath) + 4 * Number(wave)
     const nodes = new Int16Array(buffer, offset, count * stride)
     offset += nodes.byteLength
-    const edges = new Uint16Array(buffer, offset, segments * 3)
+    // Wider indices for extensive beds. A packed block can start on
+    // a 16-bit boundary, so realign only those blocks that need it.
+    const edges = entry.wide
+      ? offset % 4
+        ? new Uint32Array(buffer.slice(offset, offset + segments * 12))
+        : new Uint32Array(buffer, offset, segments * 3)
+      : new Uint16Array(buffer, offset, segments * 3)
     offset += edges.byteLength
     Object.assign(entry, { nodes, edges, organ, stride })
   }
@@ -32,7 +39,7 @@ export function readBeds(buffer) {
 
 // Unpack the indexed nodes once per subject. Both rendering contexts share
 // this fitted geometry. Only the visible prefix is submitted when zoomed out.
-export function bedGeometry({ nodes, edges, count, segments, organ, stride, breath, wave }, female) {
+export function bedGeometry({ nodes, edges, count, segments, organ, stride, breath, wave, origin }, female) {
   const g = strandGeometry()
   g.userData = { organ, breath, wave }
   g.instanceCount = segments
@@ -45,7 +52,7 @@ export function bedGeometry({ nodes, edges, count, segments, organ, stride, brea
   const p = new T.Vector3()
   for (let i = 0; i < count; i++) {
     const k = i * stride
-    p.set(nodes[k] / 64, nodes[k + 1] / 64 + (organ === 'heart' ? 0 : 1240), nodes[k + 2] / 64)
+    p.set(nodes[k] / 64, nodes[k + 1] / 64 + (origin ?? (organ === 'heart' ? 0 : 1240)), nodes[k + 2] / 64)
     if (female && organ !== 'heart') femalePoint(p)
     p.toArray(pos, i * 3)
   }
@@ -133,6 +140,8 @@ export class OrganBeds {
       mesh.visible = true
       mesh.userData.overview = overview
       mesh.userData.alpha = alpha
+      mesh.material.uniforms.arterial.value = Number(body.arterialFocus)
+      mesh.material.uniforms.castMode.value = Number(body.cast)
       mesh.material.uniforms.tracing.value = Number(body.network.organ === organ)
     }
   }
@@ -142,12 +151,33 @@ export class OrganBeds {
         // Several translucent shells stack in the abdomen. Draw the fine
         // beds after those washes, keeping the depth of the great vessels.
         const { overview, alpha } = mesh.userData
-        const selected = body.located || this.highlight === mesh.geometry.userData.organ
+        const { organ } = mesh.geometry.userData
+        const selected = body.located || this.highlight === organ
         // In plain location mode the trunks write depth at order 4. The
         // capillaries on the near wall should pass in front of deeper trunks.
         mesh.renderOrder = overview ? (selected ? 9 : 8) : body.located && !body.vascularView ? 5 : 3
-        mesh.userData.rankFloor = selected ? selectedRank : overview ? 0.055 : minimumBedRank
-        const background = this.data[this.highlight] ? 0.34 : 0.52
+        if (organ === 'heart' && body.located) mesh.renderOrder = 21
+        mesh.userData.rankFloor = regionalBeds[organ]
+          ? selected
+            ? 0.78
+            : 0.43
+          : selected
+            ? selectedRank
+            : overview
+              ? 0.055
+              : minimumBedRank
+        if (body.cast)
+          mesh.userData.rankFloor = Math.max(
+            mesh.userData.rankFloor,
+            regionalBeds[organ]?.levels ? 0.59 : regionalBeds[organ] ? 0.77 : 0.17,
+          )
+        const background = body.cast
+          ? 1
+          : regionalBeds[organ] || organ === 'heart'
+            ? 0.96
+            : this.data[this.highlight]
+              ? 0.47
+              : 0.67
         mesh.material.uniforms.strength.value = alpha * (overview && !selected ? background : 1)
         mesh.material.uniforms.pixel.value = body.span / body.height
         move(mesh, t, body.state.flow)
@@ -163,7 +193,8 @@ export class OrganBeds {
       // In profile the tongue label sits at the tip. Mark the dorsum
       // farther back, since moving down still lands on the thin tip.
       const target = new T.Vector3()
-      if (id === 'tongue') target.fromArray(body.landmark([8, 1542, 33]))
+      if (regionalBeds[id]) target.fromArray(body.landmark(regionalBeds[id].anchor))
+      else if (id === 'tongue') target.fromArray(body.landmark([8, 1542, 33]))
       else {
         target.fromArray(body.anchor(id))
         target.y -= T.MathUtils.clamp(body.bounds(id).getSize(p).y * 0.24, 3, 28)
@@ -198,13 +229,14 @@ export class OrganBeds {
 // The selected ranges come from the same swept meshes as the main view.
 function feeders(body, id, box) {
   const result = []
-  const region = box.clone().expandByScalar(4)
+  const region = box.clone().expandByScalar(regionalBeds[id]?.reach ?? 4)
   const p = new T.Vector3()
-  for (const { mesh, spans, type } of body.network.batches.values()) {
+  for (const { mesh, spans } of body.network.batches.values()) {
     const ranges = spans.filter(({ path }) => {
+      if (regionalBeds[id]?.levels) return regionalParent(id, path)
       if (territory(path) !== id) return false
-      // The isolated thoracic segmental end is outside the sampled cord.
-      return !(id === 'spinal' && type === 'A' && path.points.at(-1)[1] < 1300)
+      if (regionalBeds[id]) return id !== 'arm' || Math.abs(path.points.at(-1)[0]) > 140
+      return true
     })
     if (!ranges.length) continue
     showModel(mesh, body.female)
@@ -213,12 +245,23 @@ function feeders(body, id, box) {
     const visible = new Uint8Array(position.count)
     const triangles = []
     for (const { first, end, sides } of ranges) {
-      let start = end
-      while (start > first && region.containsPoint(p.fromBufferAttribute(position, start - sides)))
-        start -= sides
-      if (start === end) continue
-      visible.fill(1, start, end)
-      if (start > first) for (let i = 1; i < sides - 1; i++) triangles.push(start, start + i + 1, start + i)
+      // A regional window can cut both ends of a shared parent, e.g.
+      // a femoral side branch well before the knee. Close both cuts.
+      let start = null
+      for (let i = first; i <= end; i += sides) {
+        if (i < end && region.containsPoint(p.fromBufferAttribute(position, i))) {
+          start ??= i
+          continue
+        }
+        if (start == null) continue
+        visible.fill(1, start, i)
+        const last = i - sides
+        for (let j = 1; j < sides - 1; j++) {
+          if (start > first) triangles.push(start, start + j + 1, start + j)
+          if (i < end) triangles.push(last, last + j, last + j + 1)
+        }
+        start = null
+      }
     }
     const idx = g.index.array
     for (let i = 0; i < idx.length; i += 3)
@@ -237,10 +280,11 @@ function feeders(body, id, box) {
     u.clock = body.network.time
     u.enabled = body.network.enabled
     u.studying.value = 0
+    u.arterial.value = 0
+    u.castMode.value = 0
     u.alpha.value = 1
     u.accent.value = 0.5
-    const tint = u.tint.value.clone()
-    result.push({ tube, tint, type })
+    result.push({ tube })
   }
   return result
 }
@@ -277,7 +321,8 @@ export function organPortrait(body, id) {
       for (const key of ['albedo', 'normalMap', 'roughness']) u[key].value = body.hearts.heart[key]
       u.squeeze = body.detailHeart.material.uniforms.squeeze
       u.atrial = body.detailHeart.material.uniforms.atrial
-      u.coronary.value = true
+      u.castRoot.value = 0
+      u.coronary.value = false
       u.supplyStage.value.set(1, 0, 1)
       u.supplyClock = body.network.time
     }
@@ -297,6 +342,12 @@ export function organPortrait(body, id) {
     shell.material.uniforms.glow.value = 0
     shells.push(shell)
     group.add(shell)
+  }
+  // Regional portraits have no separate organ shell. Frame both sides
+  // using the same posed vertices that appear in the vascular layer.
+  if (regionalBeds[id]) {
+    const a = fine.geometry.attributes.start
+    for (let i = 0; i < a.count; i++) box.expandByPoint(p.fromBufferAttribute(a, i))
   }
   const trees = feeders(body, id, box)
   for (const { tube } of trees) group.add(tube)
@@ -318,14 +369,10 @@ export function organPortrait(body, id) {
       u.strength.value = alpha
       u.pixel.value = 1 / scale
       u.castMode.value = Number(cast)
-      for (const { tube, tint, type } of trees) {
-        const color = tube.material.uniforms.tint.value
-        if (cast && type !== 'A') color.set(0.46, 0.1, 0.16)
-        else color.copy(tint)
-      }
+      for (const { tube } of trees) tube.material.uniforms.castMode.value = Number(cast)
       for (const shell of shells) {
         shell.visible = !cast || !alpha
-        shell.material.uniforms.alpha.value = alpha ? (heart ? 0.38 : 0.22) : 0.77
+        shell.material.uniforms.alpha.value = alpha ? (heart ? 0.69 : 0.22) : 0.77
       }
     },
   }

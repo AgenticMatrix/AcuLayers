@@ -127,6 +127,7 @@ const fragmentShader = `
 ${motionFragment}
 ${supplyFragment}
   #ifdef CORONARY
+    uniform float castRoot;
     uniform bool coronary;
     varying vec3 rest;
     // Anterior surface landmarks on this specimen, in heart-local mm.
@@ -219,6 +220,15 @@ ${supplyFragment}
     #endif
     #ifdef CORONARY
       if(coronary)color=traceCoronary(color);
+      // This mesh also contains the ascending aorta, arch and caval
+      // sockets. Retain the roots in the cast while revealing the wall.
+      if(castRoot>.5){
+        float great=max(smoothstep(-5.,21.,rest.y),1.-smoothstep(-35.,-21.,rest.x));
+        float caval=segment(vec3(-13.,-59.,-4.),vec3(-24.,-23.,-9.));
+        great=max(great,1.-smoothstep(9.,17.,caval));
+        color=vec3(.72,.018,.073)*(.57+.42*incidence+.17*f)+.23*sheen;
+        opacity*=mix(.15,.99,great);
+      }
     #endif
     gl_FragColor=exchangeGlow(vec4(color,min(1.,opacity)));
   }`
@@ -239,6 +249,7 @@ export function heartMesh(source, full = true) {
       atrial: { value: 0 },
       alpha: { value: 1 },
       glow: { value: 0 },
+      castRoot: { value: 0 },
     },
     transparent: true,
     side: T.DoubleSide,

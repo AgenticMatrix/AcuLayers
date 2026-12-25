@@ -78,6 +78,7 @@ const registeredRadius = {
   kidney: () => 0.88,
   iliac: () => 0.91,
   leg: () => 0.91,
+  chestWall: () => 0.73,
   arm: (x) => lerp(0.73, 0.88, smoothstep(Math.abs(x), 96, 144)),
   neck: (_, y) => lerp(0.73, 0.88, smoothstep(y, 1428, 1464)),
 }
@@ -188,7 +189,7 @@ void main(){
 }`
 const fragmentShader = `
 uniform vec3 tint;
-uniform float studying, incoming;
+uniform float studying, incoming, arterial, castMode;
 uniform vec3 stage;
 varying vec2 trace;
 uniform float clock,enabled,signFlow,alpha,travel,accent,fade,root;
@@ -210,13 +211,21 @@ void main(){
   vec3 color=base*(.39+.55*lit+.22*facing+.035*grain+.19*accent+.049*mottling+.022*fiber-.039*vein);
   color+=vec3(.2,.15,.165)*pow(facing,3.)*(.62+.38*lit);
   color+=vec3(.95,.91,.9)*(.255*spec+.095*pow(1.-facing,2.));
+  if(arterial>.5){
+    vec3 ink=tint.r>tint.b?vec3(.67,.038,.049):vec3(.13,.215,.71);
+    color=ink*(.54+.51*lit+.14*facing+.04*mottling)+.36*spec+.048*pow(facing,4.);
+  }
   float d=fract(span.w*span.x/travel-clock*1.2);
   float line=1.-smoothstep(.0,.245,abs(d-.19));
   float head=exp(-pow(abs(d-.206)*31.,2.));
   // The pulmonary continuation uses the same signed distance and clock.
   float amplitude=travel==92.?mix(.5,1.,smoothstep(.2,1.8,span.y)):smoothstep(.4,2.7,span.y);
-  float pulse=(1.-studying)*enabled*amplitude*(.42+.58*facing);
+  float pulse=(1.-studying)*enabled*(1.-.68*arterial)*amplitude*(.42+.58*facing);
   color+=pulse*((.11+.07*accent)*line*tint+(.42+.21*accent)*head*mix(tint,vec3(1.),.73));
+  if(castMode>.5){
+    vec3 dye=mix(vec3(.56,.026,.113),vec3(.79,.022,.074),step(.0,signFlow));
+    color=dye*(.66+.35*lit+.15*facing+.026*mottling)+vec3(.25,.15,.18)*spec+vec3(.12,.035,.04)*pulse*head;
+  }
   float attach=fade*(1.-smoothstep(1.,max(15.,9.*span.y),span.z));
   if(root>.5&&alpha>.2&&accent>.0)attach=max(attach,1.-smoothstep(7.,33.,span.z));
   if(studying>.5){
@@ -277,6 +286,8 @@ export class Vasculature {
           tint: { value: new T.Vector3(...colors[b.type]) },
           stage: this.stage,
           studying: { value: 0 },
+          arterial: { value: 0 },
+          castMode: { value: 0 },
           incoming: { value: 0 },
           cavalJunction: this.cavalJunction,
           clock: this.time,
@@ -438,6 +449,9 @@ export class Vasculature {
         if (id === 'heart') alpha = selected.has(b) ? 0.45 : 0.065
         else alpha = b.traced ? 1 : 0.67
       }
+      mesh.material.uniforms.arterial.value = Number(body.arterialFocus)
+      mesh.material.uniforms.castMode.value = Number(body.cast)
+      if (body.arterialFocus && !forward(type)) alpha *= 0.058
       if (!cycle) alpha *= layers.vascular / 100
       const feeds =
         (['iliac', 'leg', 'arm', 'neck', 'pelvic'].includes(main) || (type === 'H' && id === 'liver')) &&

@@ -137,6 +137,8 @@ export function buildUI() {
       <i></i>${tool('reset', 'RotateCcw', '重置视角')}
     </div>
     <button id="back" class="panel" hidden>${ic('ArrowLeft', 16)}<span>返回人体</span></button>
+    <button id="body-cast" hidden aria-pressed="false" title="白底红色铸型，观察全身血管树">全身铸型</button>
+    <button id="arterial-focus" aria-pressed="false" title="突出动脉和末梢分支，淡化静脉回流" hidden>动脉优先</button>
     <button id="cap-switch" class="cap-toggle" role="switch" title="显示或隐藏器官毛细血管网" aria-checked="true" hidden>毛细血管<i></i></button>
     <button id="cap-launch" aria-controls="capillary" hidden>${ic('Microscope',16)}毛细血管</button>
     <div id="cap-leader" hidden></div>
@@ -144,9 +146,9 @@ export function buildUI() {
       <svg aria-hidden="true"><path/><circle r="7"/><circle r="2.5"/></svg>
       <div id="cap-card">
         <div id="cap-picker" hidden>
-          <button id="cap-prev" aria-label="上一个器官的毛细血管网">${ic('ChevronLeft',16)}</button>
-          <label><select id="cap-organ" aria-label="选择毛细血管网所属器官"></select>${ic('ChevronDown',13)}</label>
-          <button id="cap-next" aria-label="下一个器官的毛细血管网">${ic('ChevronRight',16)}</button>
+          <button id="cap-prev" aria-label="上一个部位的毛细血管网">${ic('ChevronLeft',16)}</button>
+          <label><select id="cap-organ" aria-label="选择毛细血管网所在部位"></select>${ic('ChevronDown',13)}</label>
+          <button id="cap-next" aria-label="下一个部位的毛细血管网">${ic('ChevronRight',16)}</button>
         </div>
         <button id="cap-sample" aria-controls="capillary">
           <span><span id="cap-name"></span>${ic('ZoomIn',14)}</span>

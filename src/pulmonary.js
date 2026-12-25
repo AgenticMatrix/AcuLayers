@@ -61,6 +61,8 @@ export class PulmonaryPlexus {
     if (!this.mesh.visible) return
     this.mesh.geometry = this.geometry(body.female)
     const u = this.mesh.material.uniforms
+    u.arterial.value = Number(body.arterialFocus)
+    u.castMode.value = Number(body.cast)
     u.strength.value = alpha
     u.tracing.value = Number(body.network.organ === 'lung')
   }
@@ -116,6 +118,8 @@ export function lungPortrait(body) {
     u.clock = network.time
     u.enabled = network.enabled
     u.studying.value = 0
+    u.arterial.value = 0
+    u.castMode.value = 0
     u.alpha.value = 1
     obj.visible = true
     obj.material.depthWrite = true
@@ -150,8 +154,7 @@ export function lungPortrait(body) {
       fine.material.uniforms.pixel.value = 1 / scale
       fine.material.uniforms.castMode.value = Number(castMode)
       shell.visible = !castMode
-      if (castMode) motion[1].material.uniforms.tint.value.set(0.46, 0.1, 0.16)
-      else motion[1].material.uniforms.tint.value.set(0.168, 0.372, 0.684)
+      for (const tube of motion.slice(1)) tube.material.uniforms.castMode.value = Number(castMode)
     },
   }
 }

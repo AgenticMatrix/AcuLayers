@@ -3,6 +3,7 @@ import * as T from 'three'
 import { $, ic } from './ui'
 import { organPortrait } from './organ-beds'
 import { lookup } from './data'
+import { regionalBeds } from './regional-beds'
 import { perfusion } from './perfusion'
 import { lungPortrait } from './pulmonary'
 import { sampleFor, samples } from './capillary-bed'
@@ -11,6 +12,8 @@ import { buildNetwork, buildExchange } from './capillary-scene'
 
 // A separate optical field keeps the body's zoom, rotation, section,
 // supply tracing and the user's selection untouched.
+const subjects = { ...lookup, ...regionalBeds }
+
 export class Capillaries {
   constructor(body, dismiss, redraw) {
     this.body = body
@@ -94,7 +97,7 @@ export class Capillaries {
     if (!this.overview) return context
     if (choices.join() !== this.options) {
       this.options = choices.join()
-      picker.replaceChildren(...choices.map((key) => new Option(lookup[key].name, key)))
+      picker.replaceChildren(...choices.map((key) => new Option(subjects[key].name, key)))
     }
     picker.value = choices.includes(this.choice) ? this.choice : choices[0]
     return picker.value
@@ -126,7 +129,7 @@ export class Capillaries {
     launch.hidden = !available || this.visible || (!macro && kind === 'tissue' && id !== 'body')
     launch.innerHTML =
       ic('Microscope', 16) +
-      (kind === 'lung' ? '肺部特写' : this.overview ? lookup[id].name + '特写' : '微循环特写')
+      (kind === 'lung' ? '肺部特写' : this.overview ? subjects[id].name + '特写' : '微循环特写')
     this.panel.hidden = !this.visible
     if (!this.visible) $('#cap-leader').hidden = true
     else {
@@ -138,11 +141,11 @@ export class Capillaries {
     const { id, kind } = this
     // A whole cord or ureter collapses to a few pixels in the inset.
     // Frame the marked section there and keep the full tree in the portrait.
-    this.section = { spinal: 46, food: 52, ureter: 32 }[id]
+    this.section = { arm: 96, leg: 125, spinal: 46, food: 52, ureter: 32 }[id]
     const title = this.section ? '局部血管网' : kind === 'tissue' ? '毛细血管网' : samples[kind][2]
     this.inset.dataset.subject = id
-    $('#cap-name').textContent = kind === 'tissue' && !this.overview ? lookup[id].name + title : title
-    $('#cap-sample').setAttribute('aria-label', '放大' + lookup[id].name + '的' + title)
+    $('#cap-name').textContent = kind === 'tissue' && !this.overview ? subjects[id].name + title : title
+    $('#cap-sample').setAttribute('aria-label', '放大' + subjects[id].name + '的' + title)
     const [from, to] = {
       liver: ['肝动脉和门静脉', '中央静脉'],
       kidney: ['入球小动脉', '出球小动脉'],
@@ -197,18 +200,25 @@ export class Capillaries {
   }
   organCaption() {
     const id = this.id
-    const route = {
-      heart: ['冠脉分支', '心肌毛细血管', '心静脉'],
-      liver: ['肝动脉＋门静脉', '肝血窦', '肝静脉'],
-      kidney: ['入球小动脉', '肾小球及管周网', '小静脉'],
-      bowel: ['小动脉', '肠壁毛细血管', '门静脉属支'],
-      colon: ['小动脉', '肠壁毛细血管', '门静脉属支'],
-      stomach: ['小动脉', '胃壁毛细血管', '胃静脉'],
-    }[id] || ['小动脉', '毛细血管网', '小静脉']
+    const route = regionalBeds[id]?.route ||
+      {
+        heart: ['冠脉分支', '心肌毛细血管', '心静脉'],
+        liver: ['肝动脉＋门静脉', '肝血窦', '肝静脉'],
+        kidney: ['入球小动脉', '肾小球及管周网', '小静脉'],
+        bowel: ['小动脉', '肠壁毛细血管', '门静脉属支'],
+        colon: ['小动脉', '肠壁毛细血管', '门静脉属支'],
+        stomach: ['小动脉', '胃壁毛细血管', '胃静脉'],
+      }[id] || ['小动脉', '毛细血管网', '小静脉']
     const note = this.cast
       ? '铸型使用红色系显示分支层次。关闭铸型可对照器官轮廓和血流方向。'
-      : perfusion[id][1]
-    return [lookup[id].name, ...route, note]
+      : regionalBeds[id]?.levels
+        ? '浅层分支沿体表下方延伸，与供血和回流血管相接。图中管径和间距已放大。'
+        : id === 'chestWall'
+          ? '胸廓内动脉沿胸骨两侧下行，分支向外侧延伸。此处示意前胸壁的供血与回流。'
+          : regionalBeds[id]
+            ? '沿肌纤维观察纵向细网，靠近体表处可见回折的皮肤血管袢。管径及间距已放大。'
+            : perfusion[id][1]
+    return [subjects[id].name, ...route, note]
   }
   caption() {
     const id = this.current,
@@ -261,14 +271,22 @@ export class Capillaries {
     this.root.position.set(0, 0, 0)
     this.root.rotation.set(
       this.gas || this.large ? 0 : -0.12,
-      this.kind === 'kidney' && !this.large ? -0.5 : 0,
+      this.kind === 'kidney' && !this.large
+        ? -0.5
+        : this.large && ['hip', 'back'].includes(this.id)
+          ? Math.PI
+          : 0,
       0,
     )
     this.redraw()
   }
   zoom(f, anchor) {
     const old = this.zoomLevel
-    this.zoomLevel = T.MathUtils.clamp(this.zoomLevel * f, 0.8, this.gas ? 1.22 : 5)
+    this.zoomLevel = T.MathUtils.clamp(
+      this.zoomLevel * f,
+      0.8,
+      this.gas ? 1.22 : regionalBeds[this.id] ? 14 : 5,
+    )
     // Keep the selected region under the pointer on the organ view.
     if (this.large && this.scale) {
       const offset = this.root.position
@@ -373,7 +391,11 @@ export class Capillaries {
       mini.append(this.canvas)
       if (!this.renderer) this.init()
       this.load(this.previewKind)
-      this.root.rotation.set(this.model.display ? 0 : -0.12, this.kind === 'kidney' ? -0.5 : 0, 0)
+      this.root.rotation.set(
+        this.model.display ? 0 : -0.12,
+        this.kind === 'kidney' ? -0.5 : ['hip', 'back'].includes(this.id) ? Math.PI : 0,
+        0,
+      )
       this.root.position.set(0, 0, 0)
       this.model.time = null
       this.scale = null
@@ -413,10 +435,7 @@ export class Capillaries {
     if (!width || !height) return
     const leader = $('#cap-leader')
     const linked =
-      this.compact &&
-      this.macro &&
-      body.state.layers.capillaries &&
-      (this.overview || this.body.locatedBed)
+      this.compact && this.macro && body.state.layers.capillaries && (this.overview || this.body.locatedBed)
     leader.hidden = !linked
     if (linked) {
       const [x, y] = body.project(this.anchor(body))

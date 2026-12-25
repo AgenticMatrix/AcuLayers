@@ -596,3 +596,68 @@ button.cap-toggle[aria-checked='true'] {
     display: none;
   }
 }
+
+:is(#arterial-focus, #body-cast) {
+  position: absolute;
+  top: calc(var(--gap) + 52px);
+  right: calc(4% + 126px);
+  color: #cde1f6;
+  background: #0c2035ed;
+  border: 1px solid #71adc45e;
+  border-radius: 12px;
+  padding: 7px 11px;
+  font-size: 13px;
+  min-height: 33px;
+}
+:is(#arterial-focus, #body-cast)[aria-pressed='true'] {
+  color: #ffaaa0;
+  background: #3c212b;
+  border-color: #e17e72;
+}
+#stage:has(#capillary:not([hidden]):not(.compact)) :is(#arterial-focus, #body-cast) {
+  visibility: hidden;
+}
+@media (max-width: 850px) {
+  :is(#arterial-focus, #body-cast) {
+    top: 60px;
+    right: 123px;
+    font-size: 12px;
+    padding: 5px 8px;
+    min-height: 29px;
+  }
+}
+
+#body-cast {
+  right: calc(4% + 211px);
+}
+#stage.cast #main3d,
+#capillary.cast #cap-field {
+  background: radial-gradient(ellipse at 48% 43%, #fff, #fbf7f5 70%, #f1efee);
+  mask-image: none;
+}
+#capillary.cast .cap-overlay {
+  color: #433941;
+  text-shadow: none;
+}
+#capillary.cast .cap-overlay button {
+  color: white;
+}
+@media (max-width: 850px) {
+  #body-cast {
+    right: 200px;
+  }
+}
+/* Keep the feet in view. The picker and magnifier remain available. */
+@container (max-width: 380px) {
+  #stage.cast #cap-inset.overview #cap-card {
+    bottom: 64px;
+    width: 138px;
+  }
+  #stage.cast #cap-inset.overview #cap-sample {
+    padding-block: 3px;
+  }
+  #stage.cast #cap-inset.overview #cap-mini,
+  #stage.cast #cap-inset.overview .cap-key {
+    display: none;
+  }
+}

@@ -264,7 +264,13 @@ function lessonAddress(o, detail) {
   if (body.located || (key === 'full' && wholeSystem(o.id) && matchPreset(body.state.layers) === o.id))
     key = o.id
   if (key === 'torso' && !model && !body.vascularView) return ''
-  return '#body/' + key + (sexFor(key) ? '' : model) + (body.vascularView ? '/vessels' : '')
+  return (
+    '#body/' +
+    key +
+    (sexFor(key) ? '' : model) +
+    (body.vascularView ? '/vessels' : '') +
+    (body.arterialFocus ? '/arteries' : body.cast ? '/cast' : '')
+  )
 }
 function info(keepLayers = false) {
   updateDirectory()
@@ -325,7 +331,8 @@ function info(keepLayers = false) {
     $('#desc').textContent = o.desc + ' 点击标注查看细节。'
   }
   if (detail?.[0] === 'tongueMuscles')
-    $('#desc').textContent = '近侧下颌骨已部分切开。沿颏舌骨肌从下颌内侧找到舌骨体，转动模型可看见向后延伸的左右大角。'
+    $('#desc').textContent =
+      '近侧下颌骨已部分切开。沿颏舌骨肌从下颌内侧找到舌骨体，转动模型可看见向后延伸的左右大角。'
   if (!mode && o.id === 'skeleton' && (!detail || !tabIndex)) {
     $('#desc').textContent = body.female
       ? '这具骨架的骨盆较宽、较浅，耻骨弓角度较大。切换到男性模型，比较骨盆与肩部的宽度。'
@@ -348,7 +355,11 @@ function info(keepLayers = false) {
   $('#supply-toggle span').textContent = tracing ? '退出供血' : '查看供血'
   if (bodyMode() && body.vascularView) {
     $('#system').textContent = '血管透视'
-    $('#desc').textContent = '亮带表示血流方向。点选器官可追踪它的供血和回流路径。'
+    $('#desc').textContent = body.cast
+      ? '全身铸型用红色呈现动脉、毛细血管和静脉的形态。滚轮或双指放大查看末梢，再次点击恢复红蓝对照。'
+      : body.arterialFocus
+        ? '动脉优先视图淡化了静脉回流和周围器官。体循环动脉为红色，肺动脉为蓝色。再次点击可恢复完整血管网。'
+        : '亮带表示血流方向。点选器官可追踪它的供血和回流路径。'
   }
   if (heartMode) {
     $('#system').textContent = section ? '内部剖面' : '外部形态'
@@ -649,6 +660,12 @@ const previous = { ...defaultLayers(), meridians: 100, capillaries: 100 }
 function updateCapillaries() {
   const { layers } = body.state
   const available = mode !== 2 && !inspectingPoints()
+  const emphasis = $('#arterial-focus')
+  emphasis.hidden = !available || !body.canStyleVessels
+  $('#body-cast').hidden = emphasis.hidden
+  $('#body-cast').setAttribute('aria-pressed', String(body.cast))
+  stage.classList.toggle('cast', body.cast)
+  emphasis.setAttribute('aria-pressed', String(body.arterialFocus))
   const button = $('#cap-switch')
   button.hidden = !available || focus || (mode !== 1 && !layers.vascular)
   for (const toggle of all('.cap-toggle')) toggle.setAttribute('aria-checked', String(layers.capillaries > 0))
@@ -660,6 +677,7 @@ let beforeXray
 function setXray(next) {
   const state = body.state
   if (state.xray === next) return
+  state.vesselStyle = null
   if (!next) {
     state.layers = beforeXray.layers
     state.hidden = beforeXray.hidden
@@ -1088,6 +1106,17 @@ function bind() {
   }
   on('#xray-view', () => toggleXray('organs'))
   on('#vascular-view', () => toggleXray('vessels'))
+  for (const [selector, style] of [
+    ['#arterial-focus', 'arteries'],
+    ['#body-cast', 'cast'],
+  ]) {
+    on(selector, () => {
+      body.state.vesselStyle = body.state.vesselStyle === style ? null : style
+      body.configure()
+      info(true)
+      invalidate()
+    })
+  }
   on('#supply-toggle', () => {
     hideDrawers()
     if (supply.id) return toggleXray('vessels')
@@ -1430,7 +1459,8 @@ async function init() {
   body.network.beds = new OrganBeds(beds)
   capillaries = new Capillaries(body, hideDrawers, invalidate)
   for (const toggle of all('.cap-toggle')) {
-    toggle.onclick = () => setStrength('capillaries', body.state.layers.capillaries ? 0 : previous.capillaries)
+    toggle.onclick = () =>
+      setStrength('capillaries', body.state.layers.capillaries ? 0 : previous.capillaries)
   }
   micro = new Micro()
   pics = previews(geo, micro, { heart, open }, body.network)
@@ -1463,6 +1493,7 @@ async function init() {
       return
     }
     setXray(options.includes('vessels') ? 'vessels' : null)
+    body.state.vesselStyle = options.find((item) => item === 'arteries' || item === 'cast')
     if (section === 'body' && ['full', 'torso', 'face'].includes(key)) {
       chosen[0] = key === 'face' ? 'skin' : 'heart'
       if (key === 'face') setPreset('skin')

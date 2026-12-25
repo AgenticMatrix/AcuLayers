@@ -220,7 +220,20 @@ export function vascularTree() {
   )
   draw('thymus', [vertebral[1].bv, 1.45], [21, 1400, 18, 1.27], [5, 1380, 25, 1.1], [-9, 1357, 41, 0.52])
   draw('trachea', [a[3], 1.65], [15, 1344, -21, 1.3], [6, 1362, -14, 0.58])
-  draw('spinal', [a[4], 1.6], [24, 1282, -53, 1.1], [20, 1281, -59, 0.4])
+  // Segmental branch around the vertebral body, through the foramen
+  // to the cord. Keep the turn clear of both registered skeletons.
+  draw(
+    'spinal',
+    [a[4], 1.6],
+    [24, 1282, -53, 1.1],
+    [20, 1281, -59, 0.4],
+    [22, 1277, -60, 0.39],
+    [22, 1268, -68, 0.37],
+    [22, 1262, -75, 0.36],
+    [18, 1260, -80, 0.34],
+    [9, 1260, -89, 0.31],
+    [4, 1260, -90, 0.28],
+  )
   // The two vertebral arteries converge. Only one basilar trunk ascends
   // before it divides into the posterior cerebral arteries. The two small
   // spinal branches similarly join on the ventral surface of the cord.
@@ -1020,9 +1033,23 @@ function arms(draw, s, sc, bv) {
     [221, 1167, -63, 1.05],
     [235, 1113, -40, 0.45],
   )
-  // Internal thoracic artery descends behind the anterior chest wall.
+  // Internal thoracic vessels behind the anterior chest wall. The
+  // companion vein ascends to the ipsilateral brachiocephalic vein.
   lateral(
-    'arm',
+    'chestWall',
+    [bv, 1.75],
+    [29, 1405, 20, 1.65],
+    [23, 1394, 26, 1.6],
+    [20, 1376, 32, 1.54],
+    [18, 1367, 41, 1.51],
+    [19, 1358, 54, 1.45],
+    [18, 1344, 61, 1.4],
+    [23, 1328, 69, 1.33],
+    [29, 1293, 74, 1.18],
+    [37, 1242, 65, 0.71],
+  )
+  lateral(
+    'chestWall',
     [a[1], 1.78],
     [46, 1420, 1, 1.72],
     [43.5, 1408.1, 8, 1.65],

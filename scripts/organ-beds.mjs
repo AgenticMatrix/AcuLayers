@@ -1,17 +1,33 @@
-// Generate representative exchange fields along the registered organ walls.
+// Generate connected, representative microcirculation on the fitted anatomy.
 // Graph distances follow the triangulation, never a shortcut from one fold
 // of the bowel, or one side of a paired organ, to another.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import * as T from 'three'
 import { perfusion } from '../src/perfusion.js'
-import { sources, surface, terminals } from './organ-source.mjs'
+import { regionalBeds } from '../src/regional-beds.js'
+import {
+  subcutaneous,
+  chestBoundary,
+  interior,
+  limbBoundary,
+  limbGroups,
+  solid,
+  wallGroup,
+  envelope,
+} from './bed-space.mjs'
+import { anastomose, refineTrees } from './branching.mjs'
+import { exchange } from './exchange-fields.mjs'
+import { sources, surface, terminals, coronaryTracks, coronaryBranches } from './organ-source.mjs'
 
 const vec = (...a) => new T.Vector3(...a)
 const { lerp } = T.MathUtils
 const unit = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647
 // Minimum spacing between displayed fields in atlas mm, not vessel calibre.
 const pitch = {
+  chestWall: 10,
+  arm: 10,
+  leg: 12,
   brain: 10,
   heart: 5,
   liver: 9,
@@ -61,14 +77,16 @@ function usable(id, p) {
 }
 // Multiple sources propagate along the edges. Each track retains its own
 // arterial, portal or venous predecessor and the actual terminal ring.
-function route(group, tips, channel, random, maxEntry) {
+function route(id, group, tips, channel, random, maxEntry) {
   const queue = []
   for (const tip of tips) {
-    let best = Infinity,
+    let best = maxEntry ** 2,
       origin
     for (const v of group) {
       const d = v.p.distanceToSquared(tip.p)
       if (d < best && !v[channel]) {
+        if (id === 'kidney' && v.depth > 6.5) continue
+        if (group.limb && !group.limb.clear(tip.p, v.p)) continue
         best = d
         origin = v
       }
@@ -81,30 +99,76 @@ function route(group, tips, channel, random, maxEntry) {
   if (!queue.length) return false
   // Perturb the two trees independently so they do not trace the same edges.
   const weight = new Map()
-  for (const node of group) weight.set(node, 0.7 + random() * 0.65)
-  for (let i = 0; i < queue.length; i++) {
-    const node = queue[i],
-      state = node[channel]
-    for (const v of node.neighbors) {
-      const cost = state.cost + node.p.distanceTo(v.p) * weight.get(v)
-      if (cost >= (v[channel]?.cost ?? Infinity)) continue
-      v[channel] = { tip: state.tip, prev: node, cost }
-      queue.push(v)
+  for (const node of group) {
+    // Pial and coronary routes run superficially before penetrating;
+    // interlobar renal vessels approach the cortex from the sinus.
+    let factor = 1
+    if (id === 'brain' || id === 'heart') factor += Math.min(2, node.depth / 7)
+    if (id === 'kidney' && node.depth < 4) factor += 0.85
+    weight.set(node, factor * (0.86 + random() * 0.29))
+  }
+  // First assign drainage territories, then make it cheaper to extend
+  // existing trunks than to fan hundreds of long independent rays out
+  // from a single ring. Positive costs preserve acyclic backtracking.
+  const roots = queue.length
+  const delta = vec(),
+    incoming = vec()
+  for (let pass = 0; pass < 3; pass++) {
+    if (pass) {
+      queue.length = roots
+      for (const node of group) {
+        const branch = node[channel]
+        if (!branch?.prev) continue
+        for (let p = node; p[channel].prev; p = p[channel].prev) p[channel].load = (p[channel].load || 0) + 1
+      }
+      for (const node of group) {
+        const branch = node[channel]
+        if (!branch?.prev) continue
+        node.preferred = branch.prev
+        node.discount = 0.17 + 0.83 / Math.pow(branch.load, 0.54)
+        node[channel] = null
+      }
+    }
+    for (let i = 0; i < queue.length; i++) {
+      const node = queue[i],
+        state = node[channel]
+      if (state.prev) incoming.subVectors(node.p, state.prev.p).normalize()
+      for (const v of node.neighbors) {
+        if (v[channel]?.cost <= state.cost) continue
+        const d = delta.subVectors(v.p, node.p).length()
+        const turn = state.prev ? 1 - incoming.dot(delta) / d : 0
+        const trunk = pass && v.preferred === node ? v.discount : 1
+        const cost = state.cost + d * weight.get(v) * (node.bends?.has(v) ? 40 : trunk + 0.43 * turn)
+        if (cost >= (v[channel]?.cost ?? Infinity)) continue
+        v[channel] = { tip: state.tip, prev: node, cost }
+        queue.push(v)
+      }
     }
   }
   return true
 }
 
 function place(id, group, tips, random) {
-  const step = pitch[id]
+  const step = regionalBeds[id]?.pitch ?? pitch[id]
   const reach =
-    { brain: 28, bowel: 27, colon: 24, spinal: 12, uterus: 19, eyes: 12, kidney: 21, thymus: 18, ovary: 9 }[
-      id
-    ] || 23
+    regionalBeds[id]?.reach ??
+    ({
+      chestWall: 34,
+      brain: 28,
+      bowel: 27,
+      colon: 24,
+      spinal: 12,
+      uterus: 19,
+      eyes: 12,
+      kidney: 21,
+      thymus: 18,
+      ovary: 9,
+    }[id] ||
+      23)
   const channels = id === 'liver' ? ['A', 'H', 'V'] : ['A', 'V']
   for (const c of channels) {
     const candidates = tips.filter((t) => (t.type === 'H' && id !== 'liver' ? 'V' : t.type) === c)
-    if (!route(group, candidates, c, random, reach)) return []
+    if (!route(id, group, candidates, c, random, reach)) return []
   }
   const nodes = group.filter(
     (a) => usable(id, a.p) && a.normal.lengthSq() > 0.9 && channels.every((c) => a[c]),
@@ -113,13 +177,38 @@ function place(id, group, tips, random) {
     const j = Math.floor(random() * (i + 1))
     ;[nodes[i], nodes[j]] = [nodes[j], nodes[i]]
   }
-  // Seed each territory before thinning the remaining surface.
+  // Retain the roots of every tree at all levels of detail.
   nodes.sort((a, b) => Number(channels.some((c) => !b[c].prev)) - Number(channels.some((c) => !a[c].prev)))
   const sites = []
+  const limit =
+    {
+      chestWall: 320,
+      arm: 2040,
+      leg: 2880,
+      liver: 700,
+      brain: 900,
+      heart: 540,
+      kidney: 300,
+      hindbrain: 220,
+      thyroid: 150,
+      pancreas: 455,
+      spleen: 315,
+      pituitary: 72,
+      adrenal: 118,
+      thymus: 65,
+      ovary: 95,
+      prostate: 118,
+      tongue: 240,
+    }[id] ?? Infinity
   for (const node of nodes) {
+    if (sites.length >= limit) break
+    if (node.usable === false && channels.every((c) => node[c].prev)) continue
+    const spacing = node.distal ? (id === 'arm' ? 5.8 : 7.4) : step
     if (
       channels.every((c) => node[c].prev) &&
-      sites.some((s) => s.node.p.distanceToSquared(node.p) < step ** 2)
+      (sites.some((s) => s.node.p.distanceToSquared(node.p) < spacing ** 2) ||
+        (id === 'kidney' && node.depth > 6.5) ||
+        (id === 'brain' && node.depth > 11 && random() < 0.56))
     )
       continue
     const rank = channels.some((c) => !node[c].prev) ? 0 : random()
@@ -136,14 +225,26 @@ function place(id, group, tips, random) {
   }
   return sites
 }
-function bake(id, meshes, tips) {
-  const random = unit(389 + Object.keys(perfusion).indexOf(id))
+function bake(id, meshes, tips, bounds) {
+  const random = unit(389 + ids.indexOf(id))
   const jitter = (r) => (random() * 2 - 1) * r
-  const groups = surface(id, meshes).slice(0, components[id] || 1)
-  if (id === 'heart') {
-    // Keep paths below the great vessels, away from the caval sleeve.
-    for (const v of groups[0])
-      for (const w of v.neighbors) if (w.p.y > 8 || (!usable(id, w.p) && w.p.y < 0)) v.neighbors.delete(w)
+  let groups
+  if (regionalBeds[id]) {
+    groups = regionalBeds[id].levels
+      ? subcutaneous(id, bounds, random, regionalBeds[id].step)
+      : limbGroups(id, bounds, random)
+  } else {
+    groups = surface(id, meshes)
+    bounds = envelope(groups, id !== 'heart' && id !== 'prostate')
+    groups = groups.slice(0, components[id] || 1)
+    groups = groups.map((g) => (solid[id] ? interior(id, g, random) : wallGroup(id, g, bounds)))
+    if (solid[id]) {
+      for (const g of groups)
+        for (const node of g) {
+          node.free = bounds.clearance(node.p)
+          node.usable = node.free > 0.27 * node.spacing
+        }
+    }
   }
   // Continue the lower mesenteric fan behind the pelvic ileal loops. Only
   // use these arcades for loops without a closer existing mesenteric ring.
@@ -166,10 +267,16 @@ function bake(id, meshes, tips) {
   // Assign a tip to its own surface component. A disconnected coil
   // can take a short side branch from the closest mesenteric ring.
   for (const tip of tips) {
+    if (regionalBeds[id]) continue
     tip.distance = groups.map((g) => g.reduce((d, n) => Math.min(d, tip.p.distanceTo(n.p)), Infinity))
     tip.nearest = tip.distance.indexOf(Math.min(...tip.distance))
   }
   const sites = groups.flatMap((g, i) => {
+    if (regionalBeds[id]) {
+      if (!g.length) return []
+      const local = tips.filter((t) => t.p.x * g[0].p.x > 0 && (id !== 'arm' || Math.abs(t.p.x) > 157))
+      return place(id, g, local, random)
+    }
     const local = tips.filter((t) => t.nearest === i && !t.optional)
     for (const arterial of [true, false]) {
       const match = (t) => (t.type === 'A') === arterial
@@ -183,10 +290,8 @@ function bake(id, meshes, tips) {
   assert(sites.length, 'No sites at ' + id)
   const nodes = [],
     edges = []
-  const heart = id === 'heart',
-    liver = id === 'liver',
-    kidney = id === 'kidney'
-  const step = pitch[id]
+  const heart = id === 'heart'
+  const step = regionalBeds[id]?.pitch ?? pitch[id]
   const width = Math.min(1, step / 5)
   function add(p, at, r, progress, delay) {
     const index = nodes.length
@@ -195,6 +300,33 @@ function bake(id, meshes, tips) {
   }
   function link(a, b, rank, portal = false) {
     edges.push({ a, b, rank, portal })
+  }
+  // Continue the cardiac branches along the same moving coronary
+  // grooves. Share each branch vertex rather than overlaying a line.
+  if (heart) {
+    for (const track of [...coronaryTracks, ...coronaryBranches]) {
+      const first = tips[track.find(Number.isInteger)]
+      const venous = first.type === 'V'
+      const side = Number.isInteger(track[0])
+      let prev,
+        arc = 0
+      for (const [i, point] of track.entries()) {
+        const fork = Number.isInteger(point) ? tips[point] : null
+        if (side && i === 0) {
+          prev = fork.index
+          arc = Math.abs(nodes[prev].delay[0]) * 92
+          continue
+        }
+        const p = fork ? fork.p : vec(...point)
+        if (prev != null) arc += nodes[prev].p.distanceTo(p)
+        const phase = (venous ? -arc : arc) / 92
+        const radius = lerp(side ? 0.86 : venous ? 1.47 : 1.52, side ? 0.26 : 0.58, i / (track.length - 1))
+        const index = add(p, first, radius, venous ? 2 : -1, [phase, phase])
+        if (fork) fork.index = index
+        if (prev != null) link(venous ? index : prev, venous ? prev : index, 0)
+        prev = index
+      }
+    }
   }
   // Follow the signed wave at the registered ring, in both normal and
   // supply tracing mode. Flow along a vein runs towards its root.
@@ -206,7 +338,13 @@ function bake(id, meshes, tips) {
       sign = drain ? -1 : 1
     if (tip.index == null) {
       const phase = heart ? [0, (-sign * tip.p.y) / 23] : [tip.arc / tip.period, tip.arc / 55]
-      tip.index = add(tip.root?.p || tip.p, tip, Math.min(0.58, tip.radius), drain ? 2 : -1, phase)
+      tip.index = add(
+        tip.root?.p || tip.p,
+        tip,
+        Math.min(1.14, tip.radius * (tip.optional ? (id === 'chestWall' ? 0.66 : 0.4) : 1)),
+        drain ? 2 : -1,
+        phase,
+      )
     }
     let parent = prev ? stem(prev, c) : tip.index
     if (!prev && tip.root) {
@@ -239,140 +377,108 @@ function bake(id, meshes, tips) {
     const base = nodes[parent]
     const dir = vec().subVectors(node.p, base.p).normalize()
     const side = vec().crossVectors(dir, node.normal)
-    const inset = (c === 'A' ? 0.21 : c === 'H' ? 0.09 : 0.15) * step
+    const inset = node.depth ? 0 : (c === 'A' ? 0.24 : 0.35) * node.wall
     const p = node.p
       .clone()
       .addScaledVector(node.normal, -inset)
-      .addScaledVector(side, jitter(0.075) * step)
+      .addScaledVector(
+        side,
+        node.depth ? jitter(0.2) * Math.min(node.depth, node.spacing) : jitter(0.13) * node.wall,
+      )
+    // Separate inflow and outflow even when the two trees
+    // share a lattice edge. Check both the trunk and the next fork.
+    if (regionalBeds[id]) {
+      const axis = vec().crossVectors(node.normal, node.axis).normalize()
+      p.copy(node.p).addScaledVector(axis, sign * Math.min(0.72, node.depth * 0.22))
+      if (
+        !bounds.clear(base.p, p) ||
+        [...node.neighbors].some((b) => b[c]?.prev === node && b[c].count && !bounds.clear(p, b.p))
+      )
+        p.copy(node.p)
+    }
+    if (!node.depth && (!bounds.clear(p, node.center) || (prev && !bounds.clear(base.p, p))))
+      p.copy(node.center)
     const start = base.p.distanceTo(p)
-    const r = Math.min(base.r, width * (0.074 + 0.056 * Math.cbrt(count)))
+    const growth = id === 'chestWall' ? 1.7 : regionalBeds[id] ? 1.39 : 1.16
+    const r = Math.min(base.r, width * growth * ((drain ? 0.101 : 0.093) * Math.pow(count, 0.385) + 0.019))
     const delay = base.delay.map((phase, i) => phase + (sign * start) / (i ? 55 : tip.period))
-    const progress = (drain ? 1 : 0) - sign * Math.max(0.02, Math.min(0.95, (r / 0.58) * 0.9))
+    const progress = (drain ? 1 : 0) - sign * Math.max(0.02, Math.min(0.95, (r / 1.22) * 0.9))
     state.index = add(p, node, r, progress, delay)
     link(drain ? state.index : parent, drain ? parent : state.index, rank, c === 'H')
     return state.index
   }
-  function field({ node, rank }) {
+  const fields = []
+  for (const { node, rank } of sites) {
     const input = stem(node, 'A'),
       output = stem(node, 'V')
-    const portal = liver ? stem(node, 'H') : null
-    const muscle = heart || id === 'diaphragm'
-    const n = node.normal
-    const axis = heart
-      ? vec(0.46, -1, 0.18)
-      : ['food', 'ureter', 'spinal', 'trachea'].includes(id)
-        ? vec(0, 1, 0)
-        : vec(jitter(1), jitter(1), jitter(1))
-    let u = axis.projectOnPlane(n).normalize()
-    if (u.lengthSq() < 0.5) u = vec(1, 0, 0).projectOnPlane(n).normalize()
-    const w = vec().crossVectors(n, u).normalize()
-    const size = step * (0.43 + jitter(0.078)) * (id === 'trachea' && node.p.y < 1330 ? 0.58 : 1)
+    const portal = id === 'liver' ? stem(node, 'H') : null
     const start = nodes[input].delay.map((t) => t + 0.08)
     const end = nodes[output].delay.map((t, i) => t - 0.08 + Math.ceil(start[i] + 0.52 - (t - 0.08)))
-    // Coordinates on a small tangent patch, set back from the outer surface.
-    function bead(x, y, t, z = 0, r = 0.05) {
-      const p = node.p
-        .clone()
-        .addScaledVector(u, size * x)
-        .addScaledVector(w, size * y)
-      p.addScaledVector(n, -size * (0.32 + 0.14 * (x * x + y * y) + z))
-      return add(
-        p,
-        node,
-        r * width,
-        t,
-        start.map((v, i) => lerp(v, end[i], t)),
-      )
-    }
-    const first = bead(-1, 0, 0, 0, 0.074)
-    link(input, first, rank)
-    if (liver) link(portal, first, rank, true)
-    let previous = [first]
-    function row(next) {
-      for (let j = 0; j < previous.length; j++) {
-        link(previous[j], next[Math.min(j, next.length - 1)], rank)
-        const k = j + Math.sign(next.length - previous.length)
-        if (k !== j && k >= 0 && k < next.length) link(previous[j], next[k], rank)
+    const firstNode = nodes.length,
+      firstEdge = edges.length
+    exchange(
+      id,
+      node,
+      step,
+      jitter,
+      (p, t, r) =>
+        add(
+          p,
+          node,
+          r * width,
+          t,
+          start.map((v, i) => lerp(v, end[i], t)),
+        ),
+      (a, b) => link(a, b, rank),
+      input,
+      output,
+      portal,
+      (first) => link(portal, first, rank, true),
+    )
+    if (
+      regionalBeds[id] ||
+      ['heart', 'brain', 'tongue', 'hindbrain', 'liver', 'pancreas', 'thyroid', 'prostate'].includes(id)
+    ) {
+      const port = (t) => {
+        let best = firstNode
+        for (let i = firstNode; i < nodes.length; i++)
+          if (Math.abs(nodes[i].progress - t) < Math.abs(nodes[best].progress - t)) best = i
+        return best
       }
-      previous = next
+      fields.push({ node, rank, channels: 0, early: port(0.205), late: port(0.795) })
     }
-    if (kidney) {
-      // A tuft, one efferent arteriole and a second peritubular bed in series.
-      for (let i = 1; i <= 3; i++)
-        row(
-          [-1, 1].map((s) =>
-            bead(-0.86 + 0.14 * i, s * (0.23 + jitter(0.1)), i * 0.044, 0.2 * Math.sin(i * 2 + s)),
-          ),
-        )
-      row([bead(-0.38, 0, 0.16)])
-      row([bead(-0.21, 0.06, 0.21, 0, 0.068)])
-    }
-    if (liver) {
-      // A periportal inlet divides into sinusoids converging on a central venule.
-      for (let i = 1; i <= 4; i++)
-        row(
-          Array.from({ length: Math.min(3, i + 1) }, (_, j) =>
-            bead(
-              -1 + i * 0.4,
-              (j - Math.min(2, i) / 2) * (1.02 - i * 0.18) + jitter(0.09),
-              i * 0.2,
-              jitter(0.12),
-              0.07,
-            ),
-          ),
-        )
-    } else {
-      const counts = muscle ? [2, 3, 3, 3, 2] : [2, 3, 2, 3, 2]
-      for (const [i, count] of counts.entries()) {
-        const f = (i + 1) / 6
-        const x = lerp(kidney ? -0.21 : -1, 1, f)
-        row(
-          Array.from({ length: count }, (_, j) =>
-            bead(
-              x + jitter(0.058),
-              (j - (count - 1) / 2) * (muscle ? 0.305 : 0.55) + jitter(muscle ? 0.038 : 0.124),
-              lerp(kidney ? 0.21 : 0, 1, f),
-              jitter(0.086),
-            ),
-          ),
-        )
+    // Reduce only the local patch at a bend, preserving every strand
+    // and its junctions. Do this before smoothing the larger feeders.
+    const pivot = node.center ?? node.p
+    const check = () => {
+      for (let i = firstEdge; i < edges.length; i++) {
+        const { a, b } = edges[i]
+        if (a < firstNode || b < firstNode) continue
+        if (!bounds.clear(nodes[a].p, nodes[b].p)) return false
       }
+      for (let i = firstNode; i < nodes.length; i++) if (!bounds.clear(pivot, nodes[i].p)) return false
+      return true
     }
-    const last = bead(1, 0, 1, 0, 0.078)
-    row([last])
-    link(last, output, rank)
+    if (!regionalBeds[id] || regionalBeds[id].levels) {
+      for (let j = 0; j < 22 && !check(); j++)
+        for (let i = firstNode; i < nodes.length; i++) nodes[i].p.lerp(pivot, 0.23)
+    }
   }
-  // Keep at least one complete path per supplied territory visible from afar.
-  for (const s of sites) field(s)
-  assert(nodes.length < 65536)
-  // Round single-path bends without moving junctions or endpoints. Original
-  // field positions constrain the smoothing near a fold or small duct.
-  const incoming = nodes.map(() => []),
-    outgoing = nodes.map(() => [])
-  for (const { a, b } of edges) {
-    incoming[b].push(a)
-    outgoing[a].push(b)
-  }
-  const smooth = nodes.map(({ p }, i) => {
-    if (incoming[i].length !== 1 || outgoing[i].length !== 1) return p
-    const prev = nodes[incoming[i][0]].p,
-      next = nodes[outgoing[i][0]].p
-    const delta = prev.clone().lerp(next, 0.5).sub(p).multiplyScalar(0.53)
-    return p.clone().add(delta.clampLength(0, Math.min(0.78, step * 0.105)))
-  })
-  for (const [i, n] of nodes.entries()) n.p = smooth[i]
-  const coverage = tips.filter((t) => !t.optional && t.index != null).length
+  refineTrees(nodes, edges, bounds, step, add)
+  anastomose(fields, nodes, bounds, step, random, add, link)
+  const ys = nodes.map((n) => n.p.y)
+  const coverage = tips.filter((t) => (regionalBeds[id] || !t.optional) && t.index != null).length
   console.log(
     id,
     sites.length,
     'fields',
     edges.length,
     'segments',
-    coverage + '/' + tips.filter((t) => !t.optional).length,
+    coverage + '/' + tips.filter((t) => regionalBeds[id] || !t.optional).length,
     'tips',
     'range',
-    Math.round(Math.min(...nodes.map((n) => n.p.y))),
-    Math.round(Math.max(...nodes.map((n) => n.p.y))),
+    Math.round(ys.reduce((a, b) => Math.min(a, b))),
+    Math.round(ys.reduce((a, b) => Math.max(a, b))),
   )
   edges.sort((a, b) => a.rank - b.rank)
   return { nodes, edges }
@@ -383,24 +489,30 @@ function bake(id, meshes, tips) {
 const { meshes, vessels } = await sources()
 const index = {},
   buffers = []
-for (const id of Object.keys(perfusion)) {
+const ids = [...Object.keys(perfusion), ...Object.keys(regionalBeds)]
+let bounds
+for (const id of ids) {
   if (id === 'lung') continue
+  if (regionalBeds[id]) bounds ??= await limbBoundary()
   const parts = meshes(id)
   const tips = terminals(id, vessels)
-  const { nodes, edges } = bake(id, parts, tips)
-  const breath = nodes.some((n) => n.at.breath.lengthSq() > 0)
-  const wave = !!parts[0].geometry.attributes.contraction
+  const { nodes, edges } = bake(id, parts, tips, id === 'chestWall' ? chestBoundary(bounds, meshes) : bounds)
+  const breath = nodes.some((n) => n.at.breath?.lengthSq() > 0)
+  const wave = !!parts[0]?.geometry.attributes.contraction
   const stride = 7 + (breath ? 3 : 0) + (wave ? 4 : 0)
-  const data = new Int16Array(stride * nodes.length + 3 * edges.length)
+  const data = new Int16Array(stride * nodes.length)
+  const wide = nodes.length > 65535
+  const indices = new (wide ? Uint32Array : Uint16Array)(3 * edges.length)
   let i = 0
   function put(x, k) {
     const value = Math.round(x * k)
     assert(value >= -32768 && value <= 32767, id + ' overflow ' + value)
     data[i++] = value
   }
+  const origin = regionalBeds[id]?.origin ?? (id === 'heart' ? 0 : 1240)
   for (const { p, at, r, progress, delay } of nodes) {
     put(p.x, 64)
-    put(p.y - (id === 'heart' ? 0 : 1240), 64)
+    put(p.y - origin, 64)
     put(p.z, 64)
     put(progress, 12000)
     put(r, 10000)
@@ -411,14 +523,15 @@ for (const id of Object.keys(perfusion)) {
       put(at.phase || 0, 8192)
     }
   }
-  for (const { a, b, rank, portal } of edges) {
-    data[i++] = a
-    data[i++] = b
-    data[i++] = Math.round(rank * 32767) | (portal ? 32768 : 0)
-  }
   assert.equal(i, data.length)
-  index[id] = { count: nodes.length, segments: edges.length, breath, wave }
-  buffers.push(Buffer.from(data.buffer))
+  i = 0
+  for (const { a, b, rank, portal } of edges) {
+    indices[i++] = a
+    indices[i++] = b
+    indices[i++] = Math.round(rank * 32767) | (portal ? 32768 : 0)
+  }
+  index[id] = { count: nodes.length, segments: edges.length, breath, wave, origin, wide }
+  buffers.push(Buffer.from(data.buffer), Buffer.from(indices.buffer))
 }
 const header = Buffer.from(JSON.stringify(index))
 const size = Buffer.alloc(4)

@@ -184,7 +184,7 @@ function add(a, p, b, q, field, r0 = 0.048, r1 = 0.048) {
     field.outflow * 64,
   ])
 }
-function fan(start, ends, phase, direction, tip) {
+function fan(start, ends, phase, direction, tip, parentAxis) {
   const field = ends.map((p) => sitesByEnd.get(p)).reduce((a, b) => (a.rank < b.rank ? a : b))
   const fraction = ends.length / tip.targets.length
   const radius = (p) =>
@@ -196,44 +196,62 @@ function fan(start, ends, phase, direction, tip) {
           Math.pow(Math.abs(p - (direction > 0 ? 0 : 1)), 0.58)
   function branch(end, value) {
     const length = start.distanceTo(end)
-    const count = Math.ceil(length / 3.2)
-    const bend = axis().multiplyScalar(Math.min(2.4, length * 0.135))
-    const twist = axis().multiplyScalar(Math.min(0.9, length * 0.055))
+    const count = Math.max(3, Math.ceil(length / 2.2))
+    const turn = end.clone().sub(start).normalize()
+    const incoming = parentAxis ? parentAxis.clone().lerp(turn, 0.55).normalize() : turn
+    const bend = axis()
+      .projectOnPlane(turn)
+      .multiplyScalar(Math.min(3.7, length * 0.18))
+    const curve = new T.CubicBezierCurve3(
+      start,
+      start.clone().addScaledVector(incoming, length * 0.38),
+      end
+        .clone()
+        .addScaledVector(turn, -0.36 * length)
+        .add(bend),
+      end,
+    )
     const pts = [start]
-    // Keep short segments even where a curved path would exit the lung.
-    // Long chords cut across the surface as the chest expands.
-    for (const weight of [1, 0.42, 0.12, 0]) {
+    // Match the parent tangent, reducing curvature near a fissure. Fall
+    // back to a pre-validated chord only when the curved path cannot fit.
+    for (const weight of [1, 0.55, 0.2, 0]) {
       pts.length = 1
       for (let j = 1; j < count; j++) {
         const t = j / count
-        const next = start
-          .clone()
-          .lerp(end, t)
-          .addScaledVector(bend, weight * Math.sin(Math.PI * t))
-          .addScaledVector(twist, weight * Math.sin(2 * Math.PI * t))
+        const next = start.clone().lerp(end, t).lerp(curve.getPoint(t), weight)
         if (weight && !clear(pts.at(-1), next)) break
         pts.push(next)
       }
       if (pts.length === count && clear(pts.at(-1), end)) break
     }
     pts.push(end)
+    const startRadius = phase === -1 || phase === 2 ? tip.radius : radius(phase)
     for (let i = 1; i < pts.length; i++) {
       const p = T.MathUtils.lerp(phase, value, (i - 1) / (pts.length - 1)),
         q = T.MathUtils.lerp(phase, value, i / (pts.length - 1))
-      if (direction > 0) add(pts[i - 1], p, pts[i], q, field, radius(p), radius(q))
-      else add(pts[i], q, pts[i - 1], p, field, radius(q), radius(p))
+      if (direction > 0) add(pts[i - 1], p, pts[i], q, field, i === 1 ? startRadius : radius(p), radius(q))
+      else add(pts[i], q, pts[i - 1], p, field, radius(q), i === 1 ? startRadius : radius(p))
     }
   }
   if (ends.length === 1) return branch(ends[0], direction > 0 ? 0 : 1)
   const center = ends.reduce((c, p) => c.add(p), v()).divideScalar(ends.length)
-  const extent = new T.Box3().setFromPoints(ends).getSize(v())
-  const key = extent.x > extent.y && extent.x > extent.z ? 'x' : extent.y > extent.z ? 'y' : 'z'
-  ends.sort((a, b) => a[key] - b[key])
+  // Split along the principal direction of these particular targets,
+  // not a fixed frontal/sagittal plane. Stagger the split as it fans out.
+  const principal = axis()
+  for (let pass = 0; pass < 5; pass++) {
+    const sum = v()
+    for (const p of ends) {
+      const d = p.clone().sub(center)
+      sum.addScaledVector(d, d.dot(principal))
+    }
+    principal.copy(sum.normalize())
+  }
+  ends.sort((a, b) => a.dot(principal) - b.dot(principal))
   let next = start,
     level = phase
   // Fork in the common interior. Never bridge across a fissure or the
   // concave cardiac notch simply because two targets are nearby in 3-D.
-  for (const fraction of [0.48, 0.29, 0.15]) {
+  for (const fraction of [0.46 + jitter(0.09), 0.27, 0.15]) {
     const trial = start.clone().lerp(center, fraction).addScaledVector(axis(), 1.2)
     if (
       trial.distanceTo(start) < 1 ||
@@ -247,9 +265,10 @@ function fan(start, ends, phase, direction, tip) {
     branch(next, level)
     break
   }
-  const i = Math.floor(ends.length / 2)
-  fan(next, ends.slice(0, i), level, direction, tip)
-  fan(next, ends.slice(i), level, direction, tip)
+  const i = T.MathUtils.clamp(Math.round(ends.length * (0.5 + jitter(0.115))), 1, ends.length - 1)
+  const tangent = next === start ? parentAxis : next.clone().sub(start).normalize()
+  fan(next, ends.slice(0, i), level, direction, tip, tangent)
+  fan(next, ends.slice(i), level, direction, tip, tangent)
 }
 for (const t of intake) fan(t.pos, t.targets, -1, 1, t)
 for (const t of drain) fan(t.pos, t.targets, 2, -1, t)
@@ -296,21 +315,38 @@ for (const field of live) {
     continue
   }
   const { point, a, b } = field
-  let last = [a]
-  for (let i = 1; i <= 6; i++) {
-    const t = i / 6,
-      count = [1, 2, 3, 4, 3, 2, 1][i]
-    const row =
-      i === 6
-        ? [b]
-        : Array.from({ length: count }, (_, j) =>
-            point(1.72 * (t - 0.5) + jitter(0.127), 0.44 * (j - (count - 1) / 2) + jitter(0.104)),
-          )
-    for (let j = 0; j < last.length; j++)
-      for (const k of [j, j + Math.sign(row.length - last.length)]) {
-        if (row[k]) add(last[j], (i - 1) / 6, row[k], t, field)
+  // Curved septal channels split and reconverge around air spaces. Vary
+  // the opening, number of channels and cross-links from field to field.
+  const strands = 3 + Number(random() > 0.36)
+  const width = 0.62 + jitter(0.12),
+    shift = jitter(0.16)
+  const inlet = point(-0.69, shift),
+    outlet = point(0.69, -shift)
+  add(a, 0, inlet, 0.09, field, 0.069, 0.059)
+  add(outlet, 0.91, b, 1, field, 0.059, 0.069)
+  let last
+  for (let j = 0; j < strands; j++) {
+    const y = (2 * j) / (strands - 1) - 1
+    const phase = random() * Math.PI * 2
+    const strand = [{ p: inlet, t: 0.09, r: 0.059 }]
+    for (let k = 1; k <= 5; k++) {
+      const u = (k + jitter(0.22)) / 6
+      const p = point(
+        -0.7 * Math.cos(Math.PI * u) + jitter(0.047),
+        width * y * Math.sin(Math.PI * u) + 0.067 * Math.sin(7 * u + phase) + shift * (1 - 2 * u),
+      )
+      strand.push({ p, t: 0.09 + 0.82 * u, r: 0.038 + jitter(0.005) })
+    }
+    strand.push({ p: outlet, t: 0.91, r: 0.059 })
+    const join = (q, r) => add(q.p, q.t, r.p, r.t, field, q.r, r.r)
+    for (let k = 0; k < 6; k++) join(strand[k], strand[k + 1])
+    if (last) {
+      for (const k of random() < 0.48 ? [1, 4] : [2 + Number(random() > 0.5)]) {
+        if (random() > 0.5) join(last[k], strand[k + 1])
+        else join(strand[k], last[k + 1])
       }
-    last = row
+    }
+    last = strand
   }
 }
 // Signed 16-bit fixed point, centring Y at chest height. 1/128 mm steps

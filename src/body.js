@@ -311,6 +311,21 @@ export class Body {
     if (!this.located || !(id === 'lung' ? this.network.plexus : this.network.beds?.data[id])) return 0
     return includesBed(this, id) ? (layers.capillaries * layers.vascular) / 10000 : 0
   }
+  get canStyleVessels() {
+    return (
+      this.vascularView &&
+      this.state.mode === 0 &&
+      !this.state.focus &&
+      (this.view === 'full' || this.view === 'torso') &&
+      this.state.layers.vascular > 0
+    )
+  }
+  get arterialFocus() {
+    return this.canStyleVessels && this.state.vesselStyle === 'arteries'
+  }
+  get cast() {
+    return this.canStyleVessels && this.state.vesselStyle === 'cast'
+  }
   get vascularView() {
     return this.state.xray === 'vessels'
   }
@@ -377,7 +392,7 @@ export class Body {
       if (mask) {
         const layer = key === 'skull' ? 'bones' : outerLayers[key]
         let strength = layers[layer] / 100
-        if (cycle) strength = 0
+        if (cycle || this.cast) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
         else if (fadeOuter) {
           const jaw = key === 'skull' && oral
@@ -413,7 +428,8 @@ export class Body {
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
-    mesh.material.uniforms.coronary.value = this.network.organ === 'heart' || (id === 'heart' && bed > 0)
+    mesh.material.uniforms.castRoot.value = Number(this.cast)
+    mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed
     mesh.visible = detailed || inBody
     if (mesh.visible) {
       const model = this.hearts[detailed ? this.heartView : 'heart']
@@ -434,10 +450,12 @@ export class Body {
       if (cycle && id !== 'pulm') alpha -= 0.48 * (layers.capillaries / 100)
       if (!cycle && !detailed) {
         if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
-        if (this.vascularView && (!this.located || id === 'heart') && layers.capillaries) alpha = 0.46
         if (['aorta', 'cava'].includes(id)) alpha = 0.56
         if (this.vascularView && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
-        if (id === 'heart' && bed) alpha = 0.38
+        if (this.vascularView && !this.located && layers.capillaries) alpha = 0.76
+        if (id === 'heart' && bed) alpha = 0.76
+        if (this.arterialFocus) alpha = 0.96
+        if (this.cast) alpha = 0.83
         alpha *= layers.organs / 100
       }
       mesh.material.uniforms.alpha.value = alpha
@@ -626,7 +644,12 @@ export class Body {
         { name: '舌骨舌肌', point: this.landmark([-12, 1518, 32]), side: -1, study: 'tongueMuscles' },
       )
       if (this.nodes.skull.visible)
-        labels.push({ name: '舌骨', point: this.landmark([-6, 1498.5, 19]), side: -1, study: 'tongueMuscles' })
+        labels.push({
+          name: '舌骨',
+          point: this.landmark([-6, 1498.5, 19]),
+          side: -1,
+          study: 'tongueMuscles',
+        })
     }
     if (this.vascularView && this.state.layers.vascular && labels.length) {
       const pins = vesselPins(id, this.located).filter(

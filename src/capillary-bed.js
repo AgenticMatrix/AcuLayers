@@ -205,8 +205,13 @@ export function createBed(kind) {
     return { edges, roots, outlet, surface }
   }
 
-  // Alternating split and merge rows form an anastomosing sheet. Edge rows
-  // turn back into the mesh instead of ending blindly in tissue.
+  // A correlated drift gives neighbouring channels a common course.
+  // Stagger exchange junctions and vary their spacing across the sheet.
+  const lanes = Array.from({ length: 9 }, () => ({
+    shift: jitter(0.28),
+    phase: jitter(Math.PI),
+    swing: 0.12 + jitter(0.045),
+  }))
   const sections = mucosa ? 4 : lung ? 8 : muscle ? 6 : 5
   const pits = []
   let first, last
@@ -215,10 +220,15 @@ export function createBed(kind) {
     const p = col / (sections * 2)
     const count = (mucosa ? 6 : 8) + (muscle ? 0 : step % 2)
     const row = Array.from({ length: count }, (_, i) => {
-      const x = half * (p * 2 - 1) + jitter(muscle ? 5 : 2.4)
-      const y = (i - (count - 1) / 2) * gap + jitter(muscle ? 1.6 : 3.2) + 3 * sin(i * 4 + p * 8)
+      const { shift, phase, swing } = lanes[i]
+      const x = half * (p * 2 - 1) + (half / sections) * (0.42 * sin(phase + 4 * p) + jitter(0.19))
+      const y =
+        (i - (count - 1) / 2 + shift * 0.54 + swing * sin(phase + 8 * p)) * gap +
+        jitter(muscle ? 1 : 1.9) +
+        gap * (0.23 * sin(8 * p + i * 0.42) + 0.15 * sin(4 * p + phase))
+
       const pos = surface(x, y)
-      pos.z += jitter(renal ? 4 : lung ? 1.15 : 2.5)
+      pos.z += jitter(renal ? 3 : lung ? 1 : 1.65) + sin(phase + p * 7) * (muscle ? 4 : 1.8)
       return node(pos, radius + jitter(radius * 0.115), p)
     })
     if (mucosa && last?.length === row.length) {
@@ -234,17 +244,39 @@ export function createBed(kind) {
     }
     if (!last) first = row
     else {
-      for (let i = 0; i < last.length; i++) {
-        const a = last[i]
-        const link = (b) => {
-          if (!b) return
-          const mid = a.pos.clone().lerp(b.pos, 0.5)
-          mid.add(v(jitter(0.7), jitter(0.85), jitter(0.72)))
-          join(a, b, [mid])
+      const joinLane = (a, b, cross = false) => {
+        const dir = b.pos.clone().sub(a.pos)
+        const mid = a.pos.clone().lerp(b.pos, 0.5)
+        // Bow out around a crypt, with a little tortuosity along a
+        // fibre and a transverse turn on a communicating vessel.
+        if (mucosa && !cross) {
+          mid.x += dir.y * 0.085
+          mid.y -= dir.x * 0.085
         }
-        link(row[i])
-        if (row.length !== last.length) link(row[i + Math.sign(row.length - last.length)])
-        else if (muscle && i % 3 === col % 3) link(row[i + (col % 2 ? 1 : -1)])
+        mid.add(v(jitter(0.92), jitter(0.92), jitter(0.84)))
+        const turn = dir.clone().multiplyScalar(0.26)
+        if (cross && muscle) turn.y *= 1.48
+        else if (muscle) {
+          turn.y *= 0.69
+          turn.z *= 0.8
+        }
+        const c = a.pos.clone().add(turn).lerp(mid, 0.19)
+        const d = b.pos.clone().sub(turn).lerp(mid, 0.17)
+        join(a, b, [c, mid, d])
+      }
+      for (let i = 0; i < Math.min(last.length, row.length); i++) joinLane(last[i], row[i])
+      if (last.length !== row.length) {
+        const growing = row.length > last.length
+        for (let i = 0; i < Math.min(last.length, row.length); i++) {
+          if (i < Math.min(last.length, row.length) - 1 && jitter(1) > (lung ? 0.56 : renal ? 0.22 : 0.06))
+            continue
+          joinLane(last[i + Number(!growing)], row[i + Number(growing)], true)
+        }
+      } else if (muscle) {
+        // Isolated transverse bridges between otherwise parallel fibres.
+        const j = Math.floor((jitter(0.499) + 0.5) * (row.length - 1))
+        if (jitter(1) > 0.0) joinLane(last[j], row[j + 1], true)
+        else joinLane(last[j + 1], row[j], true)
       }
     }
     last = row
@@ -286,7 +318,7 @@ export function createBed(kind) {
   function feed(root, leaves, reverse) {
     const pair = (group) => {
       if (group.length === 1) return group[0]
-      const mid = group.length / 2
+      const mid = Math.floor(group.length / 2 + (group.length > 4 ? jitter(0.95) : 0))
       const a = pair(group.slice(0, mid)),
         b = pair(group.slice(mid))
       const pos = a.pos
@@ -294,13 +326,16 @@ export function createBed(kind) {
         .lerp(b.pos, 0.5)
         .lerp(root.pos, group.length === 8 ? 0.43 : 0.25)
       pos.add(v(jitter(3), jitter(3), jitter(3)))
-      const parent = node(pos, radius * group.length ** 0.36, Number(reverse))
+      const parent = node(pos, radius * group.length ** 0.32, Number(reverse))
       for (const child of [a, b]) {
-        const bend = parent.pos.clone().lerp(child.pos, 0.5)
-        bend.y += (child.pos.y - parent.pos.y) * 0.18
-        bend.z += jitter(2)
-        if (reverse) join(child, parent, [bend])
-        else join(parent, child, [bend])
+        const bend = parent.pos.clone().lerp(child.pos, 0.46)
+        bend.y += (child.pos.y - parent.pos.y) * 0.15
+        bend.z += jitter(2.5)
+        const lead = parent.pos.clone().lerp(child.pos, 0.22)
+        lead.y += 0.12 * (child.pos.y - parent.pos.y)
+        const exit = child.pos.clone().lerp(bend, 0.37)
+        if (reverse) join(child, parent, [exit, bend, lead])
+        else join(parent, child, [lead, bend, exit])
       }
       return parent
     }
@@ -316,7 +351,10 @@ export function createBed(kind) {
 export function bloodPaths(bed) {
   const forks = new Map()
   const paths = []
-  for (let i = 0; i < 32; i++) {
+  // Sparse cross-links may receive a cell only on the next pass through
+  // an upstream fork. Continue the schedule until all links were visited.
+  const visited = new Set()
+  for (let i = 0; i < 32 || (visited.size < bed.edges.length && i < 192); i++) {
     let at = bed.roots[bed.roots.length === 2 && i % 4 === 0 ? 1 : 0]
     const route = []
     while (at.next.length) {
@@ -325,6 +363,7 @@ export function bloodPaths(bed) {
       const branch = at.divisor ? Number(index % at.divisor !== 0) : index % at.next.length
       const edge = at.next[branch]
       route.push(edge)
+      visited.add(edge)
       at = edge.b
     }
     paths.push(route)

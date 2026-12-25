@@ -36,6 +36,17 @@ export function strandGeometry() {
   return g
 }
 
+function bedRegion(geometry) {
+  // Camera-relative depth within this organ, including rotated portraits.
+  if (!geometry.userData.region) {
+    const box = new T.Box3().setFromBufferAttribute(geometry.attributes.start)
+    const center = box.getCenter(new T.Vector3())
+    const extent = box.getSize(new T.Vector3())
+    geometry.userData.region = new T.Vector4(...center.toArray(), Math.max(4, Math.min(95, extent.z * 0.47)))
+  }
+  return geometry.userData.region
+}
+
 // Camera-facing strips around 3-D centre lines, with rounded junctions.
 // Width has a subpixel floor. Attenuate dense beds at whole-body scale.
 export function capillaryMesh(geometry, network, detail) {
@@ -54,6 +65,7 @@ export function capillaryMesh(geometry, network, detail) {
     side: T.DoubleSide,
     forceSinglePass: true,
     uniforms: {
+      region: { value: bedRegion(geometry) },
       clock: network.time,
       squeeze: network.beat,
       atrial: { value: 0 },
@@ -66,6 +78,7 @@ export function capillaryMesh(geometry, network, detail) {
       cutoff: { value: 1 },
       tracing: { value: 0 },
       castMode: { value: 0 },
+      arterial: { value: 0 },
     },
     vertexShader: `
       attribute vec4 start,finish;
@@ -93,7 +106,9 @@ export function capillaryMesh(geometry, network, detail) {
       attribute vec2 radii;
       uniform float tracing,castMode;
       uniform float excursion,pixel,cutoff;
-      varying vec2 uvLine;
+      uniform vec4 region;
+      varying vec2 uvLine, screenAxis;
+      varying float resolved;
       varying float extent,progress,thin,alphaScale,depth,delay;
       // Match the signed wave in vessels.js at each end. Unwrap through
       // the field so that a highlight always travels artery -> vein.
@@ -124,7 +139,8 @@ export function capillaryMesh(geometry, network, detail) {
         b=(modelViewMatrix*vec4(b,1.)).xyz;
         vec2 axis=b.xy-a.xy;
         float len=max(.00001,length(axis));
-        axis/=len;
+        axis=len>.00002 ? axis/len : vec2(1.,0.);
+        screenAxis=axis;
         float t=position.x;
         progress=mix(start.w,finish.w,t);
         thin=step(0.,start.w)*step(finish.w,1.);
@@ -136,11 +152,17 @@ export function capillaryMesh(geometry, network, detail) {
           visible=1.;
         #endif
         float r=mix(radii.x,radii.y,t);
-        float width=sqrt(r*r+pixel*pixel*mix(.52,.31,thin));
-        alphaScale=mix(.47,.85,smoothstep(.2,2.7,scale))*mix(1.,.64,thin)*visible;
-        if(branch.x<0.)alphaScale=thin>.5 ? .58 : .91;
-        // At high zoom individual strands no longer overlap as much.
-        alphaScale*=1.+thin*(1.-castMode)*mix(.14,.5,smoothstep(1.5,7.,scale));
+        // A subpixel vessel still contributes coverage but cannot be as
+        // bright as a resolved parent. Limit overlap of adjacent end caps.
+        float apparent=r*scale;
+        float trunk=smoothstep(.09,.52,r);
+        resolved=smoothstep(.22,1.55,apparent);
+        float width=sqrt(r*r*mix(1.29,1.58,castMode)+pixel*pixel*mix(.33,.49,trunk));
+        float coverage=mix(.22,.97,smoothstep(.015,.46,apparent+.24*trunk));
+        coverage*=mix(.54,1.,smoothstep(.08,.84,len/pixel));
+        alphaScale=visible*mix(coverage,max(coverage,.91),trunk);
+        if(thin>.5)alphaScale*=mix(.48,.98,smoothstep(2.,8.,scale));
+        if(branch.x<0.)alphaScale=max(alphaScale,thin>.5?.45:.87);
         vec3 pos=mix(a,b,t);
         pos.xy+=width*(axis*(2.*t-1.)+vec2(-axis.y,axis.x)*position.y);
         uvLine=vec2(mix(-1.,len/width+1.,t),position.y);
@@ -152,13 +174,14 @@ export function capillaryMesh(geometry, network, detail) {
         #else
           delay=flowPhase(progress);
         #endif
-        depth=(modelMatrix*vec4(mix(start.xyz,finish.xyz,t),1.)).z;
+        depth=(pos.z-(modelViewMatrix*vec4(region.xyz,1.)).z)/region.w;
         gl_Position=projectionMatrix*vec4(pos,1.);
       }`,
     fragmentShader: `
-      varying vec2 uvLine;
+      varying vec2 uvLine, screenAxis;
+      varying float resolved;
       varying float extent,progress,thin,alphaScale,depth,delay;
-      uniform float strength,clock,flow,tracing,castMode;
+      uniform float strength,clock,flow,tracing,castMode,arterial;
       uniform vec3 stage;
       #ifdef SYSTEMIC
         varying float portal;
@@ -169,8 +192,8 @@ export function capillaryMesh(geometry, network, detail) {
         float dist=length(vec2(x,uvLine.y));
         if(dist>1.)discard;
         float profile=sqrt(max(0.,1.-dist*dist));
-        vec3 cool=mix(vec3(.01,.6,1.),vec3(.08,.46,.96),smoothstep(0.,1.,-progress));
-        vec3 warm=mix(vec3(1.,.32,.33),vec3(.97,.24,.18),smoothstep(1.,2.,progress));
+        vec3 cool=mix(vec3(.19,.49,.89),vec3(.095,.265,.68),smoothstep(0.,1.,-progress));
+        vec3 warm=mix(vec3(.94,.235,.22),vec3(.76,.067,.058),smoothstep(1.,2.,progress));
         #ifdef SYSTEMIC
           float route=1.-smoothstep(.2,.8,progress);
           #ifdef HEPATIC
@@ -184,27 +207,66 @@ export function capillaryMesh(geometry, network, detail) {
         base+=vec3(.065,.01,.25)*4.*route*(1.-route);
         // Compensate for the translucent red tissue above the inflow side.
         float opacity=min(1.,alphaScale*(1.+.18*(1.-route)*(1.-castMode)));
-        base=mix(base,mix(vec3(.71,.085,.13),vec3(1.,.34,.25),smoothstep(-1.,1.6,progress)),castMode);
+
         float phase=fract(delay-clock*mix(1.2,.86,tracing));
         float bright=flow*(1.-smoothstep(.0,.16,abs(phase-mix(.206,.33,tracing))));
         float focusWeight=thin>.5?stage.y:(progress<0.?stage.x:stage.z);
         float weight=mix(1.,.23+.77*min(1.,focusWeight*2.5),tracing);
-        vec3 color=base*(.72+.35*profile)+.11*pow(profile,9.)+bright*vec3(.19,.16,.13);
-        color+=tracing*stage.y*thin*vec3(.12,.13,.01);
-        #ifdef SYSTEMIC
-          color*=mix(1.,mix(.62,1.07,smoothstep(-40.,40.,depth)),castMode);
-        #else
-          color*=mix(1.,mix(.48,1.06,smoothstep(-65.,62.,depth)),castMode);
+        vec2 side=vec2(-screenAxis.y,screenAxis.x)*uvLine.y;
+        vec3 normal=vec3(side,sqrt(max(0.,1.-uvLine.y*uvLine.y)));
+        float diffuse=max(0.,dot(normal,vec3(-.43,.66,.61)));
+        float glint=pow(max(0.,dot(normal,vec3(-.28,.36,.89))),32.);
+        float relief=mix(.98,.44+.73*diffuse+.16*profile,resolved);
+        vec3 color=base*relief+vec3(.37,.32,.31)*glint*resolved;
+        color+=bright*vec3(.17,.13,.11)+tracing*stage.y*thin*vec3(.12,.13,.01);
+        float nearSide=smoothstep(-.85,.86,depth);
+        color*=mix(.66,1.09,nearSide);
+        opacity*=mix(.57,1.,nearSide);
+        #ifdef CARDIAC
+          // Preserve the visible epicardial branches over the beating
+          // surface. Deeper networks emerge at close range or in the cast.
+          float surface=step(.999,abs(progress-.5)/1.5);
+          float muscle=mix(.12,.87,smoothstep(-.18,.95,depth));
+          float study=tracing*(1.-stage.x*stage.z);
+          opacity*=mix(mix(muscle*.85,1.,surface),1.,max(castMode,study));
+          color=mix(color,mix(vec3(.12,.26,.61),vec3(.63,.048,.041),route)*relief+.21*glint+.1*bright,surface*(1.-castMode)*(1.-study));
         #endif
-        gl_FragColor=vec4(color,(1.-smoothstep(.64,1.,dist))*opacity*strength*weight);
+        if(arterial>.5){
+          // Retain the inlet and the exchange field, progressively mute
+          // the return path without changing the graph or its flow.
+          float inlet=1.-smoothstep(.2,1.15,progress);
+          #ifdef SYSTEMIC
+            vec3 ink=vec3(.73,.055,.065);
+            if(portal>.5)inlet*=.14;
+          #else
+            vec3 ink=vec3(.17,.28,.81);
+          #endif
+          color=mix(color,ink*(relief+.06)+.23*glint+.08*bright,inlet);
+          opacity*=mix(.055,1.,inlet);
+        }
+        if(castMode>.5){
+          vec3 ink=mix(vec3(.64,.01,.092),vec3(.83,.022,.087),route);
+          color=ink*relief+vec3(.18,.08,.09)*glint*resolved+.055*bright;
+          opacity=min(1.,alphaScale*mix(.46,1.12,nearSide)*mix(1.,1.35,thin));
+        }
+        float edge=1.-smoothstep(mix(.45,.87,resolved),1.,dist);
+        gl_FragColor=vec4(color,edge*opacity*strength*weight);
       }`,
   })
   const mesh = new T.Mesh(geometry, mat)
-  mesh.frustumCulled = false
+  // The base quad has no relation to the anatomy. Cull whole regions
+  // against their actual bounds when the viewer zooms in.
+  if (organ) {
+    const box = new T.Box3().setFromBufferAttribute(geometry.attributes.start)
+    box.union(new T.Box3().setFromBufferAttribute(geometry.attributes.finish))
+    geometry.boundingSphere = box.expandByScalar(25).getBoundingSphere(new T.Sphere())
+  }
+  mesh.frustumCulled = !!organ
   mesh.renderOrder = detail ? 2 : 3
   mesh.name = organ ? organ + 'Plexus' : 'pulmonaryPlexus'
   mesh.onBeforeRender = () => {
     const g = mesh.geometry
+    mat.uniforms.region.value = bedRegion(g)
     const ranks = g.attributes.branch
     if (organ && detail) {
       g.instanceCount = ranks.count

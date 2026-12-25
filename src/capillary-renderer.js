@@ -1,6 +1,33 @@
 import * as T from 'three'
 import { lungWallTransition } from './capillary-bed.js'
 import { cardiacVertex } from './organ-motion.js'
+import { sexFor } from './female.js'
+
+// The inset and the in-body meshes must agree even while the capillary
+// slider is off (an open portrait can turn it back on).
+export function includesBed(body, organ) {
+  const { mode, id, focus, hidden, sex } = body.state
+  if (focus || (sexFor(organ) && sexFor(organ) !== sex)) return false
+  if (mode === 1) return organ === 'lung' ? id !== 'body' : id !== 'pulm'
+  const key = { lung: 'lungL', ovary: 'ovary_l' }[organ] || organ
+  return mode === 0 && !hidden.has(key) && (!body.located || organ === id)
+}
+
+export function bedOverview(body) {
+  const { mode, focus, layers } = body.state
+  return (
+    mode === 1 ||
+    (mode === 0 &&
+      !focus &&
+      !body.located &&
+      body.view !== 'face' &&
+      layers.vascular > 0 &&
+      (body.vascularView || layers.organs < 20))
+  )
+}
+
+// Every marked site must remain in the smallest visible set of paths.
+export const minimumBedRank = 0.025
 
 export function strandGeometry() {
   const g = new T.InstancedBufferGeometry()
@@ -36,6 +63,7 @@ export function capillaryMesh(geometry, network, detail) {
       excursion: { value: 0 },
       pixel: { value: 1 },
       strength: { value: 1 },
+      cutoff: { value: 1 },
       tracing: { value: 0 },
       castMode: { value: 0 },
     },
@@ -64,7 +92,7 @@ export function capillaryMesh(geometry, network, detail) {
       #endif
       attribute vec2 radii;
       uniform float tracing,castMode;
-      uniform float excursion,pixel;
+      uniform float excursion,pixel,cutoff;
       varying vec2 uvLine;
       varying float extent,progress,thin,alphaScale,depth,delay;
       // Match the signed wave in vessels.js at each end. Unwrap through
@@ -103,8 +131,7 @@ export function capillaryMesh(geometry, network, detail) {
         // At body scale several beds occupy one pixel. Reveal complete
         // paths in order, keeping both sides of a field equally readable.
         float scale=1./pixel;
-        float limit=.025+.975*smoothstep(.38,3.8,scale);
-        float visible=1.-smoothstep(limit,limit*1.56,branch.x);
+        float visible=1.-smoothstep(cutoff,cutoff*1.56,branch.x);
         #ifdef PORTRAIT
           visible=1.;
         #endif
@@ -176,5 +203,28 @@ export function capillaryMesh(geometry, network, detail) {
   mesh.frustumCulled = false
   mesh.renderOrder = detail ? 2 : 3
   mesh.name = organ ? organ + 'Plexus' : 'pulmonaryPlexus'
+  mesh.onBeforeRender = () => {
+    const g = mesh.geometry
+    const ranks = g.attributes.branch
+    if (organ && detail) {
+      g.instanceCount = ranks.count
+      return
+    }
+    // Preserve complete paths in the smaller, more sparsely sampled beds.
+    // Use the same cutoff for the draw range and its gradual fade in GLSL.
+    const scale = 1 / mat.uniforms.pixel.value
+    const floor = mesh.userData.rankFloor ?? minimumBedRank
+    const limit = T.MathUtils.lerp(floor, 1, T.MathUtils.smoothstep(scale, 0.38, 3.8))
+    mat.uniforms.cutoff.value = limit
+    if (!organ) return // Only the systemic strands are sorted by rank.
+    let lo = 0,
+      hi = ranks.count
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (ranks.getX(mid) < limit * 1.56) lo = mid + 1
+      else hi = mid
+    }
+    g.instanceCount = lo
+  }
   return mesh
 }

@@ -2,6 +2,7 @@ import * as T from 'three'
 import { material, oralBones, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
 import { Vasculature } from './vessels'
+import { includesBed } from './capillary-renderer'
 import { archFit, heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
@@ -303,6 +304,13 @@ export class Body {
   get located() {
     return this.view === 'local' && !this.state.focus && this.state.mode === 0
   }
+  // Only expose a bed belonging to the selected in-body organ. The isolated
+  // study, whole-body view and unrelated organs keep their own materials.
+  get locatedBed() {
+    const { id, layers } = this.state
+    if (!this.located || !(id === 'lung' ? this.network.plexus : this.network.beds?.data[id])) return 0
+    return includesBed(this, id) ? (layers.capillaries * layers.vascular) / 10000 : 0
+  }
   get vascularView() {
     return this.state.xray === 'vessels'
   }
@@ -351,6 +359,7 @@ export class Body {
     const cycle = mode === 1
     this.nodes.skin.material.uniforms.bronze.value = this.state.bronze && !cycle && !focus
     const fadeOuter = this.vascularView || (xray && this.located)
+    const bed = this.locatedBed
     const selected = lookup[id].parts
     const oral = this.located && id === 'tongue' && xray === 'organs' && layers.bones > 0
     this.hyoid.visible = oral
@@ -374,6 +383,10 @@ export class Body {
           const jaw = key === 'skull' && oral
           const fade = jaw ? 0.8 : layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
           strength *= this.vascularView ? fade * 0.6 : fade
+        } else if (bed) {
+          // Keep the user's layer values intact, including fully solid layers.
+          const reveal = bed * (1 - T.MathUtils.smoothstep(strength, 0.75, 1))
+          strength *= 1 - reveal * (layer === 'shell' ? 0.68 : 0.82)
         }
         m.visible = strength > 0
         mask.visible = m.visible && strength < 1
@@ -400,7 +413,7 @@ export class Body {
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
-    mesh.material.uniforms.coronary.value = this.network.organ === 'heart'
+    mesh.material.uniforms.coronary.value = this.network.organ === 'heart' || (id === 'heart' && bed > 0)
     mesh.visible = detailed || inBody
     if (mesh.visible) {
       const model = this.hearts[detailed ? this.heartView : 'heart']
@@ -418,18 +431,21 @@ export class Body {
       )
       if (this.female && !detailed) mesh.scale.fromArray(chestScale).multiplyScalar(heartScale)
       let alpha = 1
+      if (cycle && id !== 'pulm') alpha -= 0.48 * (layers.capillaries / 100)
       if (!cycle && !detailed) {
         if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
         if (this.vascularView && (!this.located || id === 'heart') && layers.capillaries) alpha = 0.46
         if (['aorta', 'cava'].includes(id)) alpha = 0.56
         if (this.vascularView && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
+        if (id === 'heart' && bed) alpha = 0.38
         alpha *= layers.organs / 100
       }
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.side = mesh.material.uniforms.alpha.value < 1 ? T.FrontSide : T.DoubleSide
       mesh.material.uniforms.glow.value = !detailed && id === 'heart' ? 0.28 : 0
       mesh.material.depthWrite = mesh.material.uniforms.alpha.value >= 0.85
-      mesh.renderOrder = !cycle && id === 'heart' ? 19 : 3
+      const overview = this.vascularView && !this.located && !focus && layers.capillaries
+      mesh.renderOrder = overview ? 6 : !cycle && id === 'heart' ? 19 : 3
       for (const key of [...lookup.heart.parts, 'topA', 'topV', 'pBase']) this.nodes[key].visible = false
     }
     if (this.study && focus && !cycle) {

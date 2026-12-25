@@ -332,6 +332,7 @@ export class Assembly {
     const cycle = mode === 1
     const anatomy = !focus && (mode === 0 || cycle)
     const selected = body.located
+    const bed = body.locatedBed
     const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.vascularView
     const active = new Set()
     this.animated.clear()
@@ -379,6 +380,9 @@ export class Assembly {
         if (on && name === 'lung' && layers.vascular) alpha = 0.32
         if (body.vascularView && anatomy)
           alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
+        // The selected surface is drawn over the terminal vessels. Keep its
+        // outline visible without painting over the network, even outside X-ray.
+        if (bed && highlight) alpha = 0.32
         if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         else alpha *= layers.organs / 100
         const mat = m.material

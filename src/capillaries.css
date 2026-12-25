@@ -452,14 +452,13 @@ button.cap-toggle[aria-checked='true'] {
   fill: #7efff4;
   stroke: none;
 }
-#cap-sample {
+#cap-card {
   position: absolute;
   pointer-events: auto;
   left: 3.5%;
   bottom: calc(var(--gap) + 80px);
-  width: clamp(132px, 25%, 224px);
+  width: clamp(194px, 25%, 224px);
   display: block;
-  padding: 10px 12px;
   background: radial-gradient(ellipse closest-side, #213b56, #0f243ce8 98%);
   border: 1px solid #55c3c69c;
   box-shadow: 0 8px 28px #010e2140;
@@ -467,8 +466,62 @@ button.cap-toggle[aria-checked='true'] {
   font-size: 13px;
   color: #d8fbff;
 }
-#cap-inset.overview #cap-sample {
-  bottom: clamp(90px, 24%, 230px);
+#cap-inset.overview #cap-card {
+  bottom: clamp(86px, 21%, 200px);
+}
+#cap-picker {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #55c3c640;
+  padding: 3px;
+  gap: 2px;
+  color: #78eadf;
+}
+#cap-picker button {
+  width: 29px;
+  height: 28px;
+}
+#cap-picker label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+#cap-picker select {
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  text-align: center;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  border: 0;
+  padding: 0 15px 0 2px;
+  background: none;
+  cursor: pointer;
+}
+#cap-picker select option {
+  color: #d8fbff;
+  background: #102944;
+}
+#cap-picker label > svg {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#cap-picker button,
+#cap-picker select {
+  border-radius: 8px;
+}
+#cap-picker :is(button, select):hover {
+  background: #1b4954;
+}
+#cap-sample {
+  display: block;
+  width: 100%;
+  border-radius: inherit;
+  padding: 9px 11px;
 }
 #cap-sample:hover {
   border-color: var(--aqua);
@@ -494,11 +547,20 @@ button.cap-toggle[aria-checked='true'] {
 }
 .cap-key b {
   font-size: 12px;
-  color: #adccff;
+  color: #ff9f95;
   font-weight: 500;
 }
 .cap-key b:last-child {
+  color: #adccff;
+}
+#cap-inset[data-subject='lung'] .cap-key b:first-child {
+  color: #adccff;
+}
+#cap-inset:is([data-subject='lung'], [data-subject='kidney']) .cap-key b:last-child {
   color: #ff9f95;
+}
+#cap-inset[data-subject='liver'] .cap-key b:first-child {
+  color: #cebeff;
 }
 .cap-key b:before {
   content: '';
@@ -507,14 +569,25 @@ button.cap-toggle[aria-checked='true'] {
   border-radius: 50%;
   background: currentColor;
 }
-@container (max-width:520px) {
-  #cap-sample {
+@container (max-width:690px) {
+  #cap-card {
     font-size: 11px;
-    padding: 7px;
     left: 2%;
-    width: 118px;
+    width: 146px;
     bottom: 85px;
     border-radius: 11px;
+  }
+  #cap-picker button {
+    width: 23px;
+  }
+  #cap-picker select {
+    padding-inline: 0 13px;
+  }
+  #cap-sample .cap-key {
+    gap: 2px;
+  }
+  #cap-sample {
+    padding: 6px;
   }
   #cap-sample .cap-key b {
     font-size: 10px;

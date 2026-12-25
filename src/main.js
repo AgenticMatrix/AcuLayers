@@ -542,6 +542,8 @@ function drawPins() {
     small = mobile()
   const live = mode === 2 ? micro.pins() : []
   const used = [[], []]
+  // Leave the lower left free for the selected organ's microcirculation card.
+  const insetTop = mode === 0 && body.located && !capillaries.inset.hidden ? $('#cap-card').offsetTop : h
   for (const { o, el, selected } of [...pinNodes].sort((a, b) => b.selected - a.selected)) {
     const pt =
       mode === 2
@@ -607,7 +609,7 @@ function drawPins() {
     if ((body.study && inStudy) || (!focus && mode === 0)) {
       const gap = small ? 33 : 41
       const minY = inStudy ? 74 : 80,
-        maxY = h - (small ? 135 : 93)
+        maxY = Math.min(h - (small ? 135 : 93), side < 0 ? insetTop - gap / 2 - 4 : h)
       let ideal = T.MathUtils.clamp(ty, minY, maxY)
       const slots = [ideal, ...cache.flatMap((v) => [v - gap, v + gap])]
       ty =
@@ -851,7 +853,10 @@ function setStrength(key, value) {
   invalidate()
   body.configure()
   if (!old || !value) info(true)
-  else createPins()
+  else {
+    if (key === 'organs') updateCapillaries()
+    createPins()
+  }
   layers()
 }
 let lastJump = 0
@@ -1235,6 +1240,7 @@ function bind() {
       }
       body.configure()
       if (hasMeridians()) meridians.attach()
+      updateCapillaries()
       highlight(false)
       createPins()
     }
@@ -1252,6 +1258,7 @@ function bind() {
   })
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
+    if (e.target.tagName === 'SELECT') return
     if (e.key === 'Escape' && !$('#layer-menu').hidden) {
       showLayerMenu(false)
       $('#layers').focus()

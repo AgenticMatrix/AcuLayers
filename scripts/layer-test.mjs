@@ -51,8 +51,56 @@ try {
   assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'pulmonary')
   await click('#cap-close')
   await page.waitForSelector('#cap-mini canvas')
+  // Browse the registered beds in place, without entering a local lesson.
+  const options = () => page.locator('#cap-organ option').evaluateAll((list) => list.map((o) => o.value))
+  assert((await options()).includes('prostate'))
+  assert(!(await options()).includes('uterus'))
+  await click('#cap-next')
+  assert.notEqual(await page.inputValue('#cap-organ'), 'lung')
+  await click('#cap-prev')
+  assert.equal(await page.inputValue('#cap-organ'), 'lung')
+  await page.selectOption('#cap-organ', 'liver')
+  assert.equal(await page.textContent('#cap-name'), '肝血窦')
+  await click('#cap-sample')
+  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'liver')
+  await click('#cap-lungs')
+  assert.equal(await page.getAttribute('#capillary', 'data-subject'), 'liver')
+  await click('#cap-close')
+  // Exclude the lung, the callout and labels. The abdominal network must
+  // change on the actual full-body model even with annotations disabled.
+  await click('#play')
+  await click('#tags')
+  await page.waitForSelector('#cap-inset', { state: 'hidden' })
+  const abdomen = async () => {
+    const { width, height, data } = PNG.sync.read(await page.locator('#main3d').screenshot())
+    const y = (fraction) => Math.round(90 + (height - 189) * fraction) * width * 4
+    return data.subarray(y(0.32), y(0.46))
+  }
+  const withBeds = await abdomen()
+  await click('#cap-switch')
+  const trunks = await abdomen()
+  assert(withBeds.reduce((n, v, i) => n + Number(Math.abs(v - trunks[i]) > 12), 0) > 1200)
+  await click('#cap-switch')
+  await click('#tags')
+  await click('#play')
+  await click('[data-eye=lung]')
+  assert(!(await options()).includes('lung'))
+  assert.equal(await page.inputValue('#cap-organ'), 'liver')
+  await page.selectOption('#cap-organ', 'pancreas')
+  await click('#cap-sample')
+  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'organ')
+  assert.equal(await page.getAttribute('#capillary', 'data-subject'), 'pancreas')
+  await click('#cap-close')
+  await click('[data-eye=lung]')
   assert.equal(page.url(), fullURL)
   await pressed('[data-body-view=full]')
+  await click('[data-select=kidney]')
+  await click('[data-body-view=full]')
+  assert.equal(await page.inputValue('#cap-organ'), 'kidney')
+  await click('[data-sex=female]')
+  assert((await options()).includes('uterus'))
+  assert(!(await options()).includes('prostate'))
+  await click('[data-sex=male]')
   await click('#vascular-view')
   await click('#layers')
   await preset('combined')
@@ -85,6 +133,40 @@ try {
   // Toggling the layer should never open the magnifier or move the camera.
   await page.fill('[data-opacity=capillaries]', '67')
   await click('#close-layers')
+  // Ordinary in-body selection follows the organ without enabling vessel
+  // tracing or opening a separate study. Exercise both types of preview.
+  for (const [id, sample] of [
+    ['liver', 'liver'],
+    ['pancreas', 'organ'],
+    ['heart', 'heart'],
+  ]) {
+    if (id === 'liver') {
+      // Stop respiratory motion so the label is stable for the click.
+      await click('#play')
+      await page.locator('#markers').getByText('肝脏', { exact: true }).click()
+      await click('#play')
+    } else await click('[data-select=' + id + ']')
+    await page.waitForSelector('#cap-inset[data-subject=' + id + '] #cap-mini canvas')
+    await pressed('[data-body-view=local]')
+    await pressed('#vascular-view', false)
+    await pressed('#xray-view', false)
+    assert(await page.isHidden('#cap-picker'))
+    assert(await page.isHidden('#capillary'))
+    const location = page.url()
+    await click('#cap-sample')
+    assert.equal(await page.getAttribute('#capillary', 'data-subject'), id)
+    assert.equal(await page.getAttribute('#capillary', 'data-sample'), sample)
+    await click('#cap-close')
+    assert.equal(page.url(), location)
+  }
+  await click('#cap-switch')
+  await page.waitForSelector('#cap-inset', { state: 'hidden' })
+  await click('[data-select=kidney]')
+  await page.waitForTimeout(750)
+  assert(await page.isHidden('#cap-inset'))
+  await click('#cap-switch')
+  await page.waitForSelector('#cap-inset[data-subject=kidney] #cap-sample')
+  await pressed('#vascular-view', false)
   await click('[data-select=lung]')
   await click('#vascular-view')
   const capEnabled = async (enabled) => {
@@ -330,6 +412,14 @@ try {
   await click('#layers')
   await click('#all-visible')
   await pressed('[data-body-view=full]')
+  await click('#close-layers')
+  await click('[data-select=lung]')
+  await page.waitForSelector('#cap-sample')
+  await click('[data-view="2"]')
+  await page.waitForSelector('#cap-inset', { state: 'hidden' })
+  await click('[data-view="0"]')
+  await click('[data-body-view=full]')
+  await click('#layers')
   for (const [width, height] of [
     [390, 844],
     [320, 638],

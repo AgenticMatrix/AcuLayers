@@ -1,9 +1,18 @@
 import { territory } from './perfusion.js'
 import * as T from 'three'
-import { capillaryMesh, strandGeometry } from './capillary-renderer.js'
-import { femalePoint, sexFor, showModel, chestScale } from './female.js'
-import { chestExcursion, motions, animateOrgan } from './organ-motion.js'
+import {
+  bedOverview,
+  capillaryMesh,
+  includesBed,
+  minimumBedRank,
+  strandGeometry,
+} from './capillary-renderer.js'
+import { femalePoint, showModel, chestScale } from './female.js'
+import { chestExcursion, motions, animateOrgan, contractionAt } from './organ-motion.js'
 import { heartOrigin, heartScale } from './circulation.js'
+
+// Retain the same fields when going between the inset and organ location.
+const selectedRank = 0.15
 
 export function readBeds(buffer) {
   const size = new DataView(buffer).getUint32(0, true)
@@ -86,24 +95,6 @@ function makeMesh(body, geometry, detail = false) {
     mesh.scale.multiplyScalar(heartScale)
     mesh.material.uniforms.atrial = body.detailHeart.material.uniforms.atrial
   }
-  mesh.onBeforeRender = () => {
-    const g = mesh.geometry,
-      ranks = g.attributes.branch
-    if (detail) {
-      g.instanceCount = ranks.count
-      return
-    }
-    const scale = 1 / mesh.material.uniforms.pixel.value
-    const limit = (0.025 + 0.975 * T.MathUtils.smoothstep(scale, 0.38, 3.8)) * 1.56
-    let lo = 0,
-      hi = ranks.count
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (ranks.getX(mid) < limit) lo = mid + 1
-      else hi = mid
-    }
-    g.instanceCount = lo
-  }
   return mesh
 }
 
@@ -130,28 +121,76 @@ export class OrganBeds {
     return this.meshes.get(key)
   }
   show(body) {
-    const { id, mode, focus, hidden, sex, layers } = body.state
+    const { mode, layers } = body.state
     for (const m of this.meshes.values()) m.visible = false
     const cycle = mode === 1
     const alpha = (layers.capillaries / 100) * (cycle ? 1 : layers.vascular / 100)
-    if (!alpha || focus || (cycle && id === 'pulm')) return
+    if (!alpha) return
+    const overview = bedOverview(body)
     for (const organ of Object.keys(this.data)) {
-      if (sexFor(organ) && sexFor(organ) !== sex) continue
-      if (!cycle && hidden.has(organ === 'ovary' ? 'ovary_l' : organ)) continue
-      if (body.located && id !== organ) continue
+      if (!includesBed(body, organ)) continue
       const mesh = this.get(body, organ)
       mesh.visible = true
-      const u = mesh.material.uniforms
-      u.strength.value = alpha
-      u.tracing.value = Number(body.network.organ === organ)
+      mesh.userData.overview = overview
+      mesh.userData.alpha = alpha
+      mesh.material.uniforms.tracing.value = Number(body.network.organ === organ)
     }
   }
   update(t, body) {
     for (const mesh of this.meshes.values())
       if (mesh.visible) {
+        // Several translucent shells stack in the abdomen. Draw the fine
+        // beds after those washes, keeping the depth of the great vessels.
+        const { overview, alpha } = mesh.userData
+        const selected = body.located || this.highlight === mesh.geometry.userData.organ
+        // In plain location mode the trunks write depth at order 4. The
+        // capillaries on the near wall should pass in front of deeper trunks.
+        mesh.renderOrder = overview ? (selected ? 9 : 8) : body.located && !body.vascularView ? 5 : 3
+        mesh.userData.rankFloor = selected ? selectedRank : overview ? 0.055 : minimumBedRank
+        const background = this.data[this.highlight] ? 0.34 : 0.52
+        mesh.material.uniforms.strength.value = alpha * (overview && !selected ? background : 1)
         mesh.material.uniforms.pixel.value = body.span / body.height
         move(mesh, t, body.state.flow)
       }
+  }
+  // Prefer a field below the organ's own label, on a path retained at
+  // every zoom. Follow the same motion vectors as the strand shader.
+  anchor(body, id) {
+    const mesh = this.get(body, id)
+    const { start, branch, startShift, startWave } = mesh.geometry.attributes
+    const p = new T.Vector3()
+    if (mesh.userData.anchor == null) {
+      // In profile the tongue label sits at the tip. Mark the dorsum
+      // farther back, since moving down still lands on the thin tip.
+      const target = new T.Vector3()
+      if (id === 'tongue') target.fromArray(body.landmark([8, 1542, 33]))
+      else {
+        target.fromArray(body.anchor(id))
+        target.y -= T.MathUtils.clamp(body.bounds(id).getSize(p).y * 0.24, 3, 28)
+      }
+      target.sub(mesh.position).divide(mesh.scale)
+      let nearest = Infinity
+      for (let i = 0; i < start.count && branch.getX(i) <= selectedRank; i++) {
+        if (start.getW(i) < 0.35 || start.getW(i) > 0.65) continue
+        const d = p.fromBufferAttribute(start, i).distanceToSquared(target)
+        if (d < nearest) {
+          mesh.userData.anchor = i
+          nearest = d
+        }
+      }
+    }
+    const i = mesh.userData.anchor
+    p.fromBufferAttribute(start, i)
+    if (id === 'heart') return body.markerPoint({ coronary: true, point: p.toArray() })
+    const { excursion, wave } = mesh.material.uniforms
+    const delta = new T.Vector3()
+    if (startShift) p.addScaledVector(delta.fromBufferAttribute(startShift, i), excursion.value)
+    if (startWave)
+      p.addScaledVector(
+        delta.fromBufferAttribute(startWave, i),
+        contractionAt(wave.value.x, startWave.getW(i), wave.value.y),
+      )
+    return p.toArray()
   }
 }
 

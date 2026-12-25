@@ -384,6 +384,7 @@ export class Vasculature {
     this.cavalJunction.value.fromArray(sex === 'female' ? femaleLandmark(joint) : joint)
     const cycle = mode === 1
     const local = body.located
+    const bed = body.vascularView ? 0 : body.locatedBed
     const dimThoracicVessels = local && (id === 'food' || id === 'trachea') && !body.vascularView
     this.trace(body.vascularView && local && perfusion[id] ? id : null)
     this.plexus?.show(body)
@@ -429,6 +430,9 @@ export class Vasculature {
         else if (id === 'heart' && ['arm', 'neck'].includes(main)) alpha = 0.69
         else if (feeders.size && ['iliac', 'neck', 'arm'].includes(main)) alpha = 0.34
         else alpha = 0.095
+        // A fully opaque descending aorta behind a translucent heart or
+        // abdominal organ would otherwise obscure its fine surface vessels.
+        if (bed && (id === 'heart' || !selected.has(b))) alpha *= 1 - 0.62 * bed
       } else if (main === 'thorax' || main === 'gluteal') alpha = 0.55
       if (this.organ && alpha) {
         if (id === 'heart') alpha = selected.has(b) ? 0.45 : 0.065

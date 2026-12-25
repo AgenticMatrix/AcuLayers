@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { capillaryMesh, strandGeometry } from './capillary-renderer.js'
+import { capillaryMesh, includesBed, strandGeometry } from './capillary-renderer.js'
 import { femalePoint, showModel } from './female.js'
 import { chestExcursion, inspiration } from './organ-motion.js'
 
@@ -54,15 +54,14 @@ export class PulmonaryPlexus {
     return (this.atlas[Number(female)] ??= pulmonaryGeometry(this.data, female))
   }
   show(body) {
-    const { mode, id, focus, layers, hidden } = body.state
+    const { mode, layers } = body.state
     const cycle = mode === 1
     const alpha = (layers.capillaries / 100) * (cycle ? 1 : layers.vascular / 100)
-    this.mesh.visible =
-      !!alpha && !focus && (cycle ? id !== 'body' : !hidden.has('lungL') && (!body.located || id === 'lung'))
+    this.mesh.visible = !!alpha && includesBed(body, 'lung')
     if (!this.mesh.visible) return
     this.mesh.geometry = this.geometry(body.female)
     const u = this.mesh.material.uniforms
-    u.strength.value = alpha * (body.located && id !== 'lung' ? 0.16 : 1)
+    u.strength.value = alpha
     u.tracing.value = Number(body.network.organ === 'lung')
   }
   // Track the middle of the marked alveolar field in both fitted subjects.

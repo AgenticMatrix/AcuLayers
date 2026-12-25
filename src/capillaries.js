@@ -6,6 +6,7 @@ import { lookup } from './data'
 import { perfusion } from './perfusion'
 import { lungPortrait } from './pulmonary'
 import { sampleFor, samples } from './capillary-bed'
+import { bedOverview, includesBed } from './capillary-renderer'
 import { buildNetwork, buildExchange } from './capillary-scene'
 
 // A separate optical field keeps the body's zoom, rotation, section,
@@ -22,6 +23,21 @@ export class Capillaries {
     this.cast = false
     this.inset = $('#cap-inset')
     this.connector = $('#cap-inset > svg')
+    this.picker = $('#cap-organ')
+    this.choice = 'lung'
+    const select = () => {
+      this.choice = this.picker.value
+      this.show(this.context, true)
+      this.redraw()
+    }
+    const step = (n) => {
+      const count = this.picker.length
+      this.picker.selectedIndex = (this.picker.selectedIndex + n + count) % count
+      select()
+    }
+    this.picker.onchange = select
+    $('#cap-prev').onclick = () => step(-1)
+    $('#cap-next').onclick = () => step(1)
     const open = (sample) => {
       this.inset.hidden = true
       this.field.prepend(this.canvas)
@@ -29,8 +45,8 @@ export class Capillaries {
       dismiss()
       this.visible = true
       this.resizeWindow(false)
-      this.show(this.id, true)
-      this.view(sample ? this.kind : this.macro || this.kind)
+      this.show(this.context, true)
+      this.view(sample ? this.previewKind : this.macro || this.kind)
     }
     $('#cap-launch').onclick = () => open(false)
     $('#cap-sample').onclick = () => open(true)
@@ -61,26 +77,35 @@ export class Capillaries {
   }
   close() {
     this.visible = false
-    this.show(this.id, true)
+    this.show(this.context, true)
     this.redraw()
   }
-  overview() {
-    const body = this.body
-    const { mode, focus, layers, hidden, id } = body.state
-    if (mode === 1) return id !== 'body'
-    return (
-      mode === 0 &&
-      !focus &&
-      !body.located &&
-      body.view !== 'face' &&
-      !hidden.has('lungL') &&
-      layers.vascular > 0 &&
-      (body.vascularView || layers.organs < 20)
-    )
+  // The overview has its own selection, independent of the catalogue and
+  // camera. Returning from a located organ carries that organ into the inset.
+  selectSubject(context, available) {
+    const { body, picker } = this
+    if (body.located && perfusion[context]) this.choice = context
+    const choices =
+      available && bedOverview(body)
+        ? ['lung', ...Object.keys(body.network.beds.data)].filter((key) => includesBed(body, key))
+        : []
+    this.overview = choices.length > 0
+    $('#cap-picker').hidden = choices.length < 2
+    if (!this.overview) return context
+    if (choices.join() !== this.options) {
+      this.options = choices.join()
+      picker.replaceChildren(...choices.map((key) => new Option(lookup[key].name, key)))
+    }
+    picker.value = choices.includes(this.choice) ? this.choice : choices[0]
+    return picker.value
   }
-  show(id, available) {
-    const kind = this.overview() ? 'lung' : sampleFor(id)
-    const organ = this.body.network.beds.data[id] && (this.body.located || this.body.state.focus)
+  show(context, available) {
+    this.context = context
+    const id = this.selectSubject(context, available)
+    const kind = sampleFor(id)
+    const beds = this.body.network.beds
+    const organ = beds.data[id] && (this.overview || this.body.located || this.body.state.focus)
+    beds.highlight = this.overview ? id : null
     const macro = kind === 'lung' ? 'pulmonary' : organ ? 'organ' : null
     if (!available || this.kind !== kind || macro !== this.macro || (organ && this.id !== id))
       this.visible = false
@@ -88,15 +113,42 @@ export class Capillaries {
     this.macro = macro
     this.id = id
     this.kind = kind
+    // Organs without a separate microscopic specimen show their actual
+    // registered vessel tree instead of substituting a generic tissue bed.
+    const local = this.body.locatedBed && id === this.body.state.id
+    this.previewKind = available && (this.overview || local) ? (kind === 'tissue' ? macro : kind) : null
+    if (!this.previewKind || !this.body.state.layers.capillaries) this.inset.hidden = true
+    if (this.previewKind) {
+      this.previewCaption()
+      if (!this.visible && this.model?.display) this.model.time = null
+    }
     const launch = $('#cap-launch')
     launch.hidden = !available || this.visible || (!macro && kind === 'tissue' && id !== 'body')
-    launch.innerHTML = ic('Microscope', 16) + (kind === 'lung' ? '肺部特写' : '微循环特写')
+    launch.innerHTML =
+      ic('Microscope', 16) +
+      (kind === 'lung' ? '肺部特写' : this.overview ? lookup[id].name + '特写' : '微循环特写')
     this.panel.hidden = !this.visible
     if (!this.visible) $('#cap-leader').hidden = true
     else {
       if (!this.renderer) this.init()
       if (this.current === macro && this.female !== this.body.female) this.view(macro)
     }
+  }
+  previewCaption() {
+    const { id, kind } = this
+    // A whole cord or ureter collapses to a few pixels in the inset.
+    // Frame the marked section there and keep the full tree in the portrait.
+    this.section = { spinal: 46, food: 52, ureter: 32 }[id]
+    const title = this.section ? '局部血管网' : kind === 'tissue' ? '毛细血管网' : samples[kind][2]
+    this.inset.dataset.subject = id
+    $('#cap-name').textContent = kind === 'tissue' && !this.overview ? lookup[id].name + title : title
+    $('#cap-sample').setAttribute('aria-label', '放大' + lookup[id].name + '的' + title)
+    const [from, to] = {
+      liver: ['肝动脉和门静脉', '中央静脉'],
+      kidney: ['入球小动脉', '出球小动脉'],
+    }[kind] || ['小动脉', '小静脉']
+    $('.cap-key b:first-child').textContent = from
+    $('.cap-key b:last-child').textContent = to
   }
   init() {
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true })
@@ -112,11 +164,7 @@ export class Capillaries {
     this.scene.add(this.root, key, rim, new T.HemisphereLight(0xffeeed, 0x9ba2cf, 1.35))
   }
   load(id) {
-    if (
-      id !== this.current ||
-      this.female !== this.body.female ||
-      (id === 'organ' && this.subject !== this.id)
-    ) {
+    if (id !== this.current || this.female !== this.body.female || this.subject !== this.id) {
       this.subject = this.id
       this.female = this.body.female
       if (this.current !== 'lung')
@@ -283,26 +331,29 @@ export class Capillaries {
   }
   // Use the same WebGL canvas for a registered callout and the expanded
   // study. The user's anatomy camera, selected organ and layers never move.
+  anchor(body) {
+    const { plexus, beds } = body.network
+    return this.kind === 'lung' ? plexus.anchor(body) : beds.anchor(body, this.id)
+  }
   preview(t, body, tags) {
-    const { mode, id } = body.state
-    const plexus = body.network.plexus
-    const active = this.kind === 'lung' && (this.overview() || (body.located && id === 'lung'))
+    const { mode, id, layers } = body.state
     const box = this.inset
-    if (!tags || !active || !plexus.mesh.visible || body.height < 410 || body.width < 310) {
+    if (!tags || !this.previewKind || !layers.capillaries || body.height < 410 || body.width < 310) {
       box.hidden = true
       return
     }
-    const [x, y] = body.project(plexus.anchor(body))
-    if (x < 22 || x > body.width - 22 || y < 75 || y > body.height - 100) {
+    const anchor = this.anchor(body)
+    const [x, y] = body.project(anchor)
+    const offscreen = x < 22 || x > body.width - 22 || y < 75 || y > body.height - 100
+    // Keep the selector accessible when the current organ leaves the frame.
+    this.connector.style.display = offscreen ? 'none' : ''
+    if (offscreen && $('#cap-picker').hidden) {
       box.hidden = true
       return
     }
     box.hidden = false
-    box.classList.toggle(
-      'overview',
-      (mode === 1 ? id === 'total' : body.view === 'full') && body.height > 615,
-    )
-    const sample = $('#cap-sample')
+    box.classList.toggle('overview', (mode === 1 ? id !== 'pulm' : body.view === 'full') && body.height > 615)
+    const sample = $('#cap-card')
     const sx = sample.offsetLeft + sample.offsetWidth
     const sy = sample.offsetTop
     const bend = Math.min(x - 5, Math.max(sx + 8, x - body.width * 0.12))
@@ -312,13 +363,19 @@ export class Capillaries {
       dot.setAttribute('cy', y)
     }
     const mini = $('#cap-mini')
-    if (this.canvas.parentNode !== mini) {
+    if (
+      this.canvas.parentNode !== mini ||
+      this.current !== this.previewKind ||
+      this.subject !== this.id ||
+      this.female !== body.female
+    ) {
       this.canvas.tabIndex = -1
       mini.append(this.canvas)
       if (!this.renderer) this.init()
-      this.load('lung')
-      this.root.rotation.set(-0.12, 0, 0)
+      this.load(this.previewKind)
+      this.root.rotation.set(this.model.display ? 0 : -0.12, this.kind === 'kidney' ? -0.5 : 0, 0)
       this.root.position.set(0, 0, 0)
+      this.model.time = null
       this.scale = null
     }
     const w = mini.clientWidth,
@@ -335,10 +392,17 @@ export class Capillaries {
     if (w !== this.width || h !== this.height) this.renderer.setSize(w, h, false)
     this.width = w
     this.height = h
-    const span = Math.max(this.model.width * 0.96, (this.model.height * 0.86 * w) / h) / 2
+    const span = this.section
+      ? (this.section * w) / h / 2
+      : Math.max(this.model.width * 0.96, (this.model.height * 0.92 * w) / h) / 2
+    if (this.section) {
+      const offset = this.model.group.position
+      this.root.position.set(-anchor[0] - offset.x, -anchor[1] - offset.y, 0)
+    }
     Object.assign(this.camera, { left: -span, right: span, top: (span * h) / w, bottom: (-span * h) / w })
     this.camera.updateProjectionMatrix()
     this.model.time = t
+    this.model.display?.(w / (2 * span), false)
     this.model.update(t)
     this.renderer.render(this.scene, this.camera)
   }
@@ -348,16 +412,14 @@ export class Capillaries {
       height = this.canvas.clientHeight
     if (!width || !height) return
     const leader = $('#cap-leader')
-    const tips = body.network.tips
     const linked =
-      this.compact && body.network.organ === this.id && tips.length && !body.state.mode && !body.state.focus
+      this.compact &&
+      this.macro &&
+      body.state.layers.capillaries &&
+      (this.overview || this.body.locatedBed)
     leader.hidden = !linked
     if (linked) {
-      const point =
-        this.kind === 'lung'
-          ? body.network.plexus.anchor(body)
-          : body.markerPoint({ id: this.id, point: tips[0].toArray() })
-      const [x, y] = body.project(point)
+      const [x, y] = body.project(this.anchor(body))
       const end = this.panel.offsetLeft + this.panel.offsetWidth / 2
       const top = this.panel.offsetTop + this.panel.offsetHeight / 2
       leader.style.cssText =

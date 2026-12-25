@@ -142,11 +142,18 @@ export function buildUI() {
     <div id="cap-leader" hidden></div>
     <div id="cap-inset" hidden>
       <svg aria-hidden="true"><path/><circle r="7"/><circle r="2.5"/></svg>
-      <button id="cap-sample" aria-label="放大右肺的肺泡毛细血管网" aria-controls="capillary">
-        <span>肺泡毛细血管网${ic('ZoomIn',14)}</span>
-        <span id="cap-mini"></span>
-        <span class="cap-key"><b>小动脉</b>${ic('ArrowRight',14)}<b>小静脉</b></span>
-      </button>
+      <div id="cap-card">
+        <div id="cap-picker" hidden>
+          <button id="cap-prev" aria-label="上一个器官的毛细血管网">${ic('ChevronLeft',16)}</button>
+          <label><select id="cap-organ" aria-label="选择毛细血管网所属器官"></select>${ic('ChevronDown',13)}</label>
+          <button id="cap-next" aria-label="下一个器官的毛细血管网">${ic('ChevronRight',16)}</button>
+        </div>
+        <button id="cap-sample" aria-controls="capillary">
+          <span><span id="cap-name"></span>${ic('ZoomIn',14)}</span>
+          <span id="cap-mini"></span>
+          <span class="cap-key"><b></b>${ic('ArrowRight',14)}<b></b></span>
+        </button>
+      </div>
     </div>
     <section id="capillary" aria-label="毛细血管局部放大" hidden>
       <div class="cap-head">

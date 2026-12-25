@@ -22,7 +22,7 @@ export function bedOverview(body) {
       !body.located &&
       body.view !== 'face' &&
       layers.vascular > 0 &&
-      (body.vascularView || layers.organs < 20))
+      layers.organs < 20)
   )
 }
 

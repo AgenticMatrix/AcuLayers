@@ -63,7 +63,9 @@ export class PulmonaryPlexus {
     const u = this.mesh.material.uniforms
     u.arterial.value = Number(body.arterialFocus)
     u.castMode.value = Number(body.cast)
-    u.strength.value = alpha
+    this.mesh.renderOrder = body.located ? 21 : 3
+    this.mesh.material.depthTest = !body.located
+    u.strength.value = alpha * (body.located && !body.tracingSupply ? 0.66 : 1)
     u.tracing.value = Number(body.network.organ === 'lung')
   }
   // Track the middle of the marked alveolar field in both fitted subjects.
@@ -114,6 +116,7 @@ export function lungPortrait(body) {
     const obj = mesh.clone()
     obj.geometry = mesh.geometry.clone()
     obj.material = mesh.material.clone()
+    obj.material.depthTest = true
     const u = obj.material.uniforms
     u.clock = network.time
     u.enabled = network.enabled

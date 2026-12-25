@@ -1809,7 +1809,8 @@ dialog summary {
   padding: 6px 13px;
   font-size: 13px;
 }
-#body-views button[aria-pressed='true'] {
+#body-views button[aria-pressed='true'],
+#body-views button[aria-checked='true']:enabled {
   color: var(--aqua);
   background: #1b4954;
 }
@@ -1839,24 +1840,19 @@ dialog summary {
     padding: 6px 7px;
   }
 }
-@media (max-width: 380px) {
-  #body-views button {
-    font-size: 11px;
-    padding: 6px 4px;
-  }
-}
-
-#body-views #vascular-view {
-  display: flex;
-  align-items: center;
+#body-views #cap-switch {
   gap: 6px;
 }
-#vascular-view::before {
-  content: '';
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: linear-gradient(115deg, #f87967 45%, transparent 46% 54%, #619fff 55%);
+#body-views #cap-switch:disabled {
+  opacity: 0.5;
+}
+#body-views #cap-switch i {
+  width: 25px;
+  height: 15px;
+}
+#body-views #cap-switch i::before {
+  width: 11px;
+  height: 11px;
 }
 .marker.vessel-label {
   --mark: #81b8ff;
@@ -1881,8 +1877,8 @@ dialog summary {
   #body-views button {
     padding-inline: 5px;
   }
-  #vascular-view::before {
-    display: none;
+  #body-views #cap-switch {
+    gap: 4px;
   }
 }
 @media (max-width: 490px) {
@@ -1898,6 +1894,14 @@ dialog summary {
     font-size: 11px;
     padding: 3px 6px;
     min-width: 48px;
+  }
+}
+@media (max-width: 400px) {
+  #open-list {
+    left: 6px;
+  }
+  #body-views button {
+    padding-inline: 3px;
   }
 }
 @media (max-width: 380px) {

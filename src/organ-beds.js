@@ -153,10 +153,9 @@ export class OrganBeds {
         const { overview, alpha } = mesh.userData
         const { organ } = mesh.geometry.userData
         const selected = body.located || this.highlight === organ
-        // In plain location mode the trunks write depth at order 4. The
-        // capillaries on the near wall should pass in front of deeper trunks.
-        mesh.renderOrder = overview ? (selected ? 9 : 8) : body.located && !body.vascularView ? 5 : 3
-        if (organ === 'heart' && body.located) mesh.renderOrder = 21
+        // Project only the current organ's own network over its solid surface.
+        mesh.renderOrder = body.located ? 21 : overview ? (selected ? 9 : 8) : 3
+        mesh.material.depthTest = !body.located || organ === 'heart'
         mesh.userData.rankFloor = regionalBeds[organ]
           ? selected
             ? 0.78
@@ -178,7 +177,8 @@ export class OrganBeds {
             : this.data[this.highlight]
               ? 0.47
               : 0.67
-        mesh.material.uniforms.strength.value = alpha * (overview && !selected ? background : 1)
+        const overlay = body.located && organ !== 'heart' && !body.tracingSupply
+        mesh.material.uniforms.strength.value = alpha * (overlay ? 0.66 : overview && !selected ? background : 1)
         mesh.material.uniforms.pixel.value = body.span / body.height
         move(mesh, t, body.state.flow)
       }
@@ -272,6 +272,7 @@ function feeders(body, id, box) {
     tube.geometry = g.clone()
     tube.geometry.setIndex(triangles)
     tube.material = mesh.material.clone()
+    tube.material.depthTest = true
     tube.material.depthWrite = true
     tube.renderOrder = 1
     tube.visible = true
@@ -322,6 +323,8 @@ export function organPortrait(body, id) {
       u.squeeze = body.detailHeart.material.uniforms.squeeze
       u.atrial = body.detailHeart.material.uniforms.atrial
       u.castRoot.value = 0
+      u.pulmonaryRoot.value = 0
+      shell.material.depthTest = true
       u.coronary.value = false
       u.supplyStage.value.set(1, 0, 1)
       u.supplyClock = body.network.time

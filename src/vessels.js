@@ -236,7 +236,10 @@ void main(){
     float flash=enabled*(1.-smoothstep(.015,.19,abs(trail-.33)));
     color+=strength*(.11*tint+flash*mix(tint,vec3(1.),.77)*mix(.8,.43,smoothstep(1.,6.,span.y)));
     color=mix(color,vec3(1.,.79,.33),distal*.68);
-    gl_FragColor=vec4(color,alpha*mix(.08,.18+.82*strength,trace.x));
+    // Cross-fade the first few millimetres of a pulmonary root into the
+    // matching socket on the heart. Daughter branches have entry = 200.
+    float join=travel==92. ? smoothstep(-2.,8.,span.z) : 1.;
+    gl_FragColor=vec4(color,alpha*join*mix(.08,.18+.82*strength,trace.x));
     return;
   }
   gl_FragColor=vec4(color,max(attach,alpha));
@@ -395,9 +398,9 @@ export class Vasculature {
     this.cavalJunction.value.fromArray(sex === 'female' ? femaleLandmark(joint) : joint)
     const cycle = mode === 1
     const local = body.located
-    const bed = body.vascularView ? 0 : body.locatedBed
-    const dimThoracicVessels = local && (id === 'food' || id === 'trachea') && !body.vascularView
-    this.trace(body.vascularView && local && perfusion[id] ? id : null)
+    const bed = body.tracingSupply ? 0 : body.locatedBed
+    const dimThoracicVessels = local && (id === 'food' || id === 'trachea') && !body.tracingSupply
+    this.trace(body.tracingSupply && perfusion[id] ? id : null)
     this.plexus?.show(body)
     this.beds?.show(body)
     const selected = new Set(),
@@ -473,10 +476,19 @@ export class Vasculature {
       this.visible.add(main)
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.uniforms.accent.value = alpha > 0.85 ? (cycle || local ? 1 : 0.4) : 0
-      mesh.material.depthWrite = !this.organ && alpha > 0.84
+      // Only project the selected supply path. Other vessels stay behind
+      // the specimen or pass the ordinary depth test at its surface.
+      const direct = selected.has(b)
+      const overlay = local && id !== 'heart' && (this.organ ? b.traced : bed > 0 && direct)
+      mesh.material.depthTest = !overlay
+      mesh.material.depthWrite = !overlay && !this.organ && alpha > 0.84
+      // Shared parent trunks should remain traceable behind the organ
+      // without covering up its terminal branches.
+      if (overlay) mesh.material.uniforms.alpha.value *= this.organ ? (direct ? 0.85 : 0.63) : 0.5
       // Draw transparent great vessels against the opaque myocardium's
       // depth buffer so its cut sockets cannot cover the adjoining tubes.
-      if (this.organ === 'heart') mesh.renderOrder = selected.has(b) ? 20 : 0
+      if (overlay) mesh.renderOrder = direct ? 20 : 19
+      else if (this.organ === 'heart') mesh.renderOrder = selected.has(b) ? 20 : 0
       else if (this.organ) mesh.renderOrder = b.traced ? 5 : 0
       else
         mesh.renderOrder =

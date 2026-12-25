@@ -24,7 +24,7 @@ try {
     assert.equal(await page.getAttribute(selector, 'aria-pressed'), String(expected), selector)
   const manualLayers = async () => {
     await pressed('#xray-view', false)
-    await pressed('#vascular-view', false)
+    assert(await page.isHidden('#perfusion'))
     assert.equal(await page.locator('[data-opacity]:enabled').count(), Object.keys(layerNames).length)
   }
   const preset = async (id) => {
@@ -43,11 +43,37 @@ try {
   await page.goto(url + '#body/full')
   await page.waitForSelector('#loading', { state: 'detached' })
   await checkPelvis()
-  await click('#vascular-view')
+  assert.equal(await page.locator('#vascular-view').count(), 0)
+  const capSwitch = page.locator('#body-views #xray-view + #cap-switch[role=switch]')
+  assert(await capSwitch.isVisible())
+  assert.equal(await page.locator('#stage > #cap-switch').count(), 0)
+  const original = page.url()
+  await capSwitch.click()
+  await pressed('#xray-view', false)
+  assert.equal(await capSwitch.getAttribute('aria-checked'), 'false')
+  assert.equal(page.url(), original)
+  await capSwitch.click()
+  const vesselPreset = async () => {
+    await click('#layers')
+    await click('[data-preset=vascular]')
+    await click('#close-layers')
+  }
+  await vesselPreset()
   const fullURL = page.url()
   await click('#body-cast')
   await pressed('#body-cast')
-  assert(page.url().endsWith('/vessels/cast'))
+  assert(page.url().endsWith('/vascular/cast'))
+  // Raising organ opacity leaves the overview without leaving the cast active.
+  await click('#layers')
+  await page.fill('[data-opacity=organs]', '60')
+  assert(await page.isHidden('#body-cast'))
+  assert.equal(new URL(page.url()).hash, '#body/full')
+  assert.notEqual(await page.textContent('#system'), '全身铸型')
+  await page.fill('[data-opacity=organs]', '12')
+  await click('#close-layers')
+  assert.equal(page.url(), fullURL)
+  await pressed('#body-cast', false)
+  await click('#body-cast')
   await click('#arterial-focus')
   await pressed('#body-cast', false)
   await pressed('#arterial-focus')
@@ -114,13 +140,14 @@ try {
   await pressed('[data-body-view=full]')
   await click('[data-select=kidney]')
   await click('[data-body-view=full]')
+  await vesselPreset()
   assert.equal(await page.inputValue('#cap-organ'), 'kidney')
   await click('[data-sex=female]')
   assert((await options()).includes('uterus'))
   assert(!(await options()).includes('prostate'))
   await click('[data-sex=male]')
-  await click('#vascular-view')
   await click('#layers')
+  await click('#all-visible')
   await preset('combined')
   assert.deepEqual(defaultLayers(), {
     shell: 70,
@@ -131,7 +158,7 @@ try {
     meridians: 0,
     capillaries: 100,
   })
-  // Drag from the default position without enabling either X-ray mode.
+  // Drag from the default position without enabling X-ray.
   for (const key of Object.keys(layerNames)) {
     const slider = page.locator('[data-opacity=' + key + ']')
     const { x, y, width, height } = await slider.boundingBox()
@@ -151,6 +178,20 @@ try {
   // Toggling the layer should never open the magnifier or move the camera.
   await page.fill('[data-opacity=capillaries]', '67')
   await click('#close-layers')
+  // Sample broad patches on the selected organ. Bright vessel pixels
+  // alone must not be enough to pass with a washed-out tissue surface.
+  const tissueCoverage = ({ width, height, data }, left, right, minRed) => {
+    let visible = 0,
+      area = 0
+    for (let y = Math.floor(height * 0.35); y < height * 0.57; y++) {
+      for (let x = Math.floor(width * left); x < width * right; x++) {
+        const i = 4 * (y * width + x)
+        if (data[i] > minRed && data[i] - data[i + 2] > 34) visible++
+        area++
+      }
+    }
+    return visible / area
+  }
   // Ordinary in-body selection follows the organ without enabling vessel
   // tracing or opening a separate study. Exercise both types of preview.
   for (const [id, sample] of [
@@ -166,10 +207,15 @@ try {
     } else await click('[data-select=' + id + ']')
     await page.waitForSelector('#cap-inset[data-subject=' + id + '] #cap-mini canvas')
     await pressed('[data-body-view=local]')
-    await pressed('#vascular-view', false)
+    assert(await page.isHidden('#perfusion'))
     await pressed('#xray-view', false)
     assert(await page.isHidden('#cap-picker'))
     assert(await page.isHidden('#capillary'))
+    if (id === 'liver') {
+      await page.waitForTimeout(850)
+      const frame = PNG.sync.read(await page.locator('#main3d').screenshot())
+      assert(tissueCoverage(frame, 0.33, 0.47, 128) > 0.25, 'liver surface lost under the vascular layer')
+    }
     const location = page.url()
     await click('#cap-sample')
     assert.equal(await page.getAttribute('#capillary', 'data-subject'), id)
@@ -184,13 +230,13 @@ try {
   assert(await page.isHidden('#cap-inset'))
   await click('#cap-switch')
   await page.waitForSelector('#cap-inset[data-subject=kidney] #cap-sample')
-  await pressed('#vascular-view', false)
+  assert(await page.isHidden('#perfusion'))
   await click('[data-select=lung]')
-  await click('#vascular-view')
+  await click('#supply-toggle')
   const capEnabled = async (enabled) => {
     assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), String(enabled))
     assert(await page.isHidden('#capillary'))
-    await pressed('#vascular-view')
+    assert(await page.isVisible('#perfusion'))
   }
   await capEnabled(true)
   await page.waitForSelector('#cap-sample')
@@ -198,7 +244,10 @@ try {
   await page.waitForTimeout(850)
   const lungFrame = async () => {
     await page.mouse.move(0, 0)
-    const { width, height, data } = PNG.sync.read(await page.locator('#main3d').screenshot())
+    const frame = PNG.sync.read(await page.locator('#main3d').screenshot())
+    assert(tissueCoverage(frame, 0.32, 0.43, 173) > 0.4, 'right lung surface lost in supply view')
+    assert(tissueCoverage(frame, 0.59, 0.68, 173) > 0.4, 'left lung surface lost in supply view')
+    const { width, height, data } = frame
     return data.subarray(width * 4 * 150, width * 4 * (height - 130))
   }
   const before = await lungFrame()
@@ -227,7 +276,8 @@ try {
   await click('#cap-close')
   await click('#layers')
   await page.fill('[data-opacity=capillaries]', '45')
-  await click('#vascular-view')
+  await click('#close-layers')
+  await click('#supply-toggle')
   await click('#cap-switch')
   await click('#cap-switch')
   await click('#layers')
@@ -398,21 +448,24 @@ try {
   assert.equal(await page.inputValue('[data-opacity=bones]'), '65')
   assert.equal(await page.inputValue('[data-opacity=muscle]'), '73')
   await click('[data-preset=skeleton]')
+  assert(await capSwitch.isDisabled())
   await click('#xray-view')
-  await click('#vascular-view')
-  await pressed('#xray-view', false)
-  await click('#vascular-view')
+  await capSwitch.click()
+  await pressed('#xray-view')
+  await capSwitch.click()
+  await pressed('#xray-view')
+  await click('#xray-view')
   await click('#layers')
   await preset('skeleton')
   await click('[data-preset=skin]')
-  await click('#vascular-view')
-  await pressed('#vascular-view')
+  await click('#xray-view')
+  await pressed('#xray-view')
   await click('[data-select=liver]')
   await pressed('[data-body-view=local]')
   await click('#layers')
   await click('[data-preset=skeleton]')
   await pressed('[data-body-view=full]')
-  await pressed('#vascular-view', false)
+  assert(await page.isHidden('#perfusion'))
   await click('[data-sex=female]')
   await pressed('[data-body-view=full]')
   assert.equal(await page.textContent('#title-cn'), '骨骼')
@@ -440,6 +493,8 @@ try {
   await click('#layers')
   for (const [width, height] of [
     [390, 844],
+    [381, 810],
+    [356, 740],
     [320, 638],
   ]) {
     await page.setViewportSize({ width, height })

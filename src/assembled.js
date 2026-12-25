@@ -113,6 +113,26 @@ const alias = { kidney: 'kidneys', stomach: 'stomachShell', ovary: 'uterus' }
 const organIds = { kidneys: 'kidney', stomachShell: 'stomach', tongueMuscles: 'tongue' }
 const radians = T.MathUtils.degToRad
 
+// The selected specimen (including the airways on the combined lung mesh)
+// uses the organ slider directly. Keep its neighbours for orientation.
+const neighbours = {
+  lung: { diaphragm: 0.32 },
+  trachea: { lung: 0.22 },
+  diaphragm: { lung: 0.28 },
+  stomach: { food: 0.88, bowel: 0.18 },
+  food: { stomach: 0.68 },
+  bowel: { stomach: 0.28, colon: 0.32 },
+  colon: { bowel: 0.2 },
+  liver: { gall: 0.48 },
+  gall: { liver: 0.19 },
+  kidney: { ureter: 0.54, adrenal: 0.32 },
+  adrenal: { kidney: 0.28 },
+  ureter: { kidney: 0.42, bladder: 0.42 },
+  bladder: { ureter: 0.44 },
+  uterus: { ovary: 0.72 },
+  ovary: { uterus: 0.54 },
+}
+
 // Exclude the whole disconnected tube from the solo study, keeping the
 // fine vessels on the capsule. Cutting triangles at a plane leaves a stump.
 function isolatedStubs(key, g) {
@@ -332,8 +352,7 @@ export class Assembly {
     const cycle = mode === 1
     const anatomy = !body.cast && !focus && (mode === 0 || cycle)
     const selected = body.located
-    const bed = body.locatedBed
-    const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.vascularView
+    const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.tracingSupply
     const active = new Set()
     this.animated.clear()
     // Use the continuous specimen at the airway and cerebellum junctions.
@@ -367,25 +386,17 @@ export class Assembly {
           m.geometry.setDrawRange(0, attached ? Infinity : m.geometry.userData.primaryCount)
         }
         let alpha = 1
-        if (name === 'lung') alpha = 0.71
-        if (['diaphragm', 'thymus'].includes(name)) alpha = 0.23
-        if (selected && !on)
-          alpha = ['bowel', 'colon', 'lung', 'brain', 'liver', 'diaphragm'].includes(name) ? 0.095 : 0.23
-        if (selected && ['lung', 'trachea'].includes(id) && ['lung', 'trachea'].includes(name))
-          alpha = name === 'lung' && id === 'trachea' ? 0.18 : 0.83
-        if (selected && name === 'diaphragm' && id === 'lung') alpha = 0.48
-        if (selected && name === 'lung' && id === 'diaphragm') alpha = 0.28
-        if (selected && ['ovary', 'uterus'].includes(id) && ['ovary', 'uterus'].includes(name)) alpha = 0.64
-        if (highlight) alpha = 1
-        if (on && name === 'lung' && layers.vascular) alpha = 0.32
-        if (body.vascularView && anatomy)
-          alpha = selected ? (on ? 0.37 : 0.057) : name === 'lung' ? 0.24 : 0.21
-        // The selected surface is drawn over the terminal vessels. Keep its
-        // outline visible without painting over the network, even outside X-ray.
-        if (bed && highlight) alpha = 0.32
-        if (body.arterialFocus) alpha *= 0.18
-        if (cycle) alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
-        else alpha *= layers.organs / 100
+        if (cycle) {
+          alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
+        } else {
+          if (selected) {
+            const context = body.tracingSupply ? 0.057 : 0.095
+            alpha = on ? 1 : neighbours[id]?.[name] ?? context
+          } else if (body.arterialFocus) alpha = 0.18
+          else if (name === 'lung') alpha = on ? (layers.vascular ? 0.32 : 1) : 0.71
+          else if (!on && ['diaphragm', 'thymus'].includes(name)) alpha = 0.23
+          alpha *= layers.organs / 100
+        }
         const mat = m.material
         showSupply(
           m,
@@ -396,27 +407,13 @@ export class Assembly {
             !(body.network.beds?.data[name] && layers.capillaries),
         )
         mat.uniforms.alpha.value = alpha
-        mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? 0.07 : 0
+        mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? (selected ? 0.22 : 0.07) : 0
         mat.depthWrite = alpha > 0.98
         mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
-        // Blend the near lung surface over pulmonary branches even when
-        // another organ is selected. Vessels in front retain depth priority.
-        m.renderOrder =
-          body.vascularView && !cycle
-            ? on || !selected || name === 'lung'
-              ? 6
-              : 0
-            : cycle
-              ? name === 'lung'
-                ? 6
-                : 0
-              : highlight
-                ? 20
-                : alpha > 0.98
-                  ? 2
-                  : selected && name !== 'lung'
-                    ? 1
-                    : 7
+        if (selected) m.renderOrder = on ? 10 : highlight ? 6 : 0
+        else if (cycle) m.renderOrder = name === 'lung' ? 6 : 0
+        else if (body.canStyleVessels) m.renderOrder = 6
+        else m.renderOrder = on ? 20 : alpha > 0.98 ? 2 : 7
       }
     }
     this.visible = active

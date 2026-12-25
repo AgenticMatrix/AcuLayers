@@ -2,11 +2,11 @@ import * as T from 'three'
 import { material, oralBones, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
 import { Vasculature } from './vessels'
-import { includesBed } from './capillary-renderer'
+import { bedOverview, includesBed } from './capillary-renderer'
 import { archFit, heartOrigin, heartScale, vesselPins } from './circulation'
 import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
-import { defaultLayers, outerLayers } from './layers'
+import { defaultLayers, layerFor, outerLayers } from './layers'
 import { femaleGeometry, femaleMuscle, femaleHeight, femaleLandmark, femalePoint, chestScale } from './female'
 
 const vec = (...p) => new T.Vector3(...p)
@@ -227,7 +227,7 @@ export class Body {
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
-    } else if (this.located && id === 'food' && !this.vascularView) {
+    } else if (this.located && id === 'food' && !this.tracingSupply) {
       // Frame the cervical end and the stomach together, clear of the controls.
       this.target.fromArray(this.landmark([17, 1295, 15]))
       this.targetRotation.x = -0.28
@@ -251,7 +251,7 @@ export class Body {
           spinal: 730,
           thymus: 254,
           heart: 415,
-          lung: 535,
+          lung: 500,
           liver: 430,
           stomach: 348,
           spleen: 282,
@@ -276,7 +276,7 @@ export class Body {
       if (this.female) femalePoint(centre)
       this.target.set(paired ? 0 : centre.x, id === 'ovary' ? y : centre.y, z)
       // Close to lateral so the blade doesn't obscure its muscle attachments.
-      if (id === 'tongue' && !this.vascularView) {
+      if (id === 'tongue' && !this.tracingSupply) {
         this.target.fromArray(this.landmark([0, 1523, 34]))
         this.targetRotation.set(1.32, 0.035)
       }
@@ -312,13 +312,7 @@ export class Body {
     return includesBed(this, id) ? (layers.capillaries * layers.vascular) / 10000 : 0
   }
   get canStyleVessels() {
-    return (
-      this.vascularView &&
-      this.state.mode === 0 &&
-      !this.state.focus &&
-      (this.view === 'full' || this.view === 'torso') &&
-      this.state.layers.vascular > 0
-    )
+    return this.state.mode === 0 && bedOverview(this)
   }
   get arterialFocus() {
     return this.canStyleVessels && this.state.vesselStyle === 'arteries'
@@ -326,13 +320,13 @@ export class Body {
   get cast() {
     return this.canStyleVessels && this.state.vesselStyle === 'cast'
   }
-  get vascularView() {
-    return this.state.xray === 'vessels'
+  get tracingSupply() {
+    return this.located && this.state.xray === 'supply'
   }
   anchor(id) {
     // Leave the anterior interventricular groove clear of the organ marker.
-    if (id === 'heart' && this.located && this.vascularView) return this.landmark([50, 1307, 51])
-    if (id === 'food' && this.located && !this.vascularView)
+    if (id === 'heart' && this.tracingSupply) return this.landmark([50, 1307, 51])
+    if (id === 'food' && this.located && !this.tracingSupply)
       return this.landmark(this.state.id === 'stomach' ? [20, 1250, 6] : [2, 1350, -23])
     const anchors = {
       aorta: [23, 1369, 9],
@@ -373,7 +367,8 @@ export class Body {
     const { id, mode, focus, hidden, layers, xray } = this.state
     const cycle = mode === 1
     this.nodes.skin.material.uniforms.bronze.value = this.state.bronze && !cycle && !focus
-    const fadeOuter = this.vascularView || (xray && this.located)
+    const fadeOuter = xray && this.located
+    const locatingOrgan = this.located && layers.organs > 0 && layerFor(id) === 'organs'
     const bed = this.locatedBed
     const selected = lookup[id].parts
     const oral = this.located && id === 'tongue' && xray === 'organs' && layers.bones > 0
@@ -397,11 +392,11 @@ export class Body {
         else if (fadeOuter) {
           const jaw = key === 'skull' && oral
           const fade = jaw ? 0.8 : layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
-          strength *= this.vascularView ? fade * 0.6 : fade
-        } else if (bed) {
+          strength *= this.tracingSupply ? fade * 0.6 : fade
+        } else if (locatingOrgan) {
           // Keep the user's layer values intact, including fully solid layers.
-          const reveal = bed * (1 - T.MathUtils.smoothstep(strength, 0.75, 1))
-          strength *= 1 - reveal * (layer === 'shell' ? 0.68 : 0.82)
+          const reveal = 1 - T.MathUtils.smoothstep(strength, 0.75, 1)
+          strength *= 1 - reveal * (layer === 'shell' ? 0.82 : 0.92)
         }
         m.visible = strength > 0
         mask.visible = m.visible && strength < 1
@@ -428,7 +423,9 @@ export class Body {
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
+    const pulmonary = this.located && id === 'lung' && layers.vascular > 0
     mesh.material.uniforms.castRoot.value = Number(this.cast)
+    mesh.material.uniforms.pulmonaryRoot.value = Number(pulmonary)
     mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed
     mesh.visible = detailed || inBody
     if (mesh.visible) {
@@ -449,21 +446,21 @@ export class Body {
       let alpha = 1
       if (cycle && id !== 'pulm') alpha -= 0.48 * (layers.capillaries / 100)
       if (!cycle && !detailed) {
-        if (this.located && id !== 'heart') alpha = id === 'lung' ? 0.86 : 0.19
+        if (this.located && id !== 'heart') alpha = pulmonary ? 0.74 : 0.12
         if (['aorta', 'cava'].includes(id)) alpha = 0.56
-        if (this.vascularView && id !== 'heart') alpha = id === 'lung' ? 0.65 : 0.24
-        if (this.vascularView && !this.located && layers.capillaries) alpha = 0.76
         if (id === 'heart' && bed) alpha = 0.76
         if (this.arterialFocus) alpha = 0.96
-        if (this.cast) alpha = 0.83
-        alpha *= layers.organs / 100
+        else if (this.cast) alpha = 0.83
+        else alpha *= layers.organs / 100
       }
       mesh.material.uniforms.alpha.value = alpha
+      mesh.material.depthTest = !pulmonary
       mesh.material.side = mesh.material.uniforms.alpha.value < 1 ? T.FrontSide : T.DoubleSide
       mesh.material.uniforms.glow.value = !detailed && id === 'heart' ? 0.28 : 0
       mesh.material.depthWrite = mesh.material.uniforms.alpha.value >= 0.85
-      const overview = this.vascularView && !this.located && !focus && layers.capillaries
-      mesh.renderOrder = overview ? 6 : !cycle && id === 'heart' ? 19 : 3
+      const overview = this.canStyleVessels && layers.capillaries
+      // Place the pulmonary root between the lung surface and its vessel overlay.
+      mesh.renderOrder = pulmonary ? 18 : overview ? 6 : !cycle && id === 'heart' ? 19 : 3
       for (const key of [...lookup.heart.parts, 'topA', 'topV', 'pBase']) this.nodes[key].visible = false
     }
     if (this.study && focus && !cycle) {
@@ -529,7 +526,7 @@ export class Body {
     if (this.detailHeart.visible) {
       if (!this.studyingHeart)
         this.detailHeart.geometry =
-          this.span < 480 || (this.located && this.state.id === 'heart')
+          this.span < 480 || (this.located && ['heart', 'lung'].includes(this.state.id))
             ? this.hearts.heart.high
             : this.hearts.heart.low
       contraction = animateHeart(this.detailHeart, t, this.state.flow)
@@ -614,7 +611,7 @@ export class Body {
     let ids
     if (this.located) {
       ids = pelvic.includes(id) ? [id, ...pelvic.filter((key) => key !== id)] : [id]
-      if (!this.vascularView && (id === 'food' || id === 'stomach'))
+      if (!this.tracingSupply && (id === 'food' || id === 'stomach'))
         ids.push(id === 'food' ? 'stomach' : 'food')
     } else if (this.coveringLayer) {
       ids = [this.coveringLayer]
@@ -638,7 +635,7 @@ export class Body {
         point: this.anchor(key),
         side: { bladder: -1, prostate: 1, uterus: -1, ovary: 1 }[key],
       }))
-    if (this.located && id === 'tongue' && labels.length && !this.vascularView && !this.coveringLayer) {
+    if (this.located && id === 'tongue' && labels.length && !this.tracingSupply && !this.coveringLayer) {
       labels.push(
         { name: '颏舌肌', point: this.landmark([-6, 1521, 48]), side: 1, study: 'tongueMuscles' },
         { name: '舌骨舌肌', point: this.landmark([-12, 1518, 32]), side: -1, study: 'tongueMuscles' },
@@ -651,7 +648,7 @@ export class Body {
           study: 'tongueMuscles',
         })
     }
-    if (this.vascularView && this.state.layers.vascular && labels.length) {
+    if ((this.tracingSupply || this.canStyleVessels) && this.state.layers.vascular && labels.length) {
       const pins = vesselPins(id, this.located).filter(
         (p) =>
           !(

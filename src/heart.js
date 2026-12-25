@@ -127,7 +127,7 @@ const fragmentShader = `
 ${motionFragment}
 ${supplyFragment}
   #ifdef CORONARY
-    uniform float castRoot;
+    uniform float castRoot,pulmonaryRoot;
     uniform bool coronary;
     varying vec3 rest;
     // Anterior surface landmarks on this specimen, in heart-local mm.
@@ -220,6 +220,12 @@ ${supplyFragment}
     #endif
     #ifdef CORONARY
       if(coronary)color=traceCoronary(color);
+      // The pulmonary artery and vein sockets belong to this specimen.
+      // Keep their attachments legible while the myocardium recedes.
+      if(pulmonaryRoot>.5){
+        float roots=smoothstep(-15.,12.,rest.y)*(1.-smoothstep(34.,52.,rest.y));
+        opacity*=mix(.42,1.,roots);
+      }
       // This mesh also contains the ascending aorta, arch and caval
       // sockets. Retain the roots in the cast while revealing the wall.
       if(castRoot>.5){
@@ -250,6 +256,7 @@ export function heartMesh(source, full = true) {
       alpha: { value: 1 },
       glow: { value: 0 },
       castRoot: { value: 0 },
+      pulmonaryRoot: { value: 0 },
     },
     transparent: true,
     side: T.DoubleSide,

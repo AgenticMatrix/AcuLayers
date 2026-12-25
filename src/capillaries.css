@@ -330,7 +330,8 @@
     inset: 56px 9px 58px;
   }
 }
-.cap-toggle,
+:where(#stage) > .cap-toggle,
+#cap-detail-switch,
 #cap-cast {
   position: absolute;
   right: 4%;
@@ -411,7 +412,7 @@ button.cap-toggle[aria-checked='true'] {
   }
 }
 @media (max-width: 850px) {
-  #cap-switch {
+  #stage > #cap-switch {
     font-size: 12px;
     right: 10px;
     top: 60px;
@@ -600,7 +601,7 @@ button.cap-toggle[aria-checked='true'] {
 :is(#arterial-focus, #body-cast) {
   position: absolute;
   top: calc(var(--gap) + 52px);
-  right: calc(4% + 126px);
+  right: 4%;
   color: #cde1f6;
   background: #0c2035ed;
   border: 1px solid #71adc45e;
@@ -620,7 +621,7 @@ button.cap-toggle[aria-checked='true'] {
 @media (max-width: 850px) {
   :is(#arterial-focus, #body-cast) {
     top: 60px;
-    right: 123px;
+    right: 10px;
     font-size: 12px;
     padding: 5px 8px;
     min-height: 29px;
@@ -628,7 +629,7 @@ button.cap-toggle[aria-checked='true'] {
 }
 
 #body-cast {
-  right: calc(4% + 211px);
+  right: calc(4% + 85px);
 }
 #stage.cast #main3d,
 #capillary.cast #cap-field {
@@ -644,7 +645,7 @@ button.cap-toggle[aria-checked='true'] {
 }
 @media (max-width: 850px) {
   #body-cast {
-    right: 200px;
+    right: 87px;
   }
 }
 /* Keep the feet in view. The picker and magnifier remain available. */

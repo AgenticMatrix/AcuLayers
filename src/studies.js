@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { loadTissue } from './tissue'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { loadTissue, tonguePose } from './tissue'
+import { femaleGeometry } from './female'
 import { loadHeart, heartMesh } from './heart'
 import { loadGeometry, material } from './atlas'
 import scans from '../scripts/models.json'
@@ -56,7 +58,12 @@ export const catalogue = {
     ['food', '食管全貌'],
     ['foodWall', '食管壁'],
   ],
-  tongue: [['tongue', '舌背']],
+  tongue: [
+    ['tongue', '舌背'],
+    ['tongueUnder', '舌腹'],
+    ['tongueSide', '侧面'],
+    ['tongueMuscles', '肌肉连接'],
+  ],
   ureter: [
     ['ureter', '输尿管'],
     ['ureterWall', '管壁分层'],
@@ -116,13 +123,18 @@ const orientations = {
   stomach: ['stomach', 180],
   pancreas: ['pancreas', 90],
   eyesSide: ['eyes', 90],
+  tongue: ['tongue', 0, 84],
+  tongueUnder: ['tongue', 0, -77],
+  tongueSide: ['tongue', 90],
+  tongueMuscles: ['tongueMuscles', 74, -15],
   thyroidBack: ['thyroid', 180],
   muscleBack: ['muscle', 180],
 }
 const dimensions = {
   spleen: 87,
   bladder: 109,
-  tongue: 65,
+  tongue: 80,
+  tongueMuscles: 80,
   gall: 63,
   bowel: 271,
   colon: 307,
@@ -180,7 +192,7 @@ function landmarks(key, bounds, geometries) {
   const size = bounds.getSize(new T.Vector3())
   const center = bounds.getCenter(new T.Vector3())
   const span = Math.max(size.x, size.y) * 1.1
-  return (annotations[key] || []).map(([name, u, v, side, dy, desc]) => {
+  return (annotations[key] || []).map(([name, u, v, side, dy, desc, tissue]) => {
     const x = center.x + (u / 100 - 0.5) * span,
       y = center.y + (0.5 - v / 100) * span
     let best = Infinity
@@ -189,6 +201,7 @@ function landmarks(key, bounds, geometries) {
     for (const g of geometries) {
       const pos = g.attributes.position.array
       for (let i = 0; i < pos.length; i += 3) {
+        if (tissue != null && g.attributes.kind.getX(i / 3) !== tissue) continue
         const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
         if (d < best) {
           best = d
@@ -229,18 +242,32 @@ function skeletonStudy(atlas, female, view, chest) {
 export async function buildStudy(view, muscle, atlas, female = false, chest) {
   if (view === 'skeleton' || (female && view === 'skull'))
     return skeletonStudy(atlas || (await loadGeometry()), female, view, chest)
-  const [key, angle] = orientations[view] || [view, 0]
+  const [key, angle, pitch] = orientations[view] || [view, 0]
   const scan = scans[key]
   const shared = key === 'muscle' && muscle
   const mesh = scan ? heartMesh(shared || (await loadHeart(key))) : await loadTissue(key)
+  if (key === 'tongueMuscles') {
+    // Use the same oral surface as the dorsal, ventral and lateral views.
+    const surface = await loadTissue('tongue')
+    const combined = mergeGeometries([mesh.geometry, surface.geometry])
+    mesh.geometry.dispose()
+    mesh.geometry = combined
+    destroyStudy(surface)
+  }
   if (shared) {
     // Rotation and centring below must never mutate the source or its body pose.
     mesh.geometry = (female ? atlas.muscle : mesh.geometry).clone()
     mesh.userData.sharedTextures = true
   }
   const g = mesh.geometry
+  if (female && (key === 'tongue' || key === 'tongueMuscles')) {
+    const [origin, scale] = tonguePose
+    const matrix = new T.Matrix4().makeScale(...scale).setPosition(...origin)
+    g.setAttribute('position', femaleGeometry(g, { matrix }).attributes.position)
+  }
   if (female && view === 'ribs') g.scale(0.9, 0.91, 0.91)
   if (angle) g.rotateY(T.MathUtils.degToRad(angle))
+  if (pitch) g.rotateX(T.MathUtils.degToRad(pitch))
   g.computeBoundingBox()
   g.center()
   g.computeBoundingBox()

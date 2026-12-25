@@ -140,8 +140,10 @@ def build():
     bake('liver',set('FJ'+str(i) for i in range(2816,2825))&parts['liver'],26000,3,40)
     bake('bowel',parts['small intestine'],0,1,58)
     bake('colon',parts['large intestine'],0,1,50)
-    bake('bronchi',group('right lung','left lung','bronchus')-group('artery','vein','pulmonary artery','pulmonary vein'),18500,2,16)
-    bake('trachea',parts['trachea'],0,2,20)
+    if len(sys.argv) == 1 or {'trachea', 'bronchi'}.intersection(sys.argv):
+        from airway import airway_parts
+        for key, mesh in airway_parts(parts['segment of tracheobronchial tree'], source):
+            bake(key, mesh, ao=20)
     bake('crown',group('coronary artery'),11500,1,10,True)
     bake('cardiac',group('cardiac vein','coronary sinus'),8500,1,10,True)
     bake('pulmA',parts['pulmonary artery'],17400,1,0,True)

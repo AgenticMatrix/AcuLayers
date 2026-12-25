@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { material, vessels } from './atlas'
+import { material, oralBones, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
 import { Vasculature } from './vessels'
 import { archFit, heartOrigin, heartScale, vesselPins } from './circulation'
@@ -109,6 +109,10 @@ export class Body {
       m.material.depthTest = true
       m.parent.add(mask)
     }
+    this.hyoid = new T.Mesh(new T.BufferGeometry(), material('skull', 'anatomy'))
+    this.hyoid.material.side = T.FrontSide
+    this.hyoid.renderOrder = 21
+    this.deep.add(this.hyoid)
     this.halo = sprite()
     this.root.add(this.halo)
     this.angles = new T.Vector2()
@@ -238,7 +242,7 @@ export class Body {
         {
           brain: 360,
           eyes: 220,
-          tongue: 213,
+          tongue: 177,
           hindbrain: 260,
           pituitary: 155,
           thyroid: 186,
@@ -270,6 +274,11 @@ export class Body {
       const centre = this.bounds(id).getCenter(vec())
       if (this.female) femalePoint(centre)
       this.target.set(paired ? 0 : centre.x, id === 'ovary' ? y : centre.y, z)
+      // Close to lateral so the blade doesn't obscure its muscle attachments.
+      if (id === 'tongue' && !this.vascularView) {
+        this.target.fromArray(this.landmark([0, 1523, 34]))
+        this.targetRotation.set(1.32, 0.035)
+      }
       this.desired = extent * Math.max(1, (this.height / this.width) * 0.84)
     }
     if (!animate) {
@@ -314,7 +323,6 @@ export class Body {
       thyroid: [14, 1458, 14],
       eyes: [31, 1593, 58],
       gall: [-46, 1149, 65],
-      tongue: [0, 1525, 58],
       pancreas: [17, 1122, 35],
       stomach: [67, 1171, 76],
       spleen: [86, 1167, 20],
@@ -344,6 +352,17 @@ export class Body {
     this.nodes.skin.material.uniforms.bronze.value = this.state.bronze && !cycle && !focus
     const fadeOuter = this.vascularView || (xray && this.located)
     const selected = lookup[id].parts
+    const oral = this.located && id === 'tongue' && xray === 'organs' && layers.bones > 0
+    this.hyoid.visible = oral
+    let skull = this.geometry.skull
+    if (oral) {
+      const model = this.models[this.activeModel]
+      model.oral ||= oralBones(skull, this.models.male.geometry.skull)
+      skull = model.oral.skull
+      this.hyoid.geometry = model.oral.hyoid
+      this.hyoid.material.uniforms.alpha.value = Math.sqrt(layers.bones / 100)
+    }
+    this.nodes.skull.geometry = this.depthPasses.skull.geometry = skull
     for (const [key, m] of Object.entries(this.nodes)) {
       const mask = this.depthPasses[key]
       if (mask) {
@@ -352,7 +371,8 @@ export class Body {
         if (cycle) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
         else if (fadeOuter) {
-          const fade = layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
+          const jaw = key === 'skull' && oral
+          const fade = jaw ? 0.8 : layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
           strength *= this.vascularView ? fade * 0.6 : fade
         }
         m.visible = strength > 0
@@ -581,6 +601,14 @@ export class Body {
         point: this.anchor(key),
         side: { bladder: -1, prostate: 1, uterus: -1, ovary: 1 }[key],
       }))
+    if (this.located && id === 'tongue' && labels.length && !this.vascularView && !this.coveringLayer) {
+      labels.push(
+        { name: '颏舌肌', point: this.landmark([-6, 1521, 48]), side: 1, study: 'tongueMuscles' },
+        { name: '舌骨舌肌', point: this.landmark([-12, 1518, 32]), side: -1, study: 'tongueMuscles' },
+      )
+      if (this.nodes.skull.visible)
+        labels.push({ name: '舌骨', point: this.landmark([-6, 1498.5, 19]), side: -1, study: 'tongueMuscles' })
+    }
     if (this.vascularView && this.state.layers.vascular && labels.length) {
       const pins = vesselPins(id, this.located).filter(
         (p) =>

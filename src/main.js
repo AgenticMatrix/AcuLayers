@@ -320,6 +320,8 @@ function info(keepLayers = false) {
     $('#system').textContent = detail[1]
     $('#desc').textContent = o.desc + ' 点击标注查看细节。'
   }
+  if (detail?.[0] === 'tongueMuscles')
+    $('#desc').textContent = '近侧下颌骨已部分切开。沿颏舌骨肌从下颌内侧找到舌骨体，转动模型可看见向后延伸的左右大角。'
   if (!mode && o.id === 'skeleton' && (!detail || !tabIndex)) {
     $('#desc').textContent = body.female
       ? '这具骨架的骨盆较宽、较浅，耻骨弓角度较大。切换到男性模型，比较骨盆与肩部的宽度。'
@@ -508,6 +510,11 @@ function createPins() {
         $('#system').textContent = o.name
         $('#desc').textContent = o.desc
         if (mobile()) $('#mobile-info').click()
+      }
+    } else if (o.study) {
+      el.querySelector('button').onclick = () => {
+        tabIndex = catalogue[current().id].findIndex(([view]) => view === o.study)
+        observe()
       }
     } else if (supply.id && o.step) {
       const step = o.step

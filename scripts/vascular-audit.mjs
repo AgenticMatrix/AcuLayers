@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import * as T from 'three'
 import { MeshBVH } from 'three-mesh-bvh'
-import { loadGeometry } from '../src/atlas.js'
+import { loadGeometry, oralBones } from '../src/atlas.js'
 import { femaleGeometry, femaleLandmark, sexFor, showModel } from '../src/female.js'
 import { animateOrgan, chestExcursion, moveAnchor, moveChestPoint } from '../src/organ-motion.js'
 import { Vasculature } from '../src/vessels.js'
@@ -435,6 +435,99 @@ function insideTip(v, tree, end, sides) {
   return hit && hit.face.normal.dot(ray.direction) > 0
 }
 
+// The muscle origins should meet the symphysis and hyoid, while the free
+// tongue surface stays clear of the bone. Check each side independently.
+function tongueAttachments(female, skull, hyoid, vessels) {
+  const mesh = assembly.parts.get('tongueMuscles')[0]
+  showModel(mesh, female, true)
+  const muscles = organSurface(mesh)
+  // The body uses the atlas bone. The dissection keeps a copy in its
+  // own coordinates, so detect a stale bake even if the muscles still fit.
+  const { kind, position } = mesh.geometry.attributes
+  const boneSurface = treeFor(hyoid)
+  const bounds = boneSurface.getBoundingBox(new T.Box3()).expandByScalar(1)
+  let samples = 0
+  for (let i = 0; i < kind.count; i++) {
+    if (kind.getX(i) !== 5) continue
+    point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix)
+    if (!bounds.containsPoint(point)) continue
+    assert(boneSurface.closestPointToPoint(point).distance < 0.05, 'study hyoid differs from atlas')
+    samples++
+  }
+  assert.equal(samples, new Set(hyoid.index.array).size, 'incomplete study hyoid')
+  const contacts = (target, bone) => {
+    const found = new Set()
+    muscles.bvhcast(target, identity, {
+      intersectsTriangles: (a, b, i) => {
+        if (!a.intersectsTriangle(b)) return false
+        const index = muscles.geometry.index.getX(i * 3)
+        const slot = kind.getX(index)
+        const p = a.getMidpoint(point)
+        // In both registrations the posterior greater horns extend
+        // behind z=9 mm and the mandibular attachment lies above z=40.
+        const part = !bone ? 'tongue' : p.z > 40 ? 'jaw' : p.z < 9 ? 'horn' : 'body'
+        found.add(part + ':' + slot * Math.sign(p.x))
+        return false
+      },
+    })
+    return found
+  }
+  const origins = contacts(skull, true)
+  for (const side of [-1, 1]) {
+    assert(origins.has('jaw:' + side * 7), 'genioglossus detached from mandible')
+    assert(origins.has('jaw:' + side * 8), 'geniohyoid detached from mandible')
+    assert(origins.has('body:' + side * 8), 'geniohyoid detached from hyoid body')
+    assert(origins.has('body:' + side * 19), 'hyoglossus detached from hyoid body')
+    assert(origins.has('horn:' + side * 19), 'hyoglossus detached from greater horn')
+  }
+  for (const v of vessels) {
+    const crosses = muscles.bvhcast(v.tree, identity, { intersectsTriangles: (a, b) => a.intersectsTriangle(b) })
+    assert(!crosses, v.key + ' crosses a muscle of the oral floor')
+  }
+  return (tree) => {
+    const insertions = contacts(tree, false)
+    for (const slot of [-7, 7, -19, 19])
+      assert(insertions.has('tongue:' + slot), 'muscle detached from tongue ' + slot)
+  }
+}
+
+// A thinner blade must still contain both pairs of lingual vessel tips.
+// Check the same surfaces the viewer uses before and after selecting the tongue.
+async function checkTongue() {
+  await assembly.detail('tongue', () => {})
+  assert.equal(assembly.full[0]?.name, 'tongue')
+  for (const sex of ['male', 'female']) {
+    const female = sex === 'female'
+    const head = female ? femaleGeometry(atlas.skull) : atlas.skull
+    const skull = treeFor(head)
+    const display = oralBones(head, atlas.skull)
+    const hyoid = new Set(display.hyoid.index.array)
+    assert(hyoid.size > 0 && !display.skull.index.array.some((v) => hyoid.has(v)), 'partial hyoid in jaw pass')
+    assert.equal(display.hyoid.index.count + display.skull.index.count, head.index.count)
+    const vessels = vesselsFor(sex, new Set(['A:tongue', 'V:tongue']))
+    assert.equal(vessels.length, 2)
+    const overlaps = vessels[0].tree.bvhcast(vessels[1].tree, identity, {
+      intersectsTriangles: (a, b) => a.intersectsTriangle(b),
+    })
+    assert(!overlaps, sex + ' lingual artery and vein overlap')
+    const checkInsertion = tongueAttachments(female, skull, display.hyoid, vessels)
+    for (const mesh of [assembly.parts.get('tongue')[0], assembly.full[0]]) {
+      showModel(mesh, female, true)
+      const tree = organSurface(mesh)
+      checkInsertion(tree)
+      const crossesJaw = skull.bvhcast(tree, identity, { intersectsTriangles: (a, b) => a.intersectsTriangle(b) })
+      assert(!crossesJaw, sex + ' tongue crosses the dental arch')
+      for (const v of vessels) {
+        for (const { id, end, sides } of ranges.get(v.key)) {
+          assert(insideTip(v, tree, end, sides), sex + ' detached tongue vessel ' + id)
+          assert.equal(centrelineHits(v, id, tree), 1, sex + ' tongue vessel traverses the surface ' + id)
+        }
+      }
+    }
+  }
+  console.log('Tongue clear of the skull, muscle attachments and lingual vessels seated at both resolutions')
+}
+
 async function checkTissues() {
   for (const key of controls) {
     await assembly.detail(key, () => {})
@@ -467,6 +560,8 @@ async function checkTissues() {
     process.exitCode = 1
   }
 }
+await checkTongue()
+if (process.argv.includes('--tongue')) process.exit(0)
 await checkTissues()
 if (process.argv.includes('--tissues')) process.exit(process.exitCode || 0)
 

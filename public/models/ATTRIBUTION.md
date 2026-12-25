@@ -120,6 +120,19 @@ illustrative vessels, materials and lighting. Additional educational models
 and sections are procedural reconstructions. These independent views do
 not describe a single person, and their proportions and vessels vary.
 
+The airway study, overview and catalogue use a common exterior reconstructed
+from 101 BodyParts3D 4.0 tracheobronchial segments (FJ2441–FJ2541). The
+segments were welded and joined in a volume before smoothing and reducing
+the surface. Rounded branch ends mark the limit of the displayed tree.
+
+The tongue study and body view share a reconstructed oral surface and
+adapted BodyParts3D 4.0 genioglossus, hyoglossus and geniohyoid meshes
+(FJ2738, FJ2750, FJ2739, FJ2751, FJ1559, FJ1580). Both views use the
+repositioned atlas hyoid. The attachment study retains a cutaway of the
+mandible and anterior teeth. The muscles were subdivided, fitted to their
+attachments and given illustrative fibre shading. The posterior hyoglossus
+sheet ascending from each greater horn is a procedural reconstruction.
+
 ## Anatomy overview
 
 The assembled.bin file contains level-of-detail meshes and downsampled

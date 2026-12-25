@@ -109,6 +109,32 @@ export async function loadGeometry(source = meshBytes('atlas')) {
   return out
 }
 
+// The skull asset also holds the free hyoid. Give it its own depth pass
+// in the tongue view so the translucent jaw doesn't erase it. Both models
+// share topology, so classify faces in the original atlas coordinates.
+export function oralBones(skull, reference) {
+  const p = reference.attributes.position
+  const src = skull.index.array
+  const body = [], rest = new Uint32Array(src.length)
+  let count = 0
+  for (let i = 0; i < src.length; i += 3) {
+    const a = src[i]
+    if (Math.abs(p.getX(a)) < 20 && p.getY(a) < 1520 && p.getZ(a) < 29)
+      body.push(a, src[i + 1], src[i + 2])
+    else {
+      rest[count++] = a
+      rest[count++] = src[i + 1]
+      rest[count++] = src[i + 2]
+    }
+  }
+  function subset(indices) {
+    const g = new T.BufferGeometry()
+    for (const [k, attr] of Object.entries(skull.attributes)) g.setAttribute(k, attr)
+    return g.setIndex(new T.BufferAttribute(indices, 1))
+  }
+  return { hyoid: subset(new Uint32Array(body)), skull: subset(rest.subarray(0, count)) }
+}
+
 // Cross-sections of the teaching envelope around the bronchial trees.
 function lung(s) {
   const rows = [

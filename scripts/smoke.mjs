@@ -166,6 +166,32 @@ try {
     await click('#flow')
     await click('#back')
   }
+  await page.fill('#search', '舌头')
+  assert.deepEqual(await catalogue(), ['tongue'])
+  await click('[data-select="tongue"]')
+  await click('#xray-view')
+  assert((await organPins()).includes('舌骨舌肌'))
+  await page.getByRole('button', { name: '颏舌肌', exact: true }).click()
+  await page.waitForSelector('#study-loading', { state: 'hidden' })
+  assert.equal(await page.textContent('#system'), '肌肉连接')
+  for (const [index, landmark] of ['轮廓乳头', '舌系带', '叶状乳头', '舌骨舌肌'].entries()) {
+    await click('#study-tabs [data-study="' + index + '"]')
+    await page.waitForSelector('#study-loading', { state: 'hidden' })
+    await page.getByRole('button', { name: landmark, exact: true }).click()
+    assert.equal(await page.textContent('#system'), landmark)
+    assert(
+      await page.locator('#organ-image').evaluate(async (img) => {
+        await img.decode()
+        return img.naturalWidth > 0
+      }),
+    )
+  }
+  for (const landmark of ['舌骨体', '舌骨大角', '颏舌骨肌']) {
+    await page.getByRole('button', { name: landmark, exact: true }).click()
+    assert.equal(await page.textContent('#system'), landmark)
+  }
+  await click('#back')
+  await click('#xray-view')
   await page.fill('#search', '肾')
   assert.equal(await page.locator('#list .row').count(), 2)
   await click('[data-select="kidney"]')

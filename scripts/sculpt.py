@@ -165,8 +165,13 @@ def bake(name):
     f=np.concatenate([p[1]+i for i,p in zip(nv,pieces)])
     slot=np.concatenate([np.full(len(p[0]),p[2]) for p in pieces])
     rel=np.concatenate([p[3] for p in pieces])
-    scale=np.ptp(v,axis=0).max()
-    v=(v-(v.min(0)+v.max(0))/2)*(200/scale)
+    if name in ('tongue','tongueMuscles'):
+        # Both meshes share the skull's frame, including the dissection's
+        # hyoid and mandibular landmarks. Never centre the two independently.
+        scale,center=80,[0,1524,34]
+    else:
+        scale,center=np.ptp(v,axis=0).max(),(v.min(0)+v.max(0))/2
+    v=(v-center)*(200/scale)
     n=normals(v,f)
     scene=EmbreeScene()
     mesh=TriangleMesh(scene,np.float32(v),np.int32(f))
@@ -239,19 +244,12 @@ def digestive(name):
             v[:,2]+=r*cos(a)
             tube(v,.49 if i%11 else .89,'pink' if i%11 else 'vein',9,96)
     elif name=='tongue':
-        def shape(x,y,z):return np.stack([x*(1-.24*z),y-.31*z-.10*exp(-x*x*160)*np.maximum(y,0),z],1)
-        v=ball([0,0,0],[23,13,36],'tongue',(52,0,0),240,shape,.013)
-        sh=pieces[-1]
-        N=normals(v,sh[1])
-        idx=rng.choice(np.where((N[:,2]>.4)&(v[:,1]<25))[0],1700,False)
-        for i in idx:
-            r=rng.uniform(.2,.59)
-            ball(v[i],[r,r*1.35,r],rng.choice(['tongue','pink','tongue']),n=8)
-        for x in np.linspace(-15,15,11):
-            p=v[np.argmin((v[:,0]-x)**2+(v[:,1]-19+abs(x)*.63)**2+np.where(v[:,2]<0,1000,0))]
-            ball(p,[1.5,1.5,1.1],'muscle',n=32)
-            ball(p+[0,0,.48],[1.12,1.12,.9],'pink',n=26)
-        for s in [-1,1]: network(sh,[s*.24,.3,-.4],.89,28,kind='vein')
+        from tongue import tongue
+        v,f,tone=tongue(rng)
+        emit(v,f,'tongue',tone)
+    elif name=='tongueMuscles':
+        from tongue import tongue_muscles
+        tongue_muscles(emit,read('skull'))
     elif name=='villi':
         # A small patch of intestinal mucosa with villi sharing a common base.
         ball([0,-.31,0],[1.65,.38,1.1],'muscle',n=144,grain=.04)
@@ -336,11 +334,9 @@ def nervous(name):
             ball(pos*.946,[1.4,2.25,1.5]*np.ones(3)*rng.uniform(.63,1.22),'pink',n=14,grain=.05)
 def airway(name):
     if name=='trachea':
-        atlas('bronchi','cartilage',2,grain=.12)
-        v,f=read('trachea')
-        b,_=read('bronchi')
-        o=(b.max(0)+b.min(0))/2
-        atlas('trachea','cartilage',3,grain=.17,offset=(v.min(0)+v.max(0))/2-o)
+        from airway import study_surface
+        v,f=study_surface(read)
+        emit(v,f,'cartilage')
     if name=='thyroid':
         tube([[0,33,-9],[0,13,-7],[0,-19,-7],[0,-40,-5]],10,'cartilage',72,240,(13,.125),openend=True)
         # Thyroid cartilage: thin paired laminae and a superior notch.

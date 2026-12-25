@@ -4,6 +4,9 @@ import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
+// Keep the isolated dissection and the assembled view in the same skull frame.
+export const tonguePose = [[0, 1524, 34], [0.4, 0.4, 0.4]]
+
 // The compact files store positions in a 200-unit cube, normals, contact
 // shadowing, material slots and local features. Restore true units at display.
 const palette = [
@@ -102,7 +105,7 @@ void main(){
     bump+=detail*.1;
     shadow=0.;
  }
- if(slot>5.5&&slot<20.5&&abs(slot-9.)>1.1){
+ if(slot>5.5&&slot<20.5&&abs(slot-9.)>1.1&&abs(slot-16.)>.4){
     float field=noise(.087*p+vec3(.22*medium,0.,.026*fine))+.084*medium;
     float trace=1.-smoothstep(.0,.011,abs(field-.49));
     vessels=trace*smoothstep(.42,.76,noise(p*.138+.3*h))*.36;
@@ -110,10 +113,41 @@ void main(){
     bump+=vessels*.064;
  }
  if(abs(slot-6.)<.4 ||abs(slot-14.)<.4||abs(slot-12.)<.4)shine=.36;
+ if(tissue==4. && (abs(slot-7.)<.4 || abs(slot-19.)<.4 || abs(slot-8.)<.4)){
+    // Fascicle direction and pale tendon ends are baked in atlas space.
+    float tendon=smoothstep(.43,.86,detail);
+    vec3 muscle=abs(slot-8.)<.4 ? vec3(.73,.32,.235) : tint;
+    base=mix(muscle,vec3(.96,.79,.68),tendon*.84);
+    base+=.21*(min(detail,.42)-.21);
+    bump=.05*medium+.085*detail;
+    shadow=0.;
+    shine=.16;
+ }
  if(slot<2.5){bump*=.38;shine=.3;}
- if(abs(slot-16.)<.4)bump+=.09*abs(fine);
  base*=1.+.15*h+.105*medium+.049*fine+.022*dots;
  base.g+=.036*medium;
+ if(tissue==4. && (abs(slot-5.)<.4 || abs(slot-26.)<.4)){
+    bool enamel=slot>25.;
+    base=(enamel?vec3(.92,.91,.84):vec3(.815,.711,.57))+.036*h+.018*medium;
+    bump=enamel?.004*fine:.025*medium+.009*fine;
+    shine=enamel?.2:.072;
+ }
+ if(abs(slot-16.)<.4){
+    // The same baked field follows the mucosa through every rotation.
+    // Thin ventral tissue reveals veins, while filiform papillae scatter
+    // the highlights over the centre of the dorsum.
+    float coat=smoothstep(.52,1.,detail+.12*h+.05*medium);
+    float vein=1.-smoothstep(.06,.34,detail);
+    float grain=noise(p*1.45+.27*medium)-.5;
+    float velvet=.24+.76*coat;
+    base=mix(vec3(.734,.30,.33),vec3(.838,.525,.50),coat);
+    base=mix(base,vec3(.365,.26,.39),.84*vein);
+    base+=vec3(.012,.092,.089)*smoothstep(.36,.55,detail);
+    base+=.064*h+.028*medium+velvet*(.125*grain+.058*fine);
+    bump=.033*medium+velvet*(.067*grain+.028*fine+.006*dots);
+    shine=.185-.092*coat;
+    shadow=0.;
+ }
  vec3 dx=dFdx(view),dy=dFdy(view);
  vec3 u=cross(dy,n),v=cross(n,dx);
  float det=dot(dx,u);
@@ -171,7 +205,7 @@ export async function loadTissue(key, overview) {
       alpha: { value: 1 },
       glow: { value: 0 },
       palette: { value: palette },
-      tissue: { value: key === 'diaphragm' ? 2 : key === 'colon' ? 3 : 0 },
+      tissue: { value: key === 'diaphragm' ? 2 : key === 'colon' ? 3 : key === 'tongueMuscles' ? 4 : 0 },
     },
     vertexShader,
     fragmentShader,

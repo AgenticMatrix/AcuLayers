@@ -8,7 +8,7 @@
     "build": "vite build && node scripts/standalone.mjs",
     "preview": "vite preview",
     "audit:vascular": "node scripts/vascular-audit.mjs",
-    "test": "node scripts/bones-test.mjs && node scripts/clavicle-test.mjs && node scripts/vascular-test.mjs geometry && node scripts/intestine-test.mjs && node scripts/meridians-test.mjs && node scripts/smoke.mjs"
+    "test": "node scripts/bones-test.mjs && node scripts/clavicle-test.mjs && node scripts/vascular-test.mjs geometry && node scripts/intestine-test.mjs && node scripts/airway-test.mjs && node scripts/meridians-test.mjs && node scripts/smoke.mjs"
   },
   "dependencies": {
     "lucide": "0.544.0",

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
-import { loadTissue } from './tissue'
+import { loadTissue, tonguePose } from './tissue'
 import { releaseModel, sexFor, showModel } from './female.js'
 import { thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
 import { fitDigestiveJunctions, showDigestiveEnds } from './digestive-fit'
@@ -91,11 +91,8 @@ const poses = {
     [7, 1330, -13],
     [1.18, 1.35, 1.31],
   ],
-  tongue: [
-    [0, 1523, 40],
-    [0.267, 0.3, 0.31],
-    [-52, 0, 0],
-  ],
+  tongue: tonguePose,
+  tongueMuscles: tonguePose,
   pituitary: [
     [0, 1607, 5],
     [0.071, 0.067, 0.056],
@@ -113,7 +110,7 @@ const poses = {
 }
 const textured = new Set(['brain', 'lung', 'liver', 'eyes', 'pancreas'])
 const alias = { kidney: 'kidneys', stomach: 'stomachShell', ovary: 'uterus' }
-const organIds = { kidneys: 'kidney', stomachShell: 'stomach' }
+const organIds = { kidneys: 'kidney', stomachShell: 'stomach', tongueMuscles: 'tongue' }
 const radians = T.MathUtils.degToRad
 
 // Exclude the whole disconnected tube from the solo study, keeping the
@@ -150,6 +147,11 @@ function partition(key, mesh) {
   const g = mesh.geometry
   const { position: p, kind } = g.attributes
   const src = g.index.array
+  if (key === 'tongueMuscles') {
+    // The skull already includes the hyoid, mandible and lower teeth.
+    g.setIndex(new T.BufferAttribute(src.filter((i) => ![5, 26].includes(kind.getX(i))), 1))
+    return [mesh]
+  }
   const main = [],
     paired = [],
     attached = []
@@ -265,13 +267,15 @@ export async function loadAssembly() {
   const index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size)))
   let offset = size + 4
   const parts = new Map()
-  await Promise.all(
-    Object.entries(index).map(async ([key, len]) => {
+  // The small muscle meshes stay registered across tongue detail changes.
+  await Promise.all([
+    instantiate('tongueMuscles').then((meshes) => parts.set('tongueMuscles', meshes)),
+    ...Object.entries(index).map(async ([key, len]) => {
       const chunk = buf.slice(offset, offset + len)
       offset += len
       parts.set(key, await instantiate(key, chunk))
     }),
-  )
+  ])
   return new Assembly(parts)
 }
 export class Assembly {

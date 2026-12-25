@@ -11,6 +11,7 @@ from scipy.spatial import cKDTree
 from skimage.measure import marching_cubes
 
 from neutral_surface import neighbor_average
+from tongue import hyoid_pose
 
 
 def smooth(v, f, n, strength=0.45):
@@ -178,6 +179,7 @@ def skull(parts, source):
     # The previous head mesh also included the free hyoid. BodyParts3D
     # lists the same geometry twice (FJ2772 and FJ3201), so retain one.
     extra = [source(min(parts["hyoid bone"]))]
+    extra[0].vertices = hyoid_pose(extra[0].vertices)
     for name in ["mandible", "tooth"]:
         for k in sorted(parts[name]):
             m = main_solid(source(k))

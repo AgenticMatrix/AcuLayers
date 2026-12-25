@@ -38,7 +38,7 @@ const targets = {
   spinal: 32,
   pituitary: 8,
   adrenal: 16,
-  tongue: 13,
+  tongue: 20,
   colon: 49,
   bowel: 58,
   kidneys: 29,
@@ -49,7 +49,7 @@ const targets = {
   ureter: 13,
   diaphragm: 24,
   hindbrain: 21,
-  trachea: 35,
+  trachea: 54,
 }
 for (const [key, thousands] of Object.entries(targets)) {
   const b = readFileSync('public/models/' + key + '.bin')
@@ -63,15 +63,26 @@ for (const [key, thousands] of Object.entries(targets)) {
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) pos[3 * i + j] = ints[6 * i + j] / 256
   const target = 3000 * thousands
   let indices
-  if (key === 'bowel' || key === 'colon') {
+  if (key === 'bowel' || key === 'colon' || key === 'tongue' || key === 'trachea') {
     // Retain the changes in normal along tight folds. Reducing by position
     // alone can collapse both sides of a crease onto the same edge.
     const signed = new Int8Array(data.buffer)
     const normals = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) normals[3 * i + j] = signed[12 * i + 6 + j] / 127
-    indices = simp.simplifyWithAttributes(tri, pos, 3, normals, 3, [0.06, 0.06, 0.06], null, target, 0.012, [
-      'Prune',
-    ])[0]
+    // Preserve the curvature of small airway forks and the tongue tip.
+    const weight = key === 'tongue' ? 0.7 : key === 'trachea' ? 0.85 : 0.06
+    indices = simp.simplifyWithAttributes(
+      tri,
+      pos,
+      3,
+      normals,
+      3,
+      [weight, weight, weight],
+      null,
+      target,
+      0.012,
+      key === 'trachea' ? [] : ['Prune'],
+    )[0]
   } else {
     indices = simp.simplify(tri, pos, 3, target, 0.012, ['Prune'])[0]
   }

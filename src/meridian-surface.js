@@ -1,3 +1,4 @@
+import { localMarks, dorsalForearm, thigh } from './meridian-landmarks.js'
 import * as T from 'three'
 import { scales } from './meridian-study.js'
 import { MeshBVH } from 'three-mesh-bvh'
@@ -53,6 +54,7 @@ const vec = (x, y, z) => new T.Vector3(x, y, z)
 // Separate, unnumbered orientation marks. Coordinates are projected on
 // the same mesh as the pins and do not participate in meridian paths.
 const landmarks = {
+  ...localMarks,
   眉间: [0, 1609, 91],
   眼外角: [53, 1593, 63],
   鼻翼: [18, 1557, 92],
@@ -240,6 +242,12 @@ export function fitSurface(registration, skin) {
   const attach = surfaceBinding(skin)
   // Calibrate relative heights after fitting each subject. Reproject along
   // the local skin, preserving the landmark's transverse placement.
+  const references = registration.references.map(({ name, side, paired, ...sample }) => ({
+    name,
+    side,
+    paired,
+    ...fit(sample),
+  }))
   const offsets = new Map()
   // Corresponding midline and paired dorsal sites share a transverse
   // level. Keep the lateral distance on each subject's own fitted surface.
@@ -265,6 +273,25 @@ export function fitSurface(registration, skin) {
   }
   for (const side of [1, -1]) {
     const anchors = new Map(pins.filter((p) => p.side === side && !p.site).map((p) => [p.point.code, p]))
+    // Heights only. Keep radial / ulnar and medial / lateral offsets on
+    // their own skin tracks. The pubic reference is the midline CV2.
+    const reference = (name) => references.find((r) => r.name === name && r.side === side)
+    const height = (name) => reference(name).position.y
+    const wrist = reference('腕背侧横纹')
+    wrist.position.copy(anchors.get('TE4').position)
+    wrist.normal.copy(anchors.get('TE4').normal)
+    for (const [code, units] of Object.entries(dorsalForearm)) {
+      align(
+        anchors.get(code),
+        side,
+        T.MathUtils.lerp(anchors.get('TE4').position.y, height('肘尖'), units / 12),
+      )
+    }
+    const pubic = pins.find((pin) => pin.point.code === 'CV2').position.y
+    for (const [code, units] of Object.entries(thigh)) {
+      const base = height(code === 'SP10' ? '髌底内端' : '髌底外端')
+      align(anchors.get(code), side, T.MathUtils.lerp(base, pubic, units / 18))
+    }
     for (const { a, b, count, offsets: units } of scales) {
       const start = anchors.get(a),
         end = anchors.get(b)
@@ -357,12 +384,7 @@ export function fitSurface(registration, skin) {
     tree,
     skin,
     pins,
-    references: registration.references.map(({ name, side, paired, ...sample }) => ({
-      name,
-      side,
-      paired,
-      ...fit(sample),
-    })),
+    references,
     lines: registration.lines.map(fitted),
     branches: registration.branches.map(fitted),
   }
@@ -402,7 +424,10 @@ export function pointView(tree, pin, other) {
 // The anatomy camera looks down -Z. Rotate the selected surface direction
 // to +Z using Body's YXZ order and take the shorter turn from the current yaw.
 export function pointRotation(tree, pin, currentYaw, other) {
-  const { x, y, z } = pointView(tree, pin, other)
+  return viewRotation(pointView(tree, pin, other), currentYaw)
+}
+
+export function viewRotation({ x, y, z }, currentYaw) {
   const back = z < 0 ? -1 : 1
   const delta = Math.atan2(-x, back * Math.hypot(y, z)) - currentYaw
   return new T.Vector2(

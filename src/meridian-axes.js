@@ -1,3 +1,4 @@
+import { pairedGuides, dorsalForearm, thigh } from './meridian-landmarks.js'
 import { Vector3, Ray, DoubleSide } from 'three'
 import { moveChestPoint } from './organ-motion.js'
 import { exposed } from './meridian-surface.js'
@@ -5,6 +6,7 @@ import { exposed } from './meridian-surface.js'
 // Transverse distances are proportional units on the subject, never a
 // conversion from world units. The guides use the fitted skin of each sex.
 const spans = {
+  ...pairedGuides,
   GV20: ['耳尖', '耳尖', '两耳尖连线 · 头顶正中', true],
   'GV24+': ['眉弓', '眉弓', '左右眉弓 · 正中参照', true],
   GB21: ['后颈根部', '肩峰', '颈根至肩峰 · 中点参照'],
@@ -87,8 +89,10 @@ export function buildAxis(model, pin) {
       model.references.find((r) => r.name === name && (!r.paired || r.side === side)).position
     const start = ref(a, pin.side),
       end = ref(b, both ? -pin.side : pin.side)
-    line(start, p)
-    line(p, end)
+    const units = dorsalForearm[pin.point.code] || thigh[pin.point.code]
+    line(start, p, units ? units * 6 : 18)
+    if (units) lines[0].ticks = units
+    line(p, end, 40, true)
     endpoint(start, a)
     endpoint(end, b)
     if (pin.point.code === 'GV20') {
@@ -121,7 +125,7 @@ export function drawAxis(view, ctx, dir) {
   }
   ctx.save()
   ctx.lineCap = 'round'
-  for (const { samples, axis: long } of axis.lines) {
+  for (const { samples, axis: long, ticks } of axis.lines) {
     const list = samples.map(screen)
     ctx.beginPath()
     let prev
@@ -139,6 +143,20 @@ export function drawAxis(view, ctx, dir) {
     ctx.strokeStyle = long ? '#64f4ec' : '#ffdd89'
     ctx.lineWidth = 2
     ctx.stroke()
+    if (ticks) {
+      ctx.setLineDash([])
+      for (let i = 1; i < ticks; i++) {
+        const at = i * 6,
+          pt = list[at],
+          next = list[at + 1]
+        if (!pt || !next) continue
+        const a = Math.atan2(next[1] - pt[1], next[0] - pt[0])
+        ctx.beginPath()
+        ctx.moveTo(pt[0] - 6 * Math.sin(a), pt[1] + 6 * Math.cos(a))
+        ctx.lineTo(pt[0] + 6 * Math.sin(a), pt[1] - 6 * Math.cos(a))
+        ctx.stroke()
+      }
+    }
     if (axis.units && !long) {
       ctx.setLineDash([])
       for (let i = 0; i <= axis.units * 2; i++) {
@@ -156,10 +174,20 @@ export function drawAxis(view, ctx, dir) {
   ctx.font = '600 12px sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  const slots = []
   function badge(label, x, y, color) {
     const half = ctx.measureText(label).width / 2 + 10
     x = Math.max(half + 4, Math.min(w - half - 4, x))
     y = Math.max(88, Math.min(h - 90, y))
+    const candidates = [y, y + 32, y - 32, y + 64, y - 64]
+    y =
+      candidates.find(
+        (v) =>
+          v >= 88 &&
+          v <= h - 90 &&
+          slots.every((s) => Math.abs(s.y - v) > 28 || Math.abs(s.x - x) > s.half + half + 4),
+      ) ?? y
+    slots.push({ x, y, half })
     ctx.fillStyle = '#091c31ec'
     ctx.beginPath()
     ctx.roundRect(x - half, y - 13, half * 2, 26, 7)
@@ -167,6 +195,7 @@ export function drawAxis(view, ctx, dir) {
     ctx.fillStyle = color
     ctx.fillText(label, x, y)
   }
+  if (!view.review) badge(axis.title, w / 2, 91, '#ffdd89')
   axis.labels.forEach((r, i) => {
     const xy = screen(r)
     if (!xy) return
@@ -177,6 +206,5 @@ export function drawAxis(view, ctx, dir) {
     ctx.fill()
     badge(r.label, x, y + (i ? -32 : 32), '#78f4eb')
   })
-  badge(axis.title, w / 2, 91, '#ffdd89')
   ctx.restore()
 }

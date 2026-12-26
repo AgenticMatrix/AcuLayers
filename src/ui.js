@@ -5,6 +5,8 @@ import {
   HeartPulse,
   Microscope,
   Waypoints,
+  Flame,
+  PenLine,
   CircleHelp,
   Maximize,
   Minimize,
@@ -43,6 +45,8 @@ const icons = {
   HeartPulse,
   Microscope,
   Waypoints,
+  Flame,
+  PenLine,
   CircleHelp,
   Maximize,
   Minimize,
@@ -121,6 +125,7 @@ export function buildUI() {
     <section id="acu-steps" class="panel" aria-label="分段循行" hidden></section>
     <button id="acu-narrow" class="panel" hidden>退出宽屏</button>
     <div id="acu-studybar" class="panel" hidden></div>
+    <section id="acu-demo" class="panel" aria-label="艾灸与针刺动画" hidden></section>
     <div id="acu-candidates" class="panel" hidden></div>
     <div id="acu-course" class="panel" role="group" aria-label="经脉循行" hidden>
       <button data-course="course">体内循行</button>

@@ -1,7 +1,23 @@
+import { PointDemo, demoButtons } from './meridian-demo.js'
 import { PointLens } from './meridian-lens.js'
 import { axisSpec } from './meridian-axes.js'
-import { indications, indicationPanel, indicationMatch } from './meridian-indications'
-import { clockPanel, period, readingPanel, readingOf } from './meridian-reading'
+import {
+  indications,
+  indicationPanel,
+  indicationMatch,
+  indicationSource,
+  sourceGroup,
+} from './meridian-indications'
+import {
+  clockPanel,
+  clockLabel,
+  clockTime,
+  timeOfDay,
+  phaseOfDay,
+  period,
+  readingPanel,
+  readingOf,
+} from './meridian-reading'
 import { lookup } from './data'
 import {
   lessons,
@@ -12,6 +28,7 @@ import {
   sets,
   pairStart,
   literatureStart,
+  readingStart,
   categories,
   order,
 } from './meridian-courses'
@@ -35,6 +52,19 @@ import { MeridianLayer } from './meridian-view'
 import './meridians.css'
 
 const { points, channels } = atlas
+const locationGroup = (p) => (p.clause === '补充' ? '补充奇穴' : p.channel === 'EX' ? '国标奇穴' : '国标经穴')
+function referenceIndex(points, button) {
+  const index = (by) =>
+    [...new Set(points.map(by).filter(Boolean))]
+      .map((name) => button(name, name, points.filter((p) => by(p) === name).length + ' 穴'))
+      .join('')
+  return `<details class="acu-library"><summary>文献索引 · 按出处查穴</summary>
+ <h3 class="acu-sub">名称与定位</h3>
+ ${index(locationGroup)}
+ <h3 class="acu-sub">传统主治 · 条目来源</h3>
+ ${index(sourceGroup)}
+ <p>按当前版本计数。选择穴名后，在「参照」中核对定位条款和主治资料。外部原文需联网。</p></details>`
+}
 const byCode = new Map(points.map((p) => [p.code, p]))
 const classic = neijingIndex(points)
 const indexGroups = (items) =>
@@ -74,6 +104,7 @@ export class Meridians {
   constructor(body, refresh, close, stopSpin, inspectOrgan, inspectLayer) {
     this.body = body
     this.lens = new PointLens(body, refresh)
+    this.demo = new PointDemo(body, refresh, (mode) => this.showDemo(mode))
     this.refresh = refresh
     this.inspectOrgan = inspectOrgan
     this.close = close
@@ -88,14 +119,29 @@ export class Meridians {
     }
     this.view = new MeridianLayer(body, $('#acu-overlay'))
     this.point = byCode.get('CV17')
-    this.timeIndex = period(new Date().getHours())
+    this.minute = timeOfDay(new Date())
+    this.timeIndex = period(this.minute / 60)
     this.pace = 1
     $('#acu-narrow').onclick = () => this.wide(false)
     $('#acu-index').addEventListener('input', (e) => {
       if (e.target.id === 'acu-word') $('#acu-sound').textContent = readingOf(e.target.value)
     })
+    $('#list').addEventListener('input', (e) => {
+      if (e.target.id !== 'acu-time') return
+      if (this.clockTimer) this.stop()
+      const minute = Number(e.target.value)
+      const index = period(minute / 60)
+      $('.acu-clock strong').innerHTML = clockLabel(index, this.groups)
+      for (const b of document.querySelectorAll('.acu-clock [data-time]'))
+        b.setAttribute('aria-pressed', Number(b.dataset.time) === index)
+      if (this.clockCursor && this.timeIndex !== index) this.clockCursor.value = -1
+      this.clockDisplay(minute, index === this.timeIndex)
+    })
     $('#list').addEventListener('change', (e) => {
-      if (e.target.id === 'acu-time') this.showTime(Number(e.target.value))
+      if (e.target.id !== 'acu-time') return
+      const minute = Number(e.target.value)
+      this.showTime(period(minute / 60), false, minute)
+      $('#acu-time')?.focus({ preventScroll: true })
     })
     this.side = 1
     this.site = 0
@@ -122,6 +168,36 @@ export class Meridians {
       this.filter()
       this.refresh()
     }
+    const popup = $('#acu-candidates')
+    popup.onkeydown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        popup.hidden = true
+        return
+      }
+      if (!e.key.startsWith('Arrow')) return
+      e.stopPropagation()
+      e.preventDefault()
+      const buttons = [...popup.querySelectorAll('button')]
+      buttons[
+        (buttons.indexOf(e.target) + buttons.length + (['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 1)) %
+          buttons.length
+      ].focus()
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (!popup.hidden && !popup.contains(e.target)) popup.hidden = true
+    })
+    $('#acu-steps').oninput = (e) => {
+      if (e.target.type !== 'range') return
+      if (this.stepTimer) this.pauseCourse(false)
+      $('#acu-steps output').textContent = Number(e.target.value) + 1 + ' / ' + this.view.stopCount
+    }
+    $('#acu-steps').onchange = (e) => {
+      if (e.target.type === 'range') {
+        this.stepCourse(Number(e.target.value), false)
+        $('#acu-steps input').focus({ preventScroll: true })
+      }
+    }
     $('#acu-steps').onclick = (e) => {
       const op = e.target.closest('button')?.dataset.play
       if (!op) return
@@ -129,9 +205,15 @@ export class Meridians {
         return this.setAngle(
           this.angle === 'branch' && this.point.channel === 'LU' && !this.classical ? 'wrist' : this.angle,
         )
+      if (op === 'rate') {
+        const resume = !!this.stepTimer
+        this.pauseCourse(false)
+        this.cyclePace()
+        return this.stepCourse(this.segment, resume, this.stepProgress)
+      }
       if (op === 'pause') return this.pauseCourse()
       const idx = op === 'restart' ? 0 : this.segment + Number(op)
-      this.stepCourse(idx, op === '0' || op === 'restart')
+      this.stepCourse(idx, op === '0' || op === 'restart', op === '0' ? this.stepProgress : 0)
     }
     $('#acu-course').onclick = (e) => {
       const angle = e.target.closest('button')?.dataset.course
@@ -152,6 +234,7 @@ export class Meridians {
         const b = e.target.closest('button')
         if (!b) return
         const d = b.dataset
+        if (d.demo) return this.showDemo(d.demo)
         if (d.act === 'wide') return this.wide(true)
         if (d.word) {
           $('#acu-word').value = d.word
@@ -160,11 +243,20 @@ export class Meridians {
           return
         }
         if (d.act === 'learned') return this.toggleSet('learned')
+        if (d.act === 'context') {
+          this.view.background = !this.view.background
+          this.view.showLines = true
+          $('#acu-lines').setAttribute('aria-pressed', 'true')
+          b.setAttribute('aria-pressed', this.view.background)
+          this.filter()
+          this.refresh()
+          return
+        }
         if (d.act === 'steps') {
           const branch = ['branch', 'wrist'].includes(this.angle)
           this.stop()
           this.stopSpin()
-          this.angle = branch ? 'branch' : 'course'
+          if (!this.route) this.angle = branch ? 'branch' : 'course'
           this.view.showLines = true
           $('#acu-lines').setAttribute('aria-pressed', 'true')
           this.stepCourse(0, true)
@@ -177,6 +269,7 @@ export class Meridians {
           return this.setAngle(this.angle === 'relatedZoom' ? 'related' : 'relatedZoom')
         if (d.act === 'back-organ') return $('#acu-return').click()
         if (d.act === 'lens') {
+          if (this.demo.mode) this.showDemo(null)
           if (this.angle !== 'local') this.setAngle('local')
           this.lens.open(this.view)
           this.close()
@@ -189,11 +282,14 @@ export class Meridians {
         }
         if (d.indication || d.pane === 'indications') return this.focusIndication(d.indication)
         if (d.time != null) return this.showTime(Number(d.time))
-        if (d.act === 'now') return this.showTime(period(new Date().getHours()))
-        if (d.act === 'clock') return this.showTime(this.timeIndex, !this.clockTimer)
+        if (d.act === 'now') {
+          const minute = timeOfDay(new Date())
+          return this.showTime(period(minute / 60), false, minute)
+        }
+        if (d.act === 'clock') return this.showTime(this.timeIndex, !this.clockTimer, this.minute)
         if (d.act === 'pace') {
-          this.pace = this.pace === 1 ? 2 : this.pace === 2 ? 0.5 : 1
-          return this.showTime(this.timeIndex, !!this.clockTimer)
+          this.cyclePace()
+          return this.showTime(this.timeIndex, !!this.clockTimer, this.minute)
         }
         if (d.act === 'say') return this.speak()
         if (d.act === 'recite') return this.recite()
@@ -248,12 +344,22 @@ export class Meridians {
               return this.tour()
             case 'exit':
               return this.endStudy()
+            case 'review': {
+              if (this.angle === 'axis' || this.angle === 'measure') return this.setAngle('local')
+              if (axisSpec(this.point)) return this.setAngle('axis')
+              this.scale = scaleFor(this.point, (c) => this.includes(c))
+              if (this.scale >= 0) this.setAngle('measure')
+              return
+            }
+            case 'hint':
+              this.quiz.hint = true
+              return this.studyBar()
             case 'reveal':
               return this.answer(false)
             case 'next': {
               const q = this.quiz
               if (++q.index === q.items.length) return this.endStudy()
-              q.result = q.marker = q.feedback = null
+              q.result = q.marker = q.feedback = q.hint = null
               return this.choose(q.items[q.index].code)
             }
           }
@@ -422,7 +528,7 @@ export class Meridians {
     const codes = (preset ? preset[1].split(' ') : [...this.compare]).filter((k) => this.includes(k))
     if (!codes.length) return this.choose(this.point.code)
     this.bundle = preset
-      ? { title: preset[0], note: preset[2], id: 'set-' + index }
+      ? { title: preset[0], note: preset[2], id: 'set-' + index, reference: preset[3] }
       : {
           title: '多穴对照',
           note: '对照选中穴位在身体上的分布。旋转模型可观察另一面。',
@@ -465,6 +571,47 @@ export class Meridians {
       }
       return true
     }
+    if (!pin && this.demo.mode) return true
+    if (!pin && !this.immersive) {
+      const lines = this.view.lineHits(x, y).filter((l) => this.groups.get(l.channel)?.entries.length)
+      const open = ({ channel, side, nearest, from, to }) => {
+        $('#search').value = ''
+        this.collection = null
+        this.tab = 'main'
+        this.all = false
+        this.part = null
+        const nearby = [nearest, from, to].find((code) => this.includes(code))
+        this.point = byCode.get(nearby) || this.groups.get(channel).entries[0]
+        this.site = 0
+        this.side = side
+        this.setAngle('surface')
+        this.close()
+      }
+      if (lines.length === 1) {
+        open(lines[0])
+        return true
+      }
+      if (lines.length > 1) {
+        popup.innerHTML =
+          '<span>附近有多条经线 · 选择要看的经脉</span>' +
+          lines
+            .map(
+              ({ channel, from, to }, i) =>
+                `<button data-path="${i}" style="border-color:${groups.get(channel).color}">${groups.get(channel).name} · ${byCode.get(from).name}至${byCode.get(to).name}</button>`,
+            )
+            .join('') +
+          '<button>取消</button>'
+        popup.hidden = false
+        popup.onclick = (e) => {
+          const b = e.target.closest('button')
+          if (!b) return
+          popup.hidden = true
+          if (b.dataset.path != null) open(lines[b.dataset.path])
+        }
+        popup.querySelector('button').focus({ preventScroll: true })
+        return true
+      }
+    }
     if (candidates.length > 1) {
       popup.innerHTML =
         '<span>此处有多个标记</span>' +
@@ -476,6 +623,7 @@ export class Meridians {
           .join('') +
         '<button data-pick="-1">取消</button>'
       popup.hidden = false
+      popup.querySelector('button').focus({ preventScroll: true })
       popup.onclick = (e) => {
         const b = e.target.closest('button')
         if (!b) return
@@ -496,7 +644,7 @@ export class Meridians {
         $('#list').insertAdjacentHTML('afterbegin', '<p class="empty">投影条目不参加寻穴测验</p>')
         return
       }
-      this.quiz = { items, index: 0, score: 0, unmarked }
+      this.quiz = { items, index: 0, score: 0, streak: 0, unmarked }
       this.playlist = items
     } else this.playlist = pool
     this.close()
@@ -519,6 +667,7 @@ export class Meridians {
   }
   answer(correct, pin) {
     const q = this.quiz
+    q.streak = correct ? q.streak + 1 : 0
     if (correct) {
       q.marker = null
       q.score++
@@ -546,10 +695,12 @@ export class Meridians {
     const exit = '<button data-act="exit">退出</button>'
     const bar = $('#acu-studybar')
     if (q) {
-      bar.innerHTML = `<div aria-live="polite"><small>${q.unmarked ? '无标记测验' : '寻穴测验'} · ${q.index + 1} / ${q.items.length}　答对 ${q.score}</small>
+      const guide = axisSpec(p) ? '标线复盘' : scaleFor(p, (c) => this.includes(c)) >= 0 ? '标尺复盘' : ''
+      bar.innerHTML = `<div aria-live="polite"><small>${q.unmarked ? '无标记测验' : '寻穴测验'} · ${q.index + 1} / ${q.items.length}　答对 ${q.score} · 连对 ${q.streak}</small>
         <strong>${q.result ? q.result + ' · ' + p.name : '请点选 ' + p.name + ' ' + p.code}</strong>
-        <span>${q.result ? q.feedback || p.location : q.unmarked ? '直接点选体表，左右同名穴均可' : '可旋转、缩放，左右同名穴均可'}</span></div>
-        <button data-act="${q.result ? 'next' : 'reveal'}">${q.result ? (q.index + 1 === q.items.length ? '完成' : '下一题') : '看答案'}</button>${exit}`
+        <span>${q.result ? this.view.axis?.title || q.feedback || p.location : q.hint ? p.region + ' · ' + (p.locating?.posture || p.location) : q.unmarked ? '直接点选体表，左右同名穴均可' : '可旋转、缩放，左右同名穴均可'}</span></div>
+        ${q.result && guide ? `<button data-act="review">${this.angle === 'local' ? guide : '返回答案'}</button>` : ''}
+        ${!q.result && !q.hint ? '<button data-act="hint">提示</button>' : ''}<button data-act="${q.result ? 'next' : 'reveal'}">${q.result ? (q.index + 1 === q.items.length ? '完成' : '下一题') : '看答案'}</button>${exit}`
     } else {
       bar.innerHTML = `<div><small>${this.group.name}　${this.items.indexOf(p) + 1} / ${this.items.length}</small><strong>${p.name} · ${p.code}</strong><span>${p.location}</span></div>
       <button data-step="-1" aria-label="上一穴">‹</button><button data-act="play">${this.timer ? '暂停' : '播放'}</button><button data-step="1" aria-label="下一穴">›</button>${exit}`
@@ -562,7 +713,9 @@ export class Meridians {
     const k = this.collection
     return collectionLabels[k]
       ? this.savedCodes(k).map((code) => byCode.get(code))
-      : this.catalogue.filter((p) => categories[p.code]?.includes(k))
+      : this.catalogue.filter(
+          (p) => categories[p.code]?.includes(k) || locationGroup(p) === k || sourceGroup(p) === k,
+        )
   }
   wide(value) {
     $('main').classList.toggle('acu-wide', value)
@@ -613,7 +766,8 @@ export class Meridians {
     }
     return `<h3 class="acu-sub">学习工具 · ${this.all ? '全部穴位' : this.directory.name}</h3>${actions}
     <div class="acu-progress">本组已学 ${done} / ${pool.length}<progress value="${done}" max="${pool.length}"></progress>全版已学 ${this.savedCodes('learned').length} / ${this.catalogue.length} · 保存在此设备</div>
-    ${clockPanel(this.timeIndex, this.groups, !!this.clockTimer, this.pace)}
+    ${clockPanel(this.timeIndex, this.groups, !!this.clockTimer, this.pace, this.minute)}
+    ${referenceIndex(this.catalogue, button)}
     ${Object.entries(collectionLabels)
       .map(([key, title]) => button(key, title, this.savedCodes(key).length))
       .join('')}
@@ -624,11 +778,13 @@ export class Meridians {
       .map(([title, codes], i) => {
         const names = codes.split(' ')
         const heading =
-          i === literatureStart
-            ? '<h3 class="acu-sub">古籍穴组 · 对读</h3>'
-            : i === pairStart
-              ? '<h3 class="acu-sub">表里经 · 原络对照</h3>'
-              : ''
+          i === readingStart
+            ? '<h3 class="acu-sub">文献对读 · 消渴</h3>'
+            : i === literatureStart
+              ? '<h3 class="acu-sub">古籍穴组 · 对读</h3>'
+              : i === pairStart
+                ? '<h3 class="acu-sub">表里经 · 原络对照</h3>'
+                : ''
         const complete = names.every((c) => this.includes(c))
         return (
           heading +
@@ -678,7 +834,8 @@ export class Meridians {
       ${lesson ? `<h3>循行相关区域</h3><div class="acu-chips">${lesson.organs.map((key) => `<button data-organ="${key}">${lookup[key].name}</button>`).join('')}</div>` : ''}
       ${this.reading ? '' : readingPanel(this.group, p, false, this.classical)}
       ${passageFor(this.group, lesson, this.route)}
-      <h3>定位依据</h3><p>${p.projection ? '体表投影 · 内部位置未显示' : axisSpec(p) ? '专属体表标线 · 教学示意' : scaleFor(p) >= 0 ? '已检查区段参照 · 示意位置' : '体表拟合 · 局部解剖待校准'}。标准条款供查阅，模型存在个体差异。</p><h3>条目出处</h3><p>${sourceFor(p)}${p.code.startsWith('EXT-') ? ' · EXT 为本图谱索引' : ''}</p>
+      <h3>定位依据</h3><p>${p.projection ? '体表投影 · 内部位置未显示' : axisSpec(p) ? '专属体表标线 · 教学示意' : scaleFor(p) >= 0 ? '已检查区段参照 · 示意位置' : '体表拟合 · 局部解剖待校准'}。标准条款供查阅，模型存在个体差异。</p><h3>定位出处 · ${locationGroup(p)}</h3><p>${sourceFor(p)}${p.code.startsWith('EXT-') ? ' · EXT 为本图谱索引' : ''}</p>
+      <h3>主治出处</h3><p>${indicationSource(p)}</p>
     </div>`
   }
   get relatedView() {
@@ -764,9 +921,23 @@ export class Meridians {
   get visiblePassage() {
     return ['passage', 'front', 'back', 'body'].includes(this.angle) ? this.part : null
   }
+  showDemo(mode) {
+    if (mode === this.demo.mode) return
+    this.stop()
+    this.stopSpin()
+    this.lens.close()
+    if (mode) this.demo.mode = mode
+    else this.demo.close()
+    this.all = false
+    this.angle = 'local'
+    this.apply()
+    this.close()
+  }
   filter() {
+    if (this.angle !== 'local' || this.immersive || this.reading) this.demo.close()
     this.view.unmarked = !!this.quiz?.unmarked && !this.quiz.result
     this.view.marker = this.quiz?.marker
+    this.view.review = !!this.quiz?.result
     this.body.acuFocus = this.relatedView
       ? {
           organs: [this.relatedId],
@@ -786,6 +957,11 @@ export class Meridians {
       scale: this.scale,
       blind: this.quiz && !this.quiz.result,
     })
+    this.demo.bind(this.view)
+    this.view.prop = this.demo.prop
+    if (this.demo.pose) {
+      this.view.model.mask.visible = !this.body.state.layers.shell
+    }
   }
   attach() {
     const layer = this.view
@@ -794,13 +970,20 @@ export class Meridians {
     if (changed || !layer.model.group.parent) layer.attach()
     this.filter()
     if (this.segment != null && !this.stepTimer) this.view.animating = false
+    if (changed && this.clockCursor) {
+      this.clockCursor.value = -1
+      this.clockCursor = layer.model.routes.get(order[this.timeIndex])?.[1].userData.cursor
+      this.clockDisplay(this.minute)
+    }
     if (changed && this.lens.pin) this.lens.open(this.view)
     if (changed && this.indication) this.body.configure()
-    if (changed && this.angle === 'wrist') layer.wrist()
+    if (changed && this.demo.mode) this.frame()
+    else if (changed && this.angle === 'wrist') layer.wrist()
     else if (changed && prior && this.angle === 'local') layer.retarget(prior)
     else if (changed && this.inLesson) this.frame()
   }
   detach() {
+    this.demo.close()
     this.wide(false)
     this.lens.close()
     this.stop()
@@ -873,6 +1056,8 @@ export class Meridians {
       this.reference = ref.name
       this.angle = 'anchor'
     }
+    const demo = options.find((k) => k === 'moxa' || k === 'needle')
+    if (key && demo) return this.showDemo(demo)
     if (key && options.includes('axis') && axisSpec(this.point)) this.angle = 'axis'
     this.scale = scales.findIndex((_, i) => options.includes('scale-' + i))
     if (this.scale >= 0 && key && this.includes(scales[this.scale].a) && this.includes(scales[this.scale].b))
@@ -880,6 +1065,7 @@ export class Meridians {
     this.apply()
   }
   releaseCamera() {
+    this.demo.close()
     this.wide(false)
     this.lens.close()
     this.originOrgan = this.returnOrgan = null
@@ -895,6 +1081,7 @@ export class Meridians {
     }
   }
   setAngle(angle) {
+    if (angle !== 'local' || this.angle !== angle) this.demo.close()
     this.stop()
     this.stopSpin()
     if (['local', 'measure', 'compare', 'route', 'anchor', 'axis', 'indication'].includes(angle))
@@ -947,13 +1134,28 @@ export class Meridians {
     const index = items.indexOf(this.point)
     this.choose(items[(index + step + items.length) % items.length].code, this.side, auto)
   }
-  showTime(index, play = false) {
+  cyclePace() {
+    this.pace = this.pace === 1 ? 2 : this.pace === 2 ? 0.5 : 1
+  }
+  clockDisplay(minute, show = true) {
+    const slider = $('#acu-time')
+    if (slider) {
+      slider.value = Math.floor(minute)
+      slider.setAttribute('aria-valuetext', clockTime(minute))
+      $('.acu-clock output').textContent = clockTime(minute)
+    }
+    if (this.clockCursor && show) this.clockCursor.value = phaseOfDay(minute)
+  }
+  showTime(index, play = false, minute = ((3 + 2 * index) * 60) % 1440) {
+    this.minute = minute
     this.stop()
     this.timeIndex = index
     const code = order[index],
       group = this.groups.get(code)
     if (group.entries.length) {
       this.part = null
+      this.view.showLines = true
+      $('#acu-lines').setAttribute('aria-pressed', 'true')
       this.point = group.entries[0]
       this.all = false
       this.site = 0
@@ -963,7 +1165,22 @@ export class Meridians {
       this.part = null
       this.setAngle('front')
     }
-    if (play) this.clockTimer = setTimeout(() => this.showTime((index + 1) % 12, true), 5000 / this.pace)
+    if (group.entries.length) {
+      this.clockCursor = this.view.model.routes.get(code)?.[1].userData.cursor
+    }
+    this.clockDisplay(minute)
+    if (play) {
+      const start = performance.now()
+      const tick = () => {
+        const t = (minute + ((performance.now() - start) * 120 * this.pace) / 5000) % 1440
+        const next = period(t / 60)
+        if (index !== next) return this.showTime(next, true, t)
+        this.minute = t
+        this.clockDisplay(t)
+        this.clockTimer = setTimeout(tick, 40)
+      }
+      tick()
+    }
     this.search()
     if (!play) this.close()
   }
@@ -982,6 +1199,7 @@ export class Meridians {
     this.speaking = true
   }
   recite() {
+    if (this.demo.mode) this.showDemo(null)
     const pause = this.reading
     this.stop()
     if (!pause) {
@@ -999,26 +1217,36 @@ export class Meridians {
       this.speak()
     } else this.render('study')
   }
-  stepCourse(index, playing) {
+  stepCourse(index, playing, progress = 0) {
     clearTimeout(this.stepTimer)
     this.stepTimer = null
     this.segment = index
-    this.stepStart = performance.now()
     this.apply()
     this.stepDuration = 3800 / this.pace
+    this.stepStart = performance.now() - this.stepDuration * progress
+    this.stepProgress = progress
+    this.body.acuTime.value = progress
     if (playing) {
-      this.stepTimer = setTimeout(() => {
-        if (this.segment + 1 < this.view.stopCount) this.stepCourse(this.segment + 1, true)
-        else this.pauseCourse()
-      }, this.stepDuration)
+      this.stepTimer = setTimeout(
+        () => {
+          if (this.segment + 1 < this.view.stopCount) this.stepCourse(this.segment + 1, true)
+          else this.pauseCourse()
+        },
+        this.stepDuration * (1 - progress),
+      )
     } else this.view.animating = false
     this.renderStep()
   }
-  pauseCourse() {
+  pauseCourse(render = true) {
+    if (this.stepTimer)
+      this.stepProgress = Math.min(
+        0.999,
+        Math.max(0, (performance.now() - this.stepStart) / this.stepDuration),
+      )
     clearTimeout(this.stepTimer)
     this.stepTimer = null
     this.view.animating = false
-    this.renderStep()
+    if (render) this.renderStep()
   }
   renderStep() {
     const bar = $('#acu-steps')
@@ -1026,21 +1254,31 @@ export class Meridians {
     if (bar.hidden) return
     const code = this.point.channel
     const [a, b] = this.view.course.labels
-    const last = this.segment + 1 === this.view.stopCount
-    const text = this.angle === 'branch' ? branchReadings[code] || lessons[code].detail : lessons[code].quote
-    const source =
-      this.angle === 'branch'
+    const last = this.segment + 1 === this.view.stopCount && this.stepProgress >= 0.99
+    const text =
+      this.route?.origin ||
+      this.route?.quote ||
+      this.route?.note ||
+      (this.angle === 'branch' ? branchReadings[code] || lessons[code].detail : lessons[code].quote)
+    const source = this.route
+      ? this.route.origin
+        ? '《灵枢·经脉》'
+        : this.route.quote
+          ? '《难经·二十八难》'
+          : '循行释读'
+      : this.angle === 'branch'
         ? branchReadings[code]
           ? '《针灸大成》'
           : '支脉释读'
         : ['GV', 'CV'].includes(code)
           ? '《难经·二十八难》'
           : '《灵枢·经脉》'
-    bar.innerHTML = `<strong>${this.group.name}　${this.segment + 1} / ${this.view.stopCount}　${a[1]} → ${b[1]}</strong>
+    bar.innerHTML = `<strong>${this.route?.name || this.group.name}　<output>${this.segment + 1} / ${this.view.stopCount}</output>　${a[1]} → ${b[1]}</strong>
       <small>${source} ${text}</small>
+      <input type="range" min="0" max="${this.view.stopCount - 1}" step="1" value="${this.segment}" aria-label="循行段落">
       <div class="acu-chips"><button data-play="-1" ${this.segment ? '' : 'disabled'}>上一段</button>
       <button data-play="${this.stepTimer ? 'pause' : last ? 'restart' : '0'}">${this.stepTimer ? '暂停' : last ? '重播' : '播放'}</button>
-      <button data-play="1" ${last ? 'disabled' : ''}>下一段</button><button data-play="end">总览</button></div>`
+      <button data-play="1" ${this.segment + 1 === this.view.stopCount ? 'disabled' : ''}>下一段</button><button data-play="rate">${this.pace}×</button><button data-play="end">总览</button></div>`
   }
   interrupt() {
     if (this.segment != null) this.pauseCourse()
@@ -1051,6 +1289,10 @@ export class Meridians {
     this.stepTimer = null
     this.segment = null
     $('#acu-steps').hidden = true
+    if (this.clockCursor) {
+      this.clockCursor.value = -1
+      this.clockCursor = null
+    }
     if (this.clockTimer) {
       clearTimeout(this.clockTimer)
       this.clockTimer = null
@@ -1069,6 +1311,7 @@ export class Meridians {
     this.studyBar()
   }
   tour() {
+    if (this.demo.mode) this.showDemo(null)
     if (this.quiz) return
     if (this.timer) return this.stop()
     this.playlist = this.items
@@ -1109,14 +1352,22 @@ export class Meridians {
             ? 6
             : matches.get(p)?.rank || 0
       hits.sort((a, b) => rank(b) - rank(a))
+      const readings = sets.flatMap(([name, codes], i) => {
+        if (i < readingStart || !(name.includes(term) || '消渴'.includes(term))) return []
+        const complete = codes.split(' ').every((c) => this.includes(c))
+        return [
+          `<button class="acu-option" ${complete ? 'data-set' : 'data-complete'}="${i}">${name}<small>文献对读${complete ? '' : ' · 切至 419'} ›</small></button>`,
+        ]
+      })
       list.innerHTML =
-        hits
-          .map((p) => {
-            const t = matches.get(p)
-            if (!t || terms(p).includes(term)) return pointRow(p, p === this.point)
-            return `<button data-acu-point="${p.code}" data-symptom="${t.key}" aria-pressed="${p === this.point}"><b>${p.code}</b><span>${p.name}</span><small>${t.term} › ${t.label}</small></button>`
-          })
-          .join('') || '<p class="empty">没有匹配的穴位<br><button id="clear">清除搜索</button></p>'
+        readings.join('') +
+          hits
+            .map((p) => {
+              const t = matches.get(p)
+              if (!t || terms(p).includes(term)) return pointRow(p, p === this.point)
+              return `<button data-acu-point="${p.code}" data-symptom="${t.key}" aria-pressed="${p === this.point}"><b>${p.code}</b><span>${p.name}</span><small>${t.term} › ${t.label}</small></button>`
+            })
+            .join('') || '<p class="empty">没有匹配的穴位<br><button id="clear">清除搜索</button></p>'
     } else if (this.tab === 'classic') list.innerHTML = this.passageList()
     else if (this.tab === 'study') list.innerHTML = this.studyMenu()
     else if (this.tab !== 'main') {
@@ -1143,6 +1394,7 @@ export class Meridians {
   frame() {
     const body = this.body
     body.frame()
+    if (this.demo.pose) return this.demo.frame()
     if (this.angle === 'local' || this.angle === 'anchor' || this.angle === 'axis') {
       this.view.locate()
       if (this.quiz && !this.quiz.result) {
@@ -1243,6 +1495,7 @@ export class Meridians {
       (this.classical ? '/365' : '') +
       (this.part ? '/part-' + this.part.id : '') +
       (view ? '/' + view : '') +
+      (this.demo.mode ? '/' + this.demo.mode : '') +
       (this.site ? '/site-' + (this.site + 1) : '') +
       (!this.all && this.sided && this.side < 0 ? '/right' : '') +
       (this.body.state.bronze ? '/bronze' : '') +
@@ -1295,6 +1548,10 @@ export class Meridians {
           .map((part) => `<button data-passage="${part.id}">${part.name}</button>`)
           .join('')}</div></div>`
       : ''
+    const contextButton =
+      !this.all && ['surface', 'local', 'course'].includes(this.angle) && c.code !== 'EX'
+        ? `<button data-act="context" aria-pressed="${!!this.view.background}" title="淡显其他经线，可直接点选切换">其他经线</button>`
+        : ''
     const compareCount = this.savedCodes('compare').length
     const kind = this.route
       ? this.route.quote
@@ -1325,12 +1582,24 @@ export class Meridians {
        ${this.part === classic.passages.at(-1) ? '' : `<button data-act="next-passage">${reading ? '下一组' : '从篇首读'} ›</button>`}</div>`
         : this.comparison
           ? `<div class="heading"><h2>${title}</h2></div><p>${this.bundle.note}</p>
+    ${
+      this.bundle.reference
+        ? `<div class="acu-reading-link"><a class="acu-source-link" href="${this.bundle.reference[1]}" target="_blank" rel="noopener noreferrer">${this.bundle.reference[0]} ↗</a><p>仅作文献对读，不作诊疗建议。</p><div class="acu-chips">${sets
+            .slice(readingStart)
+            .map(
+              ([name], i) =>
+                `<button data-set="${readingStart + i}" aria-pressed="${this.bundle.title === name}">${name.split(' · ')[0]}</button>`,
+            )
+            .join('')}</div></div>`
+        : ''
+    }
     <div class="acu-chips">${this.comparison.map((k) => `<button data-acu-point="${k}">${byCode.get(k).name}</button>`).join('')}<button data-act="leave">结束对照</button></div>`
           : this.hasRouteIntro
             ? `<div class="heading"><h2>${title}<small>${this.route ? '' : c.code}</small></h2></div>
       <div class="acu-meta"><b>${kind}</b>传统循行示意</div>
       <p>${this.route?.note || (course ? lesson.note : lesson.detail)}</p>
-      ${this.route ? '' : '<div class="acu-chips"><button data-act="steps">▷ 分段循行</button></div>'}
+      ${this.route?.origin ? passageFor(c, lesson, this.route) : ''}
+      <div class="acu-chips"><button data-act="steps">▷ 分段循行</button>${contextButton}</div>
       <div class="acu-key"><i class="${this.angle === 'wrist' ? '' : 'dashed'}"></i>${kind}${this.route ? '' : '<i></i>体表主干'}</div>${actions}`
             : `<div class="heading"><h2>${p.name}<small>${p.code}</small></h2>
        <div class="switch"><button data-step="-1" class="icon" aria-label="上一穴">${ic('ChevronLeft', 17)}</button><button data-step="1" class="icon" aria-label="下一穴">${ic('ChevronRight', 17)}</button></div></div>
@@ -1340,7 +1609,8 @@ export class Meridians {
       ${provenance}
       ${options.length ? `<button class="acu-summary" data-indication="${options[0].key}"><b>主治</b><span>${options[0].term}</span>${options[0].label} ›</button>` : ''}
       ${actions}
-      <div class="acu-chips acu-tools">
+      ${this.all ? '' : demoButtons(p, this.demo.mode)}
+      <div class="acu-chips acu-tools">${contextButton}
       <button data-act="learned" aria-pressed="${this.learned.has(p.code)}">${this.learned.has(p.code) ? '已学' : '标为已学'}</button>
       <button data-act="stars" aria-pressed="${this.stars.has(p.code)}">${this.stars.has(p.code) ? '已收藏' : '收藏'}</button>
       <button data-act="add" aria-pressed="${this.compare.has(p.code)}">${this.compare.has(p.code) ? '移出对照' : '+ 对照'}</button>

@@ -259,8 +259,28 @@ export const extraordinary = [
 ]
 // The points following the source in each row are spatial references.
 // The 15 collaterals are not an additional set of numbered points.
+// Short reading anchors from 灵枢 · 经脉, in simplified characters.
+// Keep the received terminology separate from modern point names and paths.
+const collateralPhrases = {
+  LU: '散入于鱼际',
+  LI: '别入太阴',
+  ST: '下络喉嗌',
+  SP: '入络肠胃',
+  HT: '系舌本',
+  SI: '上走肘',
+  BL: '别走少阴',
+  KI: '当踝后绕跟',
+  PC: '系于心包络',
+  TE: '注胸中',
+  GB: '下络足跗',
+  LR: '别走少阳',
+  CV: '名曰尾翳',
+  GV: '散头上',
+  SP21: '布胸胁',
+}
 const collateral = (code, name, path, note, back = false) => ({
   key: 'luo-' + code,
+  origin: collateralPhrases[code],
   name,
   path,
   note,
@@ -427,3 +447,23 @@ export const branchReadings = {
   GB: '别跗上，入大指，循歧骨内出其端。',
   LR: '复从肝，别贯膈，上注肺。',
 }
+
+// Group by source, not by a suggested treatment. The classical text lists
+// 金津 and 玉液 separately. The paired model has one identifier for both.
+export const readingStart = sets.length
+const dacheng = [
+  '《针灸大成》· 鼻口门',
+  'https://www.shidianguji.com/book/NCM011X411999030508/chapter/1ly7my208nnrv',
+]
+const training = ['南阳医专中医系 · 综合实训项目及评分标准', 'https://zyx.nymc.edu.cn/info/1083/4661.htm']
+sets.push(
+  [
+    '消渴 · 古籍条目',
+    'GV26 CV24 EX-HN12 LI11 PC8 LR3 LR2 SP5 KI2 SP1',
+    '《针灸大成》鼻口门按病名列穴。原文分列金津、玉液，图谱用一条双侧记录表示。可与现代教学资料的分组比较。',
+    dacheng,
+  ],
+  ['上消 · 教学对照', 'LU9 HT8', '现代教学资料节选。观察手太阴和手少阴的两个参照穴。', training],
+  ['中消 · 教学对照', 'ST44 SP8', '现代教学资料节选。对比足阳明和足太阴在足部与小腿的分布。', training],
+  ['下消 · 教学对照', 'KI7 LR3', '现代教学资料节选。太冲也见于古籍条目，试比较两份资料的编排。', training],
+)

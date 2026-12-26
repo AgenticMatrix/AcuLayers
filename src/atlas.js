@@ -181,6 +181,8 @@ function lung(s) {
   return g
 }
 
+// Shared by the body, catalogue thumbnails and the local skin lens.
+export const skinColor = '#edb99e'
 const colors = {
   brain: '#ed9a90',
   hindbrain: '#db887d',
@@ -212,7 +214,7 @@ const colors = {
   muscle: '#cd5652',
   skeleton: '#e5dbbd',
   skull: '#e5dbbd',
-  skin: '#a5d6ef',
+  skin: skinColor,
   eyes: '#b2d7dc',
   tongue: '#e46971',
   uterus: '#f57579',
@@ -249,9 +251,15 @@ ${chestVertex}
 #endif
 attribute vec2 surface;
 varying vec3 vN, vP;
+#ifdef SHELL
+varying vec3 vSkin;
+#endif
 varying vec2 vS;
 uniform float expand, female;
 void main(){
+  #ifdef SHELL
+  vSkin=position;
+  #endif
   vP=position;
   vP.y+=female*(97.+(position.y-1623.)/9.);
   vS=surface;
@@ -265,6 +273,10 @@ void main(){
 const fShader = `
 uniform vec3 base;
 uniform bool bronze;
+#ifdef SHELL
+uniform vec4 demoSpot;
+varying vec3 vSkin;
+#endif
 uniform float alpha,clock,glow,flow,signDir,context;
 varying vec3 vN,vP;
 varying vec2 vS;
@@ -291,14 +303,14 @@ void main(){
     float ear=smoothstep(60.,78.,abs(vP.x))*(1.-smoothstep(14.,34.,abs(vP.z+21.)));
     face=max(face,ear*(1.-smoothstep(28.,43.,abs(vP.y-1569.))));
     float soft=pow(1.-abs(n.z),1.38);
-    c=mix(vec3(.12,.31,.55),vec3(.38,.73,.97),light)*(.52+.48*ao);
-    c*=.91+.10*n.y; c+=vec3(.22,.41,.42)*soft+vec3(.42,.55,.66)*pow(spec,21.)*.52;
-    // Preserve the silhouette at lower opacities. The end of the slider
-    // transitions continuously to a solid, cool-toned teaching model.
+    // Keep one warm matte finish across the opacity range. At low
+    // opacity a brighter edge separates the surface from the anatomy.
     float solid=smoothstep(.60,1.,alpha);
-    vec3 skin=vec3(.67,.82,.9)*(.36+.73*light)*(.39+.61*ao);
-    skin+=pow(spec,20.)*.11+rim*vec3(.09,.15,.17);
-    c=mix(c,skin,mix(solid,1.,.55*face*alpha))*(1.-vS.y);
+    vec3 shade=mix(vec3(.50,.42,.44),vec3(1.025,1.045,1.07),light);
+    vec3 skin=base*shade*(.46+.54*ao);
+    skin+=vec3(.07,.074,.078)*pow(spec,18.)+vec3(.10,.095,.09)*rim;
+    skin+=vec3(.16,.135,.12)*soft*(1.-solid)*(1.-.55*face*alpha);
+    c=skin*(1.-vS.y);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
     op*=mix(min(1.6,contour),1.,solid);
     if(bronze){
@@ -321,6 +333,16 @@ void main(){
       shine+=vec3(.27,.39,.39)*edge;
       c=(alloy+shine*(1.-.74*patina)*(.95+.13*grain))*(.24+.76*ao)*(1.-.67*vS.y);
       op=alpha;
+    }
+    // The animated cue follows the existing surface, including chest motion.
+    if(demoSpot.w!=0.){
+      float d=length(vSkin-demoSpot.xyz);
+      bool warm=demoSpot.w>0.;
+      float halo=1.-smoothstep(0.,warm?25.:10.,d);
+      float ring=1.-smoothstep(.1,.55,abs(d-6.));
+      float cue=abs(demoSpot.w)*(.78*halo+.46*ring);
+      op=mix(op,alpha,halo);
+      c=mix(c,warm?vec3(1.,.56,.18):vec3(.33,1.,.95),cue);
     }
   #elif defined(ANATOMY)
     float focus=1.-smoothstep(.52,.98,alpha);
@@ -384,6 +406,7 @@ export function material(k, type = 'normal') {
     uniforms: {
       base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
       bronze: { value: false },
+      ...(type === 'shell' ? { demoSpot: { value: new T.Vector4(0, 0, 0, 0) } } : {}),
       alpha: { value: 1 },
       context: { value: 1 },
       glow: { value: 0 },

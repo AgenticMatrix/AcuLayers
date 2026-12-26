@@ -45,9 +45,13 @@ export { standardLink as sourceFor } from './meridian-sources.js'
 export function passageFor(group, lesson, route) {
   const classic =
     route?.quote || (['GV', 'CV'].includes(group.code) && !route) ? '《难经·二十八难》' : '《灵枢·经脉》'
-  const quote = route ? route.quote : lesson?.quote
+  const quote = route ? route.origin || route.quote : lesson?.quote
   if (!quote) return route ? '<p>循行参考《灵枢·经脉》十五络脉相关段落。</p>' : ''
-  return `<div class="acu-passage classic"><h3>${classic} · 节选</h3><p>${quote}</p></div>`
+  const source =
+    classic === '《灵枢·经脉》'
+      ? '<a class="acu-source-link" target="_blank" rel="noopener noreferrer" href="https://zh.wikisource.org/wiki/黃帝內經/靈樞第三卷">核对原篇 ↗</a>'
+      : ''
+  return `<div class="acu-passage classic"><h3>${classic} · ${route?.origin ? '关键词' : '节选'}</h3><p>${quote}</p>${source}</div>`
 }
 export function readSet(key, valid) {
   try {

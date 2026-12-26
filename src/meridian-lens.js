@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { skinColor } from './atlas.js'
 import { showModel } from './female.js'
 import { pointRotation } from './meridian-surface.js'
 
@@ -60,7 +61,7 @@ export class PointLens {
     this.scene.add(this.group, light, new T.HemisphereLight(0xfffeff, 0x7790bf, 1.65))
     this.mat = {}
     for (const [k, color] of Object.entries({
-      skin: 0x99c4db,
+      skin: skinColor,
       fat: 0xf2c778,
       bone: 0xe4d3b7,
       red: 0xef4942,

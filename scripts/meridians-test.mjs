@@ -7,12 +7,19 @@ import { femaleGeometry, femaleLandmark } from '../src/female.js'
 import { lungCourse, makeCourse, segmentCourse } from '../src/course-view.js'
 import { lessons, routes, categories, sets } from '../src/meridian-courses.js'
 import { lookup as anatomy } from '../src/data.js'
-import { indications, indicationMatch, indicationPanel } from '../src/meridian-indications.js'
+import {
+  indications,
+  indicationMatch,
+  indicationPanel,
+  sourceGroup,
+  indicationSource,
+} from '../src/meridian-indications.js'
+import { acceptsDemo, demoPose } from '../src/meridian-demo-pose.js'
 import { axisSpec, buildAxis } from '../src/meridian-axes.js'
 import songs from '../src/meridian-songs.json' with { type: 'json' }
-import { period, readingOf } from '../src/meridian-reading.js'
+import { period, readingOf, phaseOfDay, clockTime } from '../src/meridian-reading.js'
 import { pages } from '../src/meridian-sources.js'
-import { pairStart, literatureStart } from '../src/meridian-courses.js'
+import { pairStart, literatureStart, readingStart, collaterals } from '../src/meridian-courses.js'
 import { scales, scaleFor, siteChoices, quizOrder } from '../src/meridian-study.js'
 import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
 
@@ -121,6 +128,21 @@ assert.match(readingOf('内关'), /PC6/)
 for (const song of Object.values(songs))
   for (const c of song) if (/[一-鿿]/.test(c)) assert(!readingOf(c).includes('未收录'), c)
 const calibrated = points.filter((p) => axisSpec(p) || scaleFor(p) >= 0)
+const initial = points.filter((p) => p.locating?.renji)
+assert.equal(initial.length, 152)
+for (const point of initial) assert(calibrated.includes(point), point.code)
+assert(points.every((p) => sourceGroup(p) && indicationSource(p).includes('https://')))
+assert.equal(points.filter((p) => p.channel === 'EX' && pages.has(p.code)).length, 51)
+assert.equal(points.filter((p) => p.clause === '补充').length, 6)
+assert.equal(collaterals.filter((r) => r.origin).length, 15)
+assert.equal(sets.slice(readingStart).filter((s) => s[3]?.[1].startsWith('https://')).length, 4)
+assert.equal(phaseOfDay(0), 0.5)
+assert.equal(phaseOfDay(1380), 0)
+assert.equal(clockTime(1439.1), '23∶59')
+for (let m = 0; m < 1440; m++) {
+  assert.equal(period(m / 60), period(Math.floor(m / 60)))
+  assert(phaseOfDay(m) >= 0 && phaseOfDay(m) < 1)
+}
 console.log(calibrated.length, 'named points with an axis or a ruler')
 function checkSegments(course) {
   let prev = course.path[0]
@@ -175,6 +197,31 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
   assert.equal(lines.length, 649)
   assert.equal(branches.length, 2)
   assert.equal(pins.length, 855)
+  // Check the actual subject on both sides and at each supported site.
+  for (const mode of ['moxa', 'needle']) {
+    const skipped = []
+    for (const pin of pins) {
+      const code = pin.point.code
+      if (!acceptsDemo(pin.point, mode)) {
+        assert(pin.point.projection || code === 'ST17' || (mode === 'needle' && code === 'CV8'), code)
+        continue
+      }
+      const pose = demoPose(tree, pin, mode)
+      if (!pose) {
+        skipped.push(code)
+        continue
+      }
+      assert(exposed(tree, pin, pose.eye), code + ' demo camera')
+      assert(exposed(tree, pin, pose.axis), code + ' outward axis')
+      assert(Math.abs(pose.axis.length() - 1) < 1e-5)
+      const tip = pin.position.clone().addScaledVector(pose.axis, mode === 'needle' ? 0.18 : 16)
+      const gap = tree.closestPointToPoint(tip).distance
+      assert(gap > (mode === 'needle' ? 0 : 7), code + ' tool clearance')
+    }
+    assert.deepEqual(skipped, mesh === skin && mode === 'moxa' ? ['HT1', 'HT1'] : [])
+  }
+  assert(!acceptsDemo(lookup.get('CV8/1').point, 'needle'))
+  assert(!acceptsDemo(lookup.get('ST17/1').point, 'moxa'))
   for (const ref of references) {
     assert(tree.closestPointToPoint(ref.position).distance < 0.001, ref.name)
     const { x, y } = pointRotation(tree, ref, 0)
@@ -190,6 +237,18 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
       if (side === -1 && !lookup.get(a + '/1').point.bilateral) continue
       for (const [code, unit] of Object.entries(offsets))
         assert(Math.abs(((y(code) - y(a)) * count) / (y(b) - y(a)) - unit) < 0.03, code + ' ruler')
+    }
+    const height = (code) => lookup.get(code + '/' + side).position.y
+    const mark = (name) => references.find((r) => r.name === name && r.side === side).position.y
+    const wrist = mark('腕背侧横纹')
+    for (const [code, n] of Object.entries({ TE5: 2, TE6: 3, TE7: 3, TE8: 4, TE9: 7 }))
+      assert(Math.abs((12 * (height(code) - wrist)) / (mark('肘尖') - wrist) - n) < 0.03, code)
+    for (const [code, n] of Object.entries({ ST32: 6, ST34: 2, SP10: 2 })) {
+      const knee = mark(code === 'SP10' ? '髌底内端' : '髌底外端')
+      assert(
+        Math.abs((18 * (height(code) - knee)) / (lookup.get('CV2/1').position.y - knee) - n) < 0.03,
+        code,
+      )
     }
     const pin = (n) => lookup.get('LU' + n + '/' + side)
     const arm = pin(3).position.distanceTo(pin(5).position)

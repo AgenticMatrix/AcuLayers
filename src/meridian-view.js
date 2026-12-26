@@ -26,7 +26,9 @@ function createModel(registration, body) {
   model.routes = new Map()
   for (const c of [...channels, { code: 'wrist', color: '#ffcc70' }]) {
     const positions = [],
-      phase = []
+      phase = [],
+      arc = [],
+      sides = []
     const distance = { 1: 0, '-1': 0 }
     for (const line of c.code === 'wrist' ? model.branches : model.lines) {
       if (line.channel && line.channel !== c.code) continue
@@ -36,6 +38,8 @@ function createModel(registration, body) {
         // Never bridge the air gap between a limb and the torso.
         if (a.distanceTo(b) > 12) continue
         phase.push(distance[line.side] / 175)
+        arc.push(distance[line.side])
+        sides.push(line.side)
         distance[line.side] += a.distanceTo(b)
         positions.push(a.x, a.y, a.z, b.x, b.y, b.z)
       }
@@ -43,6 +47,14 @@ function createModel(registration, body) {
     if (!positions.length) continue
     const geometry = new LineSegmentsGeometry().setPositions(positions)
     geometry.setAttribute('acuPhase', new T.InstancedBufferAttribute(new Float32Array(phase), 1))
+    geometry.setAttribute(
+      'acuProgress',
+      new T.InstancedBufferAttribute(
+        Float32Array.from(arc, (d, i) => d / (distance[sides[i]] || 1)),
+        1,
+      ),
+    )
+    const cursor = { value: -1 }
     const pair = [0x081c32, c.color].map((color, i) => {
       const line = new LineSegments2(
         geometry,
@@ -53,15 +65,17 @@ function createModel(registration, body) {
         shader.uniforms.chest = body.chest
         if (i) {
           shader.uniforms.acuTime = body.acuTime
+          shader.uniforms.cursor = cursor
           shader.vertexShader =
-            'attribute float acuPhase; varying float pulseAt;\n' +
-            shader.vertexShader.replace('void main() {', 'void main() { pulseAt=acuPhase;')
+            'attribute float acuPhase, acuProgress; varying float pulseAt, at;\n' +
+            shader.vertexShader.replace('void main() {', 'void main() { pulseAt=acuPhase; at=acuProgress;')
           shader.fragmentShader =
-            'uniform float acuTime; varying float pulseAt;\n' +
+            'uniform float acuTime, cursor; varying float pulseAt, at;\n' +
             shader.fragmentShader.replace(
               'vec4 diffuseColor = vec4( diffuse, alpha );',
               `vec4 diffuseColor = vec4( diffuse, alpha );
-          if (acuTime>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.83,.36),smoothstep(.78,1.,fract(pulseAt-acuTime)));`,
+          if(cursor >= 0.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.87,.45),1.-smoothstep(.006,.045,abs(at-cursor)));
+          else if (acuTime>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.83,.36),smoothstep(.78,1.,fract(pulseAt-acuTime)));`,
             )
         }
         shader.vertexShader =
@@ -74,11 +88,13 @@ function createModel(registration, body) {
       group.add(line)
       return line
     })
+    pair[1].userData.cursor = cursor
     model.routes.set(c.code, pair)
   }
   return {
     group,
     mask,
+    lines: model.lines,
     pins: model.pins,
     references: model.references,
     tree: model.tree,
@@ -167,6 +183,17 @@ export class MeridianLayer {
         ? this.model.references.find((r) => r.name === reference && (!r.paired || r.side === side))
         : null
     this.axis = angle === 'axis' ? buildAxis(this.model, this.active) : null
+    if (this.axis?.labels.length) {
+      const endpoints = this.axis.labels.map((m) => m.label)
+      this.nearby = [
+        ...new Set([
+          ...this.model.references.filter(
+            (r) => endpoints.includes(r.name) && (!r.paired || r.side === side),
+          ),
+          ...this.nearby,
+        ]),
+      ].slice(0, 4)
+    }
     const focus = this.body.pointFocus
     this.model.group.visible = !focus && !this.unmarked
     if (focus) {
@@ -270,7 +297,18 @@ export class MeridianLayer {
     if (this.measuring) this.body.courseFrame.yaw = this.scaleRotation(side)
     this.model.mask.visible = this.showLines && !this.body.state.layers.shell
     const visibleChannels = allowed && new Set(this.pins.map((pin) => pin.point.channel))
+    const context =
+      this.background &&
+      channel &&
+      !selection &&
+      !blind &&
+      (this.surface || angle === 'local' || angle === 'course')
+    const permitted =
+      context &&
+      allowed &&
+      new Set(this.model.pins.filter((p) => allowed.has(p.point.code)).map((p) => p.point.channel))
     for (const [code, [outline, line]] of this.model.routes) {
+      line.userData.dim = !!context && code !== channel && code !== 'wrist'
       const enabled =
         code === 'wrist'
           ? angle === 'wrist'
@@ -283,8 +321,8 @@ export class MeridianLayer {
         (!selection || !!passage) &&
         !this.reference &&
         !this.axis &&
-        enabled
-      line.material.linewidth = channel && !passage ? 2.7 : 1.8
+        (enabled || (line.userData.dim && (!permitted || permitted.has(code))))
+      line.material.linewidth = line.userData.dim ? 1.55 : channel && !passage ? 2.7 : 1.8
       outline.material.linewidth = line.material.linewidth + 1.8
     }
     this.opacity(this.body.state.layers.meridians)
@@ -292,8 +330,8 @@ export class MeridianLayer {
   opacity(value) {
     this.canvas.style.opacity = value / 100
     for (const [outline, line] of this.model.routes.values()) {
-      line.material.opacity = value / 100
-      outline.material.opacity = (0.7 * value) / 100
+      line.material.opacity = ((line.userData.dim ? 0.28 : 1) * value) / 100
+      outline.material.opacity = 0.7 * line.material.opacity
     }
   }
   resize(w, h) {
@@ -403,6 +441,47 @@ export class MeridianLayer {
     }
     return nearest
   }
+  // Use the rendered, breathing paths and reject the far side of the skin.
+  lineHits(x, y) {
+    if (!this.showLines || !this.model.group.visible || this.blind || !this.body.state.layers.meridians)
+      return []
+    const { camera, root, chest } = this.body
+    const cast = new T.Raycaster()
+    cast.setFromCamera({ x: (2 * x) / this.width - 1, y: 1 - (2 * y) / this.height }, camera)
+    const ray = cast.ray.applyMatrix4(root.matrixWorld.clone().invert())
+    const radius =
+      ((matchMedia('(pointer:coarse)').matches ? 10 : 5) * (camera.right - camera.left)) /
+      (camera.zoom * this.width * root.scale.x)
+    const hits = new Map()
+    const a = vector(),
+      b = vector(),
+      closest = vector(),
+      dir = ray.direction.clone().negate()
+    for (const { channel, path, side, from, to } of this.model.lines) {
+      if (!this.model.routes.get(channel)?.[1].visible) continue
+      moveChestPoint(a.copy(path[0]), chest.value)
+      for (let i = 1; i < path.length; i++) {
+        moveChestPoint(b.copy(path[i]), chest.value)
+        if (path[i].distanceToSquared(path[i - 1]) <= 144) {
+          const d = ray.distanceSqToSegment(a, b, undefined, closest)
+          if (d < (hits.get(channel)?.d ?? radius * radius)) {
+            const base = path[i - 1].clone().lerp(path[i], a.distanceTo(closest) / (a.distanceTo(b) || 1))
+            if (!this.model.tree.raycastFirst(new T.Ray(base, dir), T.DoubleSide, 0, 2300))
+              hits.set(channel, {
+                channel,
+                side,
+                d,
+                from,
+                to,
+                nearest: base.distanceToSquared(path[0]) <= base.distanceToSquared(path.at(-1)) ? from : to,
+              })
+          }
+        }
+        a.copy(b)
+      }
+    }
+    return [...hits.values()].sort((a, b) => a.d - b.d)
+  }
   candidates(x, y, pin) {
     if (this.labels.some((l) => Math.abs(l.x - x) < l.w / 2 && Math.abs(l.y - y) < 15)) return [pin]
     const hit = this.hits.find((h) => h.pin === pin)
@@ -415,6 +494,7 @@ export class MeridianLayer {
     const { root, camera, chest } = this.body
     if (
       !this.animating &&
+      !this.prop &&
       this.replayStart == null &&
       this.lastBreath === chest.value.x &&
       this.lastPins === this.pins &&
@@ -439,7 +519,9 @@ export class MeridianLayer {
     const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
-      moveChestPoint(pixel.copy(pin.position), chest.value).applyMatrix4(root.matrixWorld).project(camera)
+      moveChestPoint(pixel.copy(pin.position), chest.value)
+      if (pin !== this.active && this.prop?.covers(pixel, dir, (3 * this.body.span) / h)) continue
+      pixel.applyMatrix4(root.matrixWorld).project(camera)
       if (Math.abs(pixel.x) > 1 || Math.abs(pixel.y) > 1 || !exposed(this.model.tree, pin, dir)) continue
       const x = ((1 + pixel.x) * w) / 2,
         y = ((1 - pixel.y) * h) / 2
@@ -458,7 +540,7 @@ export class MeridianLayer {
     if (this.course) drawCourse(ctx, this.body, this.course, tags, this.hits)
     if (this.axis) drawAxis(this, ctx, dir)
     if (this.ruler && tags && this.showLines) this.drawRuler(ctx)
-    if (tags && !this.course) {
+    if (tags && !this.course && !this.prop) {
       ctx.font = '500 ' + (small ? 12 : 13) + 'px "PingFang SC",sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -570,7 +652,26 @@ export class MeridianLayer {
     if (this.replayStart != null) this.drawGuide(ctx)
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const { x, y, selected, color, rank } = this.hits[i]
-      const radius = selected ? 5.2 : this.channel || this.body.span < 800 ? 4 : rank > 1 ? 3.35 : 2.45
+      if (this.prop && selected) {
+        ctx.beginPath()
+        ctx.arc(x, y, 7, 0, 2 * Math.PI)
+        ctx.strokeStyle = '#09192baa'
+        ctx.lineWidth = 4
+        ctx.stroke()
+        ctx.strokeStyle = this.prop.moxa ? '#ffca79' : '#77ffeb'
+        ctx.lineWidth = 1.8
+        ctx.stroke()
+        continue
+      }
+      const radius = this.prop
+        ? 2.8
+        : selected
+          ? 5.2
+          : this.channel || this.body.span < 800
+            ? 4
+            : rank > 1
+              ? 3.35
+              : 2.45
       ctx.fillStyle = color
       ctx.strokeStyle = '#09182b'
       ctx.lineWidth = 1.2

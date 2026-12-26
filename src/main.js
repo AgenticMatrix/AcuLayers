@@ -79,6 +79,7 @@ function updateDirectory() {
     )
     if (!inspect) {
       meridians.lens.close()
+      meridians.demo.close()
       meridians.wide(false)
     }
     meridians.attach()
@@ -978,6 +979,7 @@ function animate(now) {
     !rotating &&
     !settling &&
     !meridians?.view.animating &&
+    !meridians?.demo.animating &&
     meridians?.view.replayStart == null &&
     now > redrawUntil
   ) {
@@ -992,6 +994,7 @@ function animate(now) {
         ? Math.min(0.999, Math.max(0, (now - meridians.stepStart) / meridians.stepDuration))
         : ((now * meridians.pace) / 1850) % 1
   engine.update(dt, t)
+  if (inspectingPoints()) meridians.demo.update(dt)
   supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
   capillaries.draw(t, body, tags && !inspectingPoints() && $('#layer-menu').hidden)
@@ -1232,11 +1235,15 @@ function bind() {
       const specific = sexFor(chosen[0])
       if (inspectingPoints() && meridians.relatedView && meridians.relatedId === 'uterus' && sex === 'male')
         meridians.returnToPoint()
-      if (inspectingPoints() && ['local', 'wrist', 'indication'].includes(meridians.angle)) {
+      if (
+        inspectingPoints() &&
+        ['local', 'wrist', 'indication', 'axis', 'anchor', 'measure'].includes(meridians.angle)
+      ) {
         if (specific) chosen[0] = 'heart'
         body.state.sex = sex
         sync(false)
         body.center.copy(body.target)
+        body.span = body.desired
         body.angles.copy(body.targetRotation)
         return
       }
@@ -1374,6 +1381,13 @@ function bind() {
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
     if (e.key === 'Escape' && meridians?.lens.pin) return meridians.lens.close()
+    if (
+      e.key === 'Escape' &&
+      meridians?.demo.mode &&
+      !main.matches('.show-info,.show-list') &&
+      $('#layer-menu').hidden
+    )
+      return meridians.showDemo(null)
     if (e.key === 'Escape' && main.classList.contains('acu-wide')) return meridians.wide(false)
     if (e.key === 'Escape' && meridians?.segment != null) return meridians.setAngle(meridians.angle)
     if (e.target.tagName === 'SELECT') return
@@ -1413,7 +1427,8 @@ function bind() {
     }
     if (e.code === 'Space' && (e.target.tagName !== 'BUTTON' || !e.target.matches(':focus-visible'))) {
       e.preventDefault()
-      if (inspectingPoints()) meridians.tour()
+      if (inspectingPoints() && meridians.demo.mode) meridians.demo.toggle()
+      else if (inspectingPoints()) meridians.tour()
       else togglePlay()
     }
     if (e.key === 'Escape') {
@@ -1446,6 +1461,13 @@ function bind() {
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, local(e))
     moved = pointers.size > 1
+    if (inspectingPoints() && meridians.demo.pose) {
+      if (moved) meridians.demo.grab = null
+      else if (e.button === 0 && !e.shiftKey) {
+        const { x, y } = local(e)
+        moved = meridians.demo.beginDrag(e.pointerId, x, y)
+      }
+    }
   }
   canvas.onpointermove = (e) => {
     if (!pointers.has(e.pointerId)) {
@@ -1458,6 +1480,10 @@ function bind() {
     invalidate()
     const point = local(e),
       prev = pointers.get(e.pointerId)
+    if (meridians?.demo.drag(e.pointerId, point.x, point.y)) {
+      pointers.set(e.pointerId, point)
+      return
+    }
     const dx = point.x - prev.x,
       dy = point.y - prev.y
     if (pointers.size === 2) {
@@ -1472,8 +1498,12 @@ function bind() {
       engine.drag(dx, dy, e.shiftKey || e.buttons === 2)
     }
   }
-  canvas.onpointerup = (e) => {
+  function releasePointer(e) {
     pointers.delete(e.pointerId)
+    if (meridians?.demo.grab?.id === e.pointerId) meridians.demo.grab = null
+  }
+  canvas.onpointerup = (e) => {
+    releasePointer(e)
     if (!moved && !focus && mode !== 1) {
       const { x, y } = local(e)
       if (inspectingPoints() && meridians.interceptPick(x, y)) return
@@ -1496,7 +1526,7 @@ function bind() {
       }
     }
   }
-  canvas.onpointercancel = (e) => pointers.delete(e.pointerId)
+  canvas.onpointercancel = releasePointer
 }
 on('#help', () => $('#guide').showModal())
 on('#close', () => $('#guide').close())

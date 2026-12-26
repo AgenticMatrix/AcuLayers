@@ -42,13 +42,21 @@ import { order } from './meridian-courses.js'
 export const period = (hour) => Math.floor(((hour + 21) % 24) / 2)
 const branch = '寅卯辰巳午未申酉戌亥子丑'
 const pad = (n) => String(n % 24).padStart(2, '0')
-export function clockPanel(index, groups, playing, rate) {
+export const clockTime = (minute) =>
+  pad(Math.floor(minute / 60)) + '∶' + String(Math.floor(minute) % 60).padStart(2, '0')
+export const timeOfDay = (date) => date.getHours() * 60 + date.getMinutes()
+export const phaseOfDay = (minute) => ((minute + 60) % 120) / 120
+export function clockLabel(index, groups) {
   const start = 3 + index * 2
-  return `<section class="acu-clock"><h3>十二时辰 <small>传统配属</small></h3>
- <strong>${branch[index]}时 · ${groups.get(order[index]).name.slice(3)} <small>${pad(start)}–${pad(start + 2)} 时</small></strong>
- <input id="acu-time" aria-label="时辰" type="range" min="0" max="11" step="1" value="${index}">
+  return `${branch[index]}时 · ${groups.get(order[index]).name.slice(3)} <small>${pad(start)}–${pad(start + 2)} 时</small>`
+}
+export function clockPanel(index, groups, playing, rate, minute) {
+  return `<section class="acu-clock"><h3>十二时辰 <output for="acu-time">${clockTime(minute)}</output><small>传统配属</small></h3>
+ <strong>${clockLabel(index, groups)}</strong>
+ <input id="acu-time" aria-label="时辰" aria-valuetext="${clockTime(minute)}" type="range" min="0" max="1439" step="1" value="${Math.floor(minute)}">
  <div class="acu-branches">${order.map((c, i) => `<button title="${groups.get(c).name}" data-time="${i}" aria-pressed="${index === i}">${branch[i]}</button>`).join('')}</div>
  <div class="acu-chips"><button data-act="now">现在</button><button data-act="clock">${playing ? '暂停' : '播放'}</button><button data-act="pace">${rate}×</button></div>
+ <small>拖动时刻，金色标记沿经线演示顺序。</small>
  ${!groups.get(order[index]).entries.length ? '<small>本版未收此经，切到 419 可查看。</small>' : ''}</section>`
 }
 

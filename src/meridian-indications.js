@@ -77,6 +77,17 @@ const synonyms = new Map(
     胃部: '胃',
     不寐: '失眠',
     大便难: '便秘',
+    睡不着: '失眠',
+    流鼻血: '鼻衄',
+    肚子痛: '腹痛',
+    肚子疼: '腹痛',
+    肚子胀: '腹胀',
+    肩膀疼: '肩痛',
+    嗓子疼: '咽痛',
+    眼睛疼: '眼痛',
+    耳朵响: '耳鸣',
+    偏头疼: '偏头痛',
+    经期腹痛: '痛经',
   }),
 )
 // Keep terms distinct from regional headings. A result for knee pain
@@ -123,6 +134,17 @@ export function indicationMatch(p, term, female) {
   if (region) return { ...region, rank: 1 }
 }
 
+export function indicationSource(point) {
+  const path = entries[point.code]?.[0]
+  return sourceLink(path)
+}
+
+export function sourceGroup(point) {
+  const key = entries[point.code]?.[0]?.split('/')[0]
+  if (['a3', 'a4', 'a6'].includes(key)) return '北京中医药大学《针灸学》'
+  if (['dict', 'book'].includes(key)) return '《中医词典》'
+  return { classic: '《针灸大成》经外奇穴', dayi: '中国医药信息查询平台', atlas: '中医宝典 · 人体穴位' }[key]
+}
 function sourceLink(path) {
   if (!path) return ''
   const [name, url] =
@@ -155,7 +177,7 @@ export function indicationPanel(p, items, current) {
  <p>亮显仅供解剖对照，不表示病因或疗效。</p>`
      : `<p>${note}</p>`
  }
- ${sourceLink(entries[p.code]?.[0])}
+ ${indicationSource(p)}
  ${p.code === 'PC6' ? '<br><a class="acu-source-link" href="https://www.mskcc.org/zh-hans/cancer-care/patient-education/acupressure-nausea-and-vomiting" target="_blank" rel="noopener noreferrer">恶心条目 · MSK 资料 ↗</a>' : ''}
  </div>`
 }

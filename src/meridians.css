@@ -1518,3 +1518,206 @@ main.acu-wide :is(#catalogue, #right, #open-list, #mobile-card) {
   opacity: 0.45;
   cursor: default;
 }
+
+.acu-library {
+  flex: none;
+  margin: 8px 2px;
+  border: 1px solid #305266;
+  border-radius: 12px;
+  background: #132c405c;
+}
+.acu-library summary {
+  color: #87efe1;
+  cursor: pointer;
+  padding: 12px 10px;
+  font-size: 14px;
+}
+.acu-library p,
+.acu-reading-link p {
+  padding: 0 8px;
+  color: var(--gray);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.acu-library .acu-option small {
+  white-space: nowrap;
+}
+.acu-clock output {
+  color: var(--aqua);
+  font-variant-numeric: tabular-nums;
+}
+#acu-steps input {
+  display: block;
+  width: 100%;
+  accent-color: var(--aqua);
+  cursor: pointer;
+  margin: 4px 0 8px;
+}
+#acu-steps .acu-chips button {
+  padding-inline: 8px;
+}
+#acu-steps small {
+  max-height: 4.7em;
+  overflow-y: auto;
+}
+#acu-steps,
+#acu-candidates {
+  border: 1px solid #345365;
+  border-radius: 14px;
+}
+#acu-candidates button {
+  border-left: 3px solid var(--border);
+}
+@media (max-width: 560px) {
+  #acu-steps .acu-chips {
+    gap: 4px;
+  }
+  #acu-steps .acu-chips button {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  #acu-studybar {
+    flex-wrap: wrap;
+  }
+  #acu-studybar div {
+    flex-basis: 100%;
+  }
+  #acu-studybar span {
+    display: block;
+  }
+}
+
+/* Surface demonstrations share the main 3D viewport and anatomy controls. */
+main:has(#acu-demo:not([hidden])) #acu-course {
+  display: none;
+}
+.demo-pair,
+.demo-head,
+.demo-track {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.demo-pair span {
+  color: #a9bcd3;
+  font-size: 12px;
+  margin-right: auto;
+}
+#acu-info .demo-pair {
+  margin: 9px 0 0;
+}
+.demo-pair button,
+#acu-demo [data-prop] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 13px;
+  background: color-mix(in srgb, var(--ink) 7%, #0a1c30);
+  border: 1px solid color-mix(in srgb, var(--ink) 27%, transparent);
+}
+[data-demo='moxa'],
+#acu-demo[data-mode='moxa'] {
+  --ink: #ffbf78;
+}
+[data-demo='needle'],
+#acu-demo[data-mode='needle'] {
+  --ink: #62e8d9;
+}
+.demo-pair button:is(:hover, [aria-pressed='true']),
+#acu-demo [data-prop]:hover {
+  background: color-mix(in srgb, var(--ink) 18%, #0a1c30);
+  border-color: var(--ink);
+}
+.demo-pair button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#acu-demo {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(var(--gap) + 66px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(410px, 95%);
+  padding: 10px 13px;
+  border: 1px solid #46627d;
+  background: #091c32f5;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px #0003;
+}
+.demo-head strong {
+  font-size: 14px;
+  margin-left: 6px;
+  color: #ecf4ff;
+}
+.demo-head span {
+  color: var(--ink);
+  font-size: 12px;
+}
+#acu-demo [data-prop] {
+  border-color: transparent;
+  background: none;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  flex: none;
+}
+#acu-demo [data-prop='close'] {
+  margin-left: auto;
+  color: #abc2da;
+}
+#acu-demo [data-prop='play'] {
+  background: #24405a;
+}
+.demo-track {
+  margin: 6px 0;
+}
+.demo-track input {
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+  accent-color: var(--ink);
+  height: 22px;
+  margin: 0 5px;
+}
+#acu-demo small {
+  color: #a9bed5;
+  font-size: 12px;
+  display: block;
+  text-align: center;
+  line-height: 1.5;
+}
+@media (max-width: 850px), (max-height: 540px) {
+  #acu-demo {
+    bottom: 64px;
+    padding: 8px;
+  }
+  .demo-head strong {
+    font-size: 13px;
+    margin-left: 0;
+  }
+  .demo-head .demo-pair button {
+    padding: 6px;
+  }
+  #acu-demo small {
+    font-size: 11px;
+  }
+}
+@media (max-height: 540px) {
+  #acu-demo {
+    bottom: 10px;
+    left: 12px;
+    transform: none;
+    width: min(342px, 92%);
+    padding: 7px;
+  }
+  main:has(#acu-demo:not([hidden])) #tools {
+    left: auto;
+    right: 10px;
+    transform: none;
+  }
+}

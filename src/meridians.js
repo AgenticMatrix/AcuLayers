@@ -117,7 +117,7 @@ export class Meridians {
         return this.related(this.originOrgan, this.relatedFilter)
       this.returnToPoint()
     }
-    this.view = new MeridianLayer(body, $('#acu-overlay'))
+    this.view = new MeridianLayer(body, $('#acu-overlay'), $('#acu-facing'))
     this.point = byCode.get('CV17')
     this.minute = timeOfDay(new Date())
     this.timeIndex = period(this.minute / 60)
@@ -1596,7 +1596,7 @@ export class Meridians {
     <div class="acu-chips">${this.comparison.map((k) => `<button data-acu-point="${k}">${byCode.get(k).name}</button>`).join('')}<button data-act="leave">结束对照</button></div>`
           : this.hasRouteIntro
             ? `<div class="heading"><h2>${title}<small>${this.route ? '' : c.code}</small></h2></div>
-      <div class="acu-meta"><b>${kind}</b>传统循行示意</div>
+      <div class="acu-meta"><b>${kind}</b>${this.route?.origin ? '体表投影示意' : '传统循行示意'}</div>
       <p>${this.route?.note || (course ? lesson.note : lesson.detail)}</p>
       ${this.route?.origin ? passageFor(c, lesson, this.route) : ''}
       <div class="acu-chips"><button data-act="steps">▷ 分段循行</button>${contextButton}</div>

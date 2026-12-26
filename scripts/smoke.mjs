@@ -493,6 +493,25 @@ try {
   assert.match(await page.textContent('#acu-info'), /冲脉/)
   await click('#acu-nav [data-section=luo]')
   assert.equal(await page.locator('#list [data-route]').count(), 15)
+  await click('[data-route=luo-LU]')
+  const hasOverlayInk = () => {
+    const c = document.querySelector('#acu-overlay')
+    return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((byte) => byte !== 0)
+  }
+  await page.waitForFunction(() => document.querySelector('#acu-facing').textContent.includes('掌侧'))
+  await page.waitForFunction(hasOverlayInk)
+  const hand = await page.locator('#main3d').boundingBox()
+  const midX = hand.x + hand.width / 2,
+    midY = hand.y + hand.height / 2
+  await page.mouse.move(midX - 175, midY)
+  await page.mouse.down()
+  await page.mouse.move(midX + 175, midY, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForFunction(() => /手背侧.*已遮挡/.test(document.querySelector('#acu-facing').textContent))
+  assert(
+    !(await page.evaluate(hasOverlayInk)),
+    'no palm stroke, pulse, pins or labels through the back of the hand',
+  )
   await click('[data-route=luo-SP21]')
   assert.match(await page.textContent('#acu-info'), /脾之大络/)
   assert.match(await page.textContent('#acu-info'), /布胸胁/)

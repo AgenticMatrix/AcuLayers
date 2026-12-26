@@ -22,6 +22,7 @@ import { pages } from '../src/meridian-sources.js'
 import { pairStart, literatureStart, readingStart, collaterals } from '../src/meridian-courses.js'
 import { scales, scaleFor, siteChoices, quizOrder } from '../src/meridian-study.js'
 import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
+import { collateralRotation, visibleSamples } from '../src/meridian-collateral.js'
 
 const { points, channels, cunReference } = JSON.parse(readFileSync('src/meridians.json'))
 const modeled = points.filter((p) => p.pos)
@@ -149,7 +150,13 @@ function checkSegments(course) {
   for (let i = 0; i < course.labels.length - 1; i++) {
     const segment = segmentCourse(course, i)
     assert.equal(segment.path[0], prev)
-    assert.equal(segment.path.length, segment.labels[1][0] * 14 + 1)
+    if (course.surface) {
+      const { stops, samples } = course.surface
+      assert.deepEqual(segment.surface.stops, [0, stops[i + 1] - stops[i]])
+      assert.equal(segment.surface.samples[0], samples[stops[i]])
+      assert.equal(segment.surface.samples.at(-1), samples[stops[i + 1]])
+      assert.equal(segment.surface.samples.length, segment.path.length)
+    } else assert.equal(segment.path.length, segment.labels[1][0] * 14 + 1)
     for (const id of segment.organs) assert(anatomy[id], id)
     prev = segment.path.at(-1)
   }
@@ -261,7 +268,7 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
     const body = { landmark: mesh === skin ? (xyz) => xyz : femaleLandmark }
     for (const spec of [
       ...Object.values(lessons).flatMap((l) => [l.path, l.branch]),
-      ...routes.map((r) => r.path),
+      ...routes.filter((r) => !collaterals.includes(r)).map((r) => r.path),
     ]) {
       const course = makeCourse(body, { pins }, spec, side)
       assert(
@@ -270,6 +277,37 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
       )
       assert(course.labels.length >= 2, spec)
       checkSegments(course)
+    }
+    for (const route of collaterals) {
+      const course = makeCourse(body, { tree, pins, references }, route.path, side, true)
+      checkSegments(course)
+      const { surface, path } = course
+      for (const [i, p] of path.entries()) {
+        assert(tree.closestPointToPoint(p).distance < 0.001, route.key + ' skin binding')
+        if (i) assert(p.distanceTo(path[i - 1]) < 2.25, route.key + ' continuous skin path')
+      }
+      const { x, y } = collateralRotation(surface, route.back)
+      const rotation = new Quaternion().setFromEuler(new Euler(y, x, 0, 'YXZ'))
+      const eye = new Vector3(0, 0, 1).applyQuaternion(rotation.invert())
+      const visible = visibleSamples(surface, eye)
+      assert(visible[0], route.key + ' origin hidden')
+      const reverse = visibleSamples(surface, eye.clone().negate())
+      assert(!reverse.some((v, i) => v && visible[i]), route.key + ' shows through skin')
+      if (route.key !== 'luo-LU') continue
+      assert(path[0].distanceTo(pin(7).position) < 0.001)
+      assert(path.at(-1).distanceTo(pin(10).position) < 0.001)
+      assert.equal(surface.palm.side, side)
+      assert(path[surface.stops[1]].distanceTo(surface.palm.position) < 0.001)
+      for (const { surface: hand } of [course, segmentCourse(course, 0), segmentCourse(course, 1)]) {
+        assert(visibleSamples(hand, new Vector3(0, 0, 1)).every(Boolean), 'visible on palm')
+        assert(!visibleSamples(hand, new Vector3(0, 0, -1)).some(Boolean), 'hidden behind hand')
+        // Looking across the thumb, even some camera-facing samples are
+        // hidden by a nearer part of the hand. Back-face culling alone fails.
+        const oblique = new Vector3(side * Math.sin(1.2), 0, Math.cos(1.2))
+        const edge = visibleSamples(hand, oblique)
+        assert(edge.some(Boolean), 'visible portion along the thumb')
+        assert(hand.samples.some((p, i) => !edge[i] && p.normal.dot(oblique) > 0.025), 'hand occlusion')
+      }
     }
     const lung = lungCourse(body, pin(1))
     checkSegments(lung)

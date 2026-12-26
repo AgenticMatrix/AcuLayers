@@ -123,6 +123,7 @@ export function buildUI() {
     <output id="acu-caption" class="panel"></output>
     <aside id="point-lens" class="panel" hidden></aside>
     <section id="acu-steps" class="panel" aria-label="分段循行" hidden></section>
+    <output id="acu-facing" aria-label="当前观察方向"></output>
     <button id="acu-narrow" class="panel" hidden>退出宽屏</button>
     <div id="acu-studybar" class="panel" hidden></div>
     <section id="acu-demo" class="panel" aria-label="艾灸与针刺动画" hidden></section>

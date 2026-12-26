@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { paired, regions } from './meridian-courses.js'
 import { moveChestPoint } from './organ-motion.js'
+import { fitCollateral, surfaceRegion } from './meridian-collateral.js'
 
 // Regional illustrations of the sequence in Ling Shu, Jing Mai. Only the
 // exit joins a surface pin. The abdominal references stay put when the
@@ -35,38 +36,55 @@ export function lungCourse(body, pin) {
   }
 }
 
-export function makeCourse(body, model, spec, side) {
+export function makeCourse(body, model, spec, side, collateral = false) {
   const labels = []
-  const anchors = spec.split(' ').map((token, i) => {
+  const tokens = spec.split(' ')
+  const palm =
+    collateral && tokens.includes('掌') && model.references.find((r) => r.name === '掌心' && r.side === side)
+  const anchors = tokens.map((token, i) => {
     const other = token.startsWith('-')
     const id = other ? token.slice(1) : token
     const sign = other ? -side : side
     const pin = model.pins.find((p) => p.point.code === id && (!p.point.bilateral || p.side === sign))
     const xyz = paired[id]
+    const ref = id === '掌' ? palm : null
     const v =
-      pin?.position || new Vector3(...body.landmark(xyz ? [sign * xyz[0], xyz[1], xyz[2]] : regions[id]))
-    labels.push([i, pin?.point.name || id, Math.abs(v.x) < 20 ? (i % 2 ? 1 : -1) : Math.sign(v.x)])
-    return v
+      pin?.position ||
+      ref?.position ||
+      new Vector3(...body.landmark(xyz ? [sign * xyz[0], xyz[1], xyz[2]] : regions[id]))
+    labels.push([
+      i,
+      pin?.point.name || ref?.name || id,
+      Math.abs(v.x) < 20 ? (i % 2 ? 1 : -1) : Math.sign(v.x),
+    ])
+    return collateral && !pin ? surfaceRegion(model.tree, id, v) : v
   })
-  const path = new CatmullRomCurve3(anchors).getPoints((anchors.length - 1) * 14)
-  return { path, screen: path.map(() => new Vector3()), labels }
+  const surface = collateral ? fitCollateral(model.tree, anchors, spec + '/' + side, palm) : null
+  const path = surface
+    ? surface.samples.map((s) => s.position)
+    : new CatmullRomCurve3(anchors).getPoints((anchors.length - 1) * 14)
+  return { path, screen: path.map(() => new Vector3()), labels, surface }
 }
 
-// Render the schematic through the torso on the existing label canvas.
-// Its projection follows the same root, sex-specific geometry and breath
-// as the anatomical view, with dashes kept legible at any zoom level.
-export function drawCourse(ctx, body, course, tags, pins) {
+const sampleAt = (course, index) => course.surface?.stops[index] ?? index * 14
+
+// On the skin the stroke, arrows, cursor and labels all use the same
+// visibility mask. Internal courses keep their schematic overlay.
+export function drawCourse(ctx, body, course, tags, pins, visible) {
   const { width: w, height: h, camera, root, chest } = body
   const { path, screen, labels } = course
+  if (visible && !visible.some(Boolean)) return
   const gold = '#ffdb8b'
   ctx.save()
   ctx.beginPath()
   for (let i = 0; i < path.length; i++) {
+    if (visible && !visible[i]) continue
     const v = moveChestPoint(screen[i].copy(path[i]), chest.value)
     v.applyMatrix4(root.matrixWorld).project(camera)
     v.x = ((1 + v.x) * w) / 2
     v.y = ((1 - v.y) * h) / 2
-    ctx.lineTo(v.x, v.y)
+    if (!i || (visible && !visible[i - 1])) ctx.moveTo(v.x, v.y)
+    else ctx.lineTo(v.x, v.y)
   }
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -78,7 +96,9 @@ export function drawCourse(ctx, body, course, tags, pins) {
   ctx.lineWidth = 2.6
   ctx.stroke()
   ctx.setLineDash([])
-  for (let i = 7; i < screen.length - 1; i += 28) {
+  const stride = visible ? Math.max(1, Math.round((screen.length - 1) / (labels.length - 1))) : 14
+  for (let i = Math.floor(stride / 2); i < screen.length - 1; i += 2 * stride) {
+    if (visible && (!visible[i] || !visible[i + 1])) continue
     const a = screen[i],
       b = screen[i + 1]
     ctx.save()
@@ -91,8 +111,11 @@ export function drawCourse(ctx, body, course, tags, pins) {
     ctx.stroke()
     ctx.restore()
   }
-  if (body.acuTime?.value >= 0) {
-    const v = screen[Math.floor(body.acuTime.value * screen.length)]
+  const progress = Math.min(1, body.acuTime?.value) * (screen.length - 1)
+  const cursor = Math.floor(progress),
+    next = Math.ceil(progress)
+  if (cursor >= 0 && (!visible || (visible[cursor] && visible[next]))) {
+    const v = screen[cursor].clone().lerp(screen[next], progress - cursor)
     ctx.beginPath()
     ctx.fillStyle = '#fff5b6'
     ctx.arc(v.x, v.y, 5, 0, 2 * Math.PI)
@@ -105,7 +128,9 @@ export function drawCourse(ctx, body, course, tags, pins) {
   const used = { 1: [], '-1': [] }
   for (const [index, title, columnSide] of labels) {
     const side = columnSide * (root.matrixWorld.elements[0] < 0 ? -1 : 1)
-    const { x, y } = screen[index * 14]
+    const sample = sampleAt(course, index)
+    if (visible && !visible[sample]) continue
+    const { x, y } = screen[sample]
     if (x < 0 || x > w || y < 0 || y > h) continue
     ctx.beginPath()
     ctx.arc(x, y, 4.4, 0, Math.PI * 2)
@@ -181,10 +206,18 @@ const regionsToOrgans = {
 export function segmentCourse(full, index) {
   const a = full.labels[index],
     b = full.labels[index + 1]
-  const path = full.path.slice(a[0] * 14, b[0] * 14 + 1)
+  const start = sampleAt(full, a[0]),
+    end = sampleAt(full, b[0])
+  const path = full.path.slice(start, end + 1)
   const organ = regionsToOrgans[b[1]] || regionsToOrgans[a[1]]
   return {
     path,
+    surface: full.surface && {
+      tree: full.surface.tree,
+      palm: full.surface.palm,
+      samples: full.surface.samples.slice(start, end + 1),
+      stops: [0, end - start],
+    },
     screen: path.map(() => new Vector3()),
     labels: [
       [0, a[1], a[2]],

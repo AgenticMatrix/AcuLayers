@@ -236,7 +236,8 @@ export class Body {
       )
       this.target.copy(center)
       this.target.y -= (24 * this.desired) / this.height
-      this.targetRotation.x = back ? Math.PI : this.courseFrame.yaw || 0
+      if (this.courseFrame.collateral) this.targetRotation.copy(this.courseFrame.collateral)
+      else this.targetRotation.x = back ? Math.PI : this.courseFrame.yaw || 0
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
@@ -551,6 +552,8 @@ export class Body {
     camera.updateProjectionMatrix()
     this.root.rotation.set(this.angles.y, this.angles.x, 0, 'YXZ')
     this.root.position.copy(this.center).applyQuaternion(this.root.quaternion).negate()
+    this.nodes.skin.material.uniforms.surfaceCourse.value =
+      this.view === 'meridian-surface' && !!this.courseFrame?.collateral && !this.state.xray
     // The mask must track the exact same triangles as the colour pass.
     const muscle = this.nodes.muscle
     if (this.interior.visible && muscle.visible) {

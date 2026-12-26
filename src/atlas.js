@@ -275,6 +275,7 @@ uniform vec3 base;
 uniform bool bronze;
 #ifdef SHELL
 uniform vec4 demoSpot;
+uniform bool surfaceCourse;
 varying vec3 vSkin;
 #endif
 uniform float alpha,clock,glow,flow,signDir,context;
@@ -312,7 +313,9 @@ void main(){
     skin+=vec3(.16,.135,.12)*soft*(1.-solid)*(1.-.55*face*alpha);
     c=skin*(1.-vS.y);
     float contour=.09+1.13*soft+face*1.33+.15*pow(spec,14.);
-    op*=mix(min(1.6,contour),1.,solid);
+    // Use the selected skin opacity across the whole palm and wrist
+    // during surface tracing. The regular anatomical view fades the centre.
+    if(!surfaceCourse) op*=mix(min(1.6,contour),1.,solid);
     if(bronze){
       // Metal reflects a broad overhead light and narrower studio strips.
       // Cast texture and patina are fixed to the surface while it turns.
@@ -406,7 +409,9 @@ export function material(k, type = 'normal') {
     uniforms: {
       base: { value: new T.Color(colors[k] || '#ee8c78').convertLinearToSRGB() },
       bronze: { value: false },
-      ...(type === 'shell' ? { demoSpot: { value: new T.Vector4(0, 0, 0, 0) } } : {}),
+      ...(type === 'shell'
+        ? { demoSpot: { value: new T.Vector4(0, 0, 0, 0) }, surfaceCourse: { value: false } }
+        : {}),
       alpha: { value: 1 },
       context: { value: 1 },
       glow: { value: 0 },

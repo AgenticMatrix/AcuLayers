@@ -6,6 +6,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { registerSurface, fitSurface, exposed, pointRotation } from './meridian-surface'
 import { chestVertex, moveChestPoint } from './organ-motion'
 import { lungCourse, drawCourse, makeCourse, segmentCourse } from './course-view'
+import { collateralRotation, visibleSamples } from './meridian-collateral.js'
 import { lessons } from './meridian-courses'
 import { scales } from './meridian-study'
 import atlas from './meridians.json' with { type: 'json' }
@@ -104,8 +105,9 @@ function createModel(registration, body) {
 }
 
 export class MeridianLayer {
-  constructor(body, overlay) {
+  constructor(body, overlay, facing) {
     this.body = body
+    this.facing = facing
     body.acuTime = { value: -1 }
     this.registration = registerSurface(body.models.male.geometry.skin, points)
     this.models = new Map()
@@ -128,6 +130,7 @@ export class MeridianLayer {
     this.resize(body.width, body.height)
   }
   detach() {
+    this.facing.textContent = ''
     this.model?.group.removeFromParent()
     this.hits = []
     this.labels = []
@@ -168,6 +171,7 @@ export class MeridianLayer {
   ) {
     this.channel = channel
     this.blind = blind
+    this.facing.textContent = ''
     const bilateral = point.sites ? !!point.sites[site][0] : point.bilateral
     this.active = this.model.pins.find(
       (p) => p.point === point && p.site === site && (!bilateral || p.side === side),
@@ -215,13 +219,14 @@ export class MeridianLayer {
       return
     }
     const lesson = lessons[channel]
+    const collateral = route?.key.startsWith('luo-')
     const spec =
       route?.path || (angle === 'course' ? lesson?.path : angle === 'branch' ? lesson?.branch : null)
     const full =
       spec &&
       (angle === 'course' && channel === 'LU'
         ? lungCourse(this.body, this.active)
-        : makeCourse(this.body, this.model, spec, side))
+        : makeCourse(this.body, this.model, spec, side, collateral))
     const course = segment != null && full ? segmentCourse(full, segment) : full
     this.stopCount = (full?.labels.length || 1) - 1
     if (course?.organs) this.body.courseOrgans = course.organs
@@ -240,7 +245,8 @@ export class MeridianLayer {
       if (allowed && !allowed.has(p.point.code)) return false
       if (selection)
         return (
-          selection.includes(p.point.code) && (angle !== 'measure' || !p.point.bilateral || p.side === side)
+          selection.includes(p.point.code) &&
+          ((!collateral && angle !== 'measure') || !p.point.bilateral || p.side === side)
         )
       return !channel || p.point.channel === channel || (angle === 'wrist' && p.point.code === 'LI1')
     })
@@ -293,6 +299,8 @@ export class MeridianLayer {
                 height: Math.max(138, size.y + 56),
                 back,
               }
+      if (course?.surface)
+        this.body.courseFrame.collateral = collateralRotation(course.surface, back, this.body.angles.x)
     }
     if (this.measuring) this.body.courseFrame.yaw = this.scaleRotation(side)
     this.model.mask.visible = this.showLines && !this.body.state.layers.shell
@@ -537,7 +545,20 @@ export class MeridianLayer {
       this.hits.push({ x, y, pin, selected, color, rank })
     }
     this.hits.sort((a, b) => b.rank - a.rank)
-    if (this.course) drawCourse(ctx, this.body, this.course, tags, this.hits)
+    const surface = this.course?.surface
+    const visible = surface && visibleSamples(surface, dir)
+    if (this.course) drawCourse(ctx, this.body, this.course, tags, this.hits, visible)
+    if (surface) {
+      const blocked = !visible.some(Boolean)
+      let caption = blocked ? '络脉已遮挡 · 旋转查看' : ''
+      if (surface.palm) {
+        const facing = surface.palm.normal.dot(dir)
+        const face = facing > 0.35 ? '掌侧' : facing < -0.35 ? '手背侧' : '侧面'
+        caption = (surface.palm.side > 0 ? '左手' : '右手') + ' · ' + face + (blocked ? '　络脉已遮挡' : '')
+      }
+      if (!tags) caption = ''
+      if (this.facing.textContent !== caption) this.facing.textContent = caption
+    }
     if (this.axis) drawAxis(this, ctx, dir)
     if (this.ruler && tags && this.showLines) this.drawRuler(ctx)
     if (tags && !this.course && !this.prop) {

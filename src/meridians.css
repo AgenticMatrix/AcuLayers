@@ -51,6 +51,26 @@ main.has-meridians #main3d {
   height: 100%;
   pointer-events: none;
 }
+#acu-facing {
+  position: absolute;
+  top: calc(var(--gap) + 50px);
+  left: 12px;
+  padding: 5px 10px;
+  border: 1px solid #6ca1c655;
+  border-radius: 8px;
+  background: #0c1d32ed;
+  color: #d5e9f8;
+  font-size: 13px;
+  pointer-events: none;
+}
+#acu-facing:empty,
+main:not(.inspecting-points) #acu-facing {
+  display: none;
+}
+#acu-steps:not([hidden]) + #acu-facing {
+  top: auto;
+  bottom: calc(var(--gap) + 64px);
+}
 main.inspecting-points #list {
   display: flex;
   flex-direction: column;

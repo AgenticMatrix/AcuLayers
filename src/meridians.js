@@ -205,7 +205,7 @@ export class Meridians {
   useEdition(classical) {
     this.classical = classical
     this.part = null
-    this.tab = classical ? 'classic' : 'main'
+    this.tab = 'main'
     this.collection = null
     this.catalogue = classical ? classic.entries : points
     this.groups = classical ? classicalGroups : groups
@@ -579,7 +579,10 @@ export class Meridians {
     if (this.site < 0) this.site = 0
     const part = this.classical && classic.passages.find((g) => options.includes('part-' + g.id))
     if (part && options.includes('passage')) return this.showPassage(part.id)
-    if (part && !this.all && part.entries.includes(this.point)) this.part = part
+    if (part && !this.all && part.entries.includes(this.point)) {
+      this.part = part
+      this.tab = 'classic'
+    }
     const special = !this.classical && routes.find((r) => options.includes(r.key))
     if (special) return this.showRoute(special)
     const set = sets.findIndex((_, i) => options.includes('set-' + i))

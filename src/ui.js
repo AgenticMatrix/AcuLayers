@@ -203,7 +203,7 @@ export function buildUI() {
       <button id="change-catalogue"></button>${tool('collapse', 'PanelLeftClose', '收起目录', 'muted', 18)}</div>
     <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"><kbd>/</kbd></label></div>
       <div id="acu-views" role="group" aria-label="经络观察角度"><button data-acu-view="front">正面</button><button data-acu-view="back">背面</button><button data-acu-view="local">定位</button>${bronzeButton}</div>
-    <div role="group" id="acu-nav" aria-label="经络学习"><button data-section="classic" hidden>气穴论</button><button data-section="main">经脉</button><button data-section="extra">奇经</button><button data-section="luo">络脉</button><button data-section="study">研习</button></div>
+    <div role="group" id="acu-nav" aria-label="经络学习"><button data-section="main">经脉</button><button data-section="classic" hidden>气穴论</button><button data-section="extra">奇经</button><button data-section="luo">络脉</button><button data-section="study">研习</button></div>
     <div id="list"></div>
     <div id="lesson"></div>
     <div id="acu-summary"><span></span><button id="acu-lines" aria-pressed="true">${ic('Waypoints', 15)}连线</button></div>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Euler, Quaternion, Vector3 } from 'three'
+import { neijingIndex, historicalNames } from '../src/neijing.js'
 import { loadGeometry } from '../src/atlas.js'
 import { femaleGeometry, femaleLandmark } from '../src/female.js'
 import { lungCourse, makeCourse } from '../src/course-view.js'
@@ -28,6 +29,26 @@ for (const point of points) {
 assert.equal(new Set(points.map((p) => p.code)).size, 419)
 assert.equal(modeled.length, 419)
 assert.equal(new Set(points.map((p) => p.name)).size, 419)
+// The textual total includes repeats. Only a known modern correspondence can supply a pin.
+const classic = neijingIndex(points)
+const [opening, ...body] = classic.passages
+assert.equal(new Set(classic.passages.map((g) => g.id)).size, 40)
+assert.equal(opening.count, 5)
+assert.equal(body.reduce((n, g) => n + g.count, 0), 360)
+assert.equal(classic.entries.length, 161)
+assert.equal(classic.sites, 305)
+assert.deepEqual(classic.mentions.get('GV20').map((g) => g.id), ['heat', 'head'])
+assert(!classic.mentions.has('GV24+'))
+for (const code of Object.keys(historicalNames)) assert(classic.mentions.has(code), code)
+for (const g of classic.passages) {
+  assert.equal(new Set(g.entries).size, g.entries.length, g.name)
+  for (const p of g.entries) {
+    assert(p.pos && !p.sites && classic.entries.includes(p), p.code)
+    assert(classic.mentions.get(p.code).includes(g), p.code)
+  }
+  const mapped = g.entries.reduce((n, p) => n + (p.bilateral ? 2 : 1), 0)
+  assert.equal(g.count - mapped, g === opening ? 1 : 0, g.name)
+}
 const projected = points.filter((p) => p.projection)
 assert.equal(projected.length, 7)
 assert.deepEqual(quizOrder(projected), [])

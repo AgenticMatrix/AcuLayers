@@ -23,7 +23,7 @@ function chain(group, point) {
   const step = (dir, label, icon) =>
     `<button data-neighbor="${dir}" aria-label="${label}" ${items[index + dir] ? '' : 'disabled'}>${ic(icon, 15)}</button>`
   return `<div class="acu-chain">
-   <div class="heading"><h3>${group.code === 'EX' ? '经外奇穴' : '同经循行穴位链'}</h3>
+   <div class="heading"><h3>${group.classical ? '本组对照' : group.code === 'EX' ? '经外奇穴' : '同经循行穴位链'}</h3>
      <div>${step(-1, '前一穴', 'ChevronLeft')}<span>${index + 1} / ${items.length}</span>${step(1, '后一穴', 'ChevronRight')}</div>
    </div>
    <progress aria-label="穴位顺序" max="${items.length}" value="${index + 1}"></progress>

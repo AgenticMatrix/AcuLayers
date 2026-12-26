@@ -96,7 +96,13 @@ export class MeridianLayer {
     this.labels = []
     this.replayStart = null
   }
-  filter(channel, point, side, angle, { site, route, comparison, scale, blind, reference }) {
+  filter(
+    channel,
+    point,
+    side,
+    angle,
+    { site, route, comparison, scale, blind, reference, allowed, passage },
+  ) {
     this.channel = channel
     this.blind = blind
     const bilateral = point.sites ? !!point.sites[site][0] : point.bilateral
@@ -129,8 +135,13 @@ export class MeridianLayer {
         : angle === 'local' && point.code === 'LU4' && !blind
           ? scales[0]
           : null
-    const selection = route?.points || comparison || (angle === 'measure' && ruler.codes)
+    const selection =
+      passage?.entries.map((p) => p.code) ||
+      route?.points ||
+      comparison ||
+      (angle === 'measure' && ruler.codes)
     this.pins = this.model.pins.filter((p) => {
+      if (allowed && !allowed.has(p.point.code)) return false
       if (selection)
         return (
           selection.includes(p.point.code) && (angle !== 'measure' || !p.point.bilateral || p.side === side)
@@ -150,9 +161,15 @@ export class MeridianLayer {
           bounds.expandByPoint(vector(...this.body.landmark(v.toArray())))
       }
       const size = bounds.getSize(vector())
-      const back = route ? route.back : comparison ? this.active.normal.z < -0.5 : !selection && lesson?.back
+      const back = passage
+        ? passage.back
+        : route
+          ? route.back
+          : comparison
+            ? this.active.normal.z < -0.5
+            : !selection && lesson?.back
       this.body.courseFrame =
-        channel === 'LU' && !selection
+        channel === 'LU' && !selection && !allowed
           ? {
               center: vector(...this.body.landmark([0, this.surface ? 1090 : 1210, 20])),
               span: this.surface ? 860 : 640,
@@ -168,10 +185,17 @@ export class MeridianLayer {
             }
     }
     this.model.mask.visible = this.showLines && !this.body.state.layers.shell
+    const visibleChannels = allowed && new Set(this.pins.map((pin) => pin.point.channel))
     for (const [code, [outline, line]] of this.model.routes) {
-      const enabled = code === 'wrist' ? angle === 'wrist' : !channel || code === channel
-      outline.visible = line.visible = this.showLines && !selection && !this.reference && enabled
-      line.material.linewidth = channel ? 2.7 : 1.8
+      const enabled =
+        code === 'wrist'
+          ? angle === 'wrist'
+          : visibleChannels
+            ? visibleChannels.has(code)
+            : !channel || code === channel
+      outline.visible = line.visible =
+        this.showLines && (!selection || !!passage) && !this.reference && enabled
+      line.material.linewidth = channel && !passage ? 2.7 : 1.8
       outline.material.linewidth = line.material.linewidth + 1.8
     }
     this.opacity(this.body.state.layers.meridians)

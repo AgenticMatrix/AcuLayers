@@ -195,10 +195,15 @@ export function buildUI() {
     <button id="all-visible">${ic('RotateCcw', 14)}恢复默认图层</button>
   </section>
   <aside id="catalogue" class="panel">
-    <div class="heading"><h2><span id="cat-icon">${ic('Layers3', 20)}</span><span id="cat-title">器官目录</span></h2><button id="change-catalogue"></button>${tool('collapse', 'PanelLeftClose', '收起目录', 'muted', 18)}</div>
+    <div class="heading"><h2><span id="cat-icon">${ic('Layers3', 20)}</span><span id="cat-title">器官目录</span></h2>
+      <div id="acu-edition" role="group" aria-label="穴位目录版本">
+        <button data-edition="365" title="《素问·气穴论》对读" aria-label="365 内经对读">365</button>
+        <button data-edition="419" title="现代完整目录" aria-label="419 完整目录">419</button>
+      </div>
+      <button id="change-catalogue"></button>${tool('collapse', 'PanelLeftClose', '收起目录', 'muted', 18)}</div>
     <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"><kbd>/</kbd></label></div>
       <div id="acu-views" role="group" aria-label="经络观察角度"><button data-acu-view="front">正面</button><button data-acu-view="back">背面</button><button data-acu-view="local">定位</button>${bronzeButton}</div>
-    <div role="group" id="acu-nav" aria-label="经络学习"><button data-section="main">经脉</button><button data-section="extra">奇经</button><button data-section="luo">络脉</button><button data-section="study">研习</button></div>
+    <div role="group" id="acu-nav" aria-label="经络学习"><button data-section="classic" hidden>气穴论</button><button data-section="main">经脉</button><button data-section="extra">奇经</button><button data-section="luo">络脉</button><button data-section="study">研习</button></div>
     <div id="list"></div>
     <div id="lesson"></div>
     <div id="acu-summary"><span></span><button id="acu-lines" aria-pressed="true">${ic('Waypoints', 15)}连线</button></div>
@@ -240,7 +245,7 @@ export function buildUI() {
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。局部交换阶段突出显示毛细血管网，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。主干血管用红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
   <section>${ic('ZoomIn', 22)}<div><b>放大毛细血管</b><p>选择器官，用顶部「透视」旁的「毛细血管」开关对照末梢分支，或在「图层」里调整不透明度。点击「微循环特写」查看器官网络，部分器官可切换到「微观」。在「全身」视图中选择「图层 → 血管」，点右肺连线旁的「肺泡毛细血管网」放大观察。点击「肺部特写」查看同一双肺的血管网，打开「血管铸型」隐藏肺表面。拖动旋转，滚轮或双指缩放。点击缩小观察窗可与人体对照。切换到「肺泡网」或「气体交换」，观察红细胞和血气屏障。血流和气体扩散为慢放示意，跟随主播放键暂停。关闭后保留原视角。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
-  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。按穴名、拼音、别名或编号搜索 419 个穴位条目。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演，「参照」可使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。金色虚线表示传统循行示意。「研习」支持多穴对照、收藏、寻穴测验与错题复习。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
+  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演，「参照」可使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。金色虚线表示传统循行示意。「研习」支持多穴对照、收藏、寻穴测验与错题复习。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>

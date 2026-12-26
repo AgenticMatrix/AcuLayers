@@ -1,5 +1,5 @@
 main:not(.has-meridians) :is(#acu-overlay, #change-catalogue),
-main:not(.inspecting-points) :is(#acu-views, #acu-info, #acu-index, #acu-summary, #acu-caption),
+main:not(.inspecting-points) :is(#acu-edition, #acu-views, #acu-info, #acu-index, #acu-summary, #acu-caption),
 main.inspecting-points :is(#lesson, #detail, #sim, #mobile-play, #mobile-info img, #markers) {
   display: none;
 }
@@ -922,5 +922,103 @@ main.acu-immersive
   main.has-meridians #change-catalogue {
     padding-inline: 4px;
     margin-right: 2px;
+  }
+}
+
+#acu-edition {
+  display: flex;
+  flex: none;
+  background: #081829;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+  margin-inline: 6px;
+}
+#acu-edition button {
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: #acc3da;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#acu-edition button:is(:hover, [aria-pressed='true']) {
+  color: var(--aqua);
+  background: #174750;
+}
+#list .acu-classic-total {
+  font-weight: 600;
+}
+#list .acu-option[aria-pressed='true'] small {
+  color: inherit;
+}
+.acu-explain {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #bed1e5;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.acu-explain summary {
+  cursor: pointer;
+  color: #f5d089;
+}
+.acu-explain p {
+  margin-block: 7px;
+}
+.acu-sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: #f5d089;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.acu-sources button {
+  padding: 4px 7px;
+}
+@media (min-width: 851px) {
+  main.inspecting-points #catalogue > .heading {
+    margin-inline: 9px 6px;
+  }
+  main.inspecting-points #catalogue h2 {
+    white-space: nowrap;
+  }
+  main.inspecting-points #change-catalogue {
+    margin-right: 2px;
+    padding-inline: 4px;
+  }
+  main.inspecting-points #catalogue #collapse {
+    width: 22px;
+    flex-shrink: 0;
+  }
+}
+@media (min-width: 851px) and (max-width: 1530px), (max-width: 355px) {
+  main.inspecting-points #change-catalogue {
+    font-size: 0;
+    gap: 0;
+  }
+  #acu-edition {
+    margin-inline: 4px;
+  }
+  #acu-edition button {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+}
+@media (min-width: 851px) and (max-width: 1310px) {
+  main.inspecting-points #cat-icon {
+    display: none;
+  }
+}
+
+@media (min-width: 851px) and (max-width: 1120px) {
+  main.inspecting-points #catalogue > .heading {
+    margin-inline: 7px 3px;
+  }
+  #acu-edition button {
+    padding-inline: 3px;
   }
 }

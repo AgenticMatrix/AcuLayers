@@ -110,6 +110,8 @@ npm run audit:vascular
 
 小肠和大肠在细分前按肠段合并接缝顶点，十二指肠与空肠的交界处重新接合，结肠带以肠壁上的浮雕显示。运行 `node scripts/intestine-test.mjs` 可检查基础图谱、精细模型和全身模型的肠壁是否闭合。
 
+左右输尿管在平滑前分别合并接缝顶点，全身概览在简化时保留管身沿长度方向的细节。运行 `node scripts/ureter-test.mjs` 可检查两侧管壁、分层剖面和男女模型在蠕动周期中是否出现裂口或翻折。更新全身网格后，运行 `npm run build:beds` 重新生成与管壁配准的微循环。
+
 人体图层中的骨骼（`#body/skeleton`）和单独观察中的全身骨骼（`#skeleton`）共用 `atlas.bin` 内的骨架、颅骨与表面材质。颅骨和胸廓特写保留各自的精细模型。运行 `node scripts/bones-test.mjs` 可检查压缩后的网格是否闭合、是否有退化三角形，以及两侧各十根肋骨是否与胸廓连通。
 
 全身肌肉与单独观察共用 `muscle.bin` 的三角面、纹理和骨盆表面处理。全身图使用 `muscle-fit.bin` 中的顶点和法线适配图谱站姿，男性单独观察保留原来的双臂展开姿势。女性单独观察与全身图使用同一站姿，金黄色表示乳腺与周围脂肪组织。修改基础图谱或肌肉模型后，运行 `node scripts/export-base.mjs` 和 `node scripts/fit-muscle.mjs` 重新配准。所需的 Python 环境由 `scripts/rebuild-studies.sh` 安装。

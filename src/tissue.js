@@ -148,6 +148,9 @@ void main(){
     shine=.185-.092*coat;
     shadow=0.;
  }
+ #ifdef BUMP_SCALE
+ bump*=BUMP_SCALE;
+ #endif
  vec3 dx=dFdx(view),dy=dFdy(view);
  vec3 u=cross(dy,n),v=cross(n,dx);
  float det=dot(dx,u);

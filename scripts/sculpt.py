@@ -45,7 +45,8 @@ def ball(c,r,kind,tilt=(0,0,0),n=72,warp=None,grain=0):
     if warp is not None:v=warp(*v.T)
     if grain:v*=1+grain*wave(v,.19)[:,None]+grain*.37*wave(v,.064)[:,None]
     return emit((v*r)@rot(tilt)+c,grid(rows,n),kind)
-def tube(path,r,kind,n=18,steps=0,rings=None,ridge=0,openend=False):
+def tube(path,r,kind,n=18,steps=0,rings=None,ridge=0,openend=False,capped=False):
+    if openend and capped:raise ValueError("A tube end cannot be both open and capped")
     p=A(path,dtype=float)
     if not steps:steps=max(len(p)*5,14)
     t=np.linspace(0,1,steps)
@@ -70,7 +71,17 @@ def tube(path,r,kind,n=18,steps=0,rings=None,ridge=0,openend=False):
         rel=np.broadcast_to((.5+.5*cos(t[:,None]*2*pi*freq+.25*sin(3*a)))**2,(steps,n))
         R=R*(1-amp*rel)
     v=points[:,None,:]+basis*R[:,:,None]
-    emit(v,grid(steps,n),kind,np.asarray(rel).reshape(-1))
+    faces=grid(steps,n)
+    if capped:
+        # Close the two ends of a small surface vessel using its rim vertices.
+        start=np.arange(n)
+        end=start+(steps-1)*n
+        faces=np.vstack([faces,
+                         np.stack([np.roll(start,-1),start,np.full(n,steps*n)],1),
+                         np.stack([end,np.roll(end,-1),np.full(n,steps*n+1)],1)])
+        if rings:rel=np.append(rel,[0,0])
+        v=np.vstack([v.reshape(-1,3),points[[0,-1]]])
+    emit(v,faces,kind,np.asarray(rel).reshape(-1))
     if openend:
         for end,sign in [(0,1),(-1,-1)]:
             rim=v[end]-points[end]
@@ -458,12 +469,17 @@ def section(name):
                 x=(1.5+end)*.5*t+(end-1.5)*.5
                 sides.append(np.stack([x,rr*cos(a),rr*sin(a)],-1))
             v=np.concatenate([sides[0],sides[1][::-1],sides[0][0:1]],0).reshape(-1,3)
-            emit(v@rot((0,-33,27))*r,grid(2*m+1,n),k)
+            faces=grid(2*m+1,n)
+            if name=='ureterWall':
+                # Join each layer around its cut rim, leaving the lumen open.
+                v=v[:-n]
+                faces%=len(v)
+            emit(v@rot((0,-33,27))*r,faces,k)
         for i in range(4):
             t=np.linspace(-1.42,-.35,50)
             a=.32*i+1+.18*cos(t*5+i)
             v=np.stack([t,cos(a),sin(a)],1)
-            tube(v@rot((0,-33,27))*r,r*.021,'vein' if i%2 else 'red',12,50)
+            tube(v@rot((0,-33,27))*r,r*.021,'vein' if i%2 else 'red',12,50,capped=name=='ureterWall')
     if name in ('ovary','adrenalCut','bladderCut','spleenCut','uterusCut','testisCut'):
         # Concentric closed tissue shells with a front-facing dissection plane.
         dims,kinds,scales={

@@ -46,7 +46,7 @@ const targets = {
   spleen: 18,
   gall: 12,
   food: 10,
-  ureter: 13,
+  ureter: 20,
   diaphragm: 24,
   hindbrain: 21,
   trachea: 54,
@@ -63,25 +63,38 @@ for (const [key, thousands] of Object.entries(targets)) {
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) pos[3 * i + j] = ints[6 * i + j] / 256
   const target = 3000 * thousands
   let indices
-  if (key === 'bowel' || key === 'colon' || key === 'tongue' || key === 'trachea') {
+  const branching = key === 'trachea' || key === 'ureter'
+  if (key === 'bowel' || key === 'colon' || key === 'tongue' || branching) {
     // Retain the changes in normal along tight folds. Reducing by position
     // alone can collapse both sides of a crease onto the same edge.
+    // Keep thin branches (including renal calyces) intact in the overview.
+    const weight = key === 'tongue' ? 0.7 : branching ? 0.85 : 0.06
+    const weights = [weight, weight, weight]
+    if (key === 'ureter') weights.push(0.25, 0.25)
     const signed = new Int8Array(data.buffer)
-    const normals = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) normals[3 * i + j] = signed[12 * i + 6 + j] / 127
-    // Preserve the curvature of small airway forks and the tongue tip.
-    const weight = key === 'tongue' ? 0.7 : key === 'trachea' ? 0.85 : 0.06
+    const stride = weights.length
+    const attributes = new Float32Array(n * stride)
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < 3; j++) attributes[stride * i + j] = signed[12 * i + 6 + j] / 127
+      if (key === 'ureter') {
+        // Normals barely change along a straight duct. A circular embedding
+        // of height penalizes long axial edges that fold during contraction.
+        const y = pos[3 * i + 1]
+        attributes[stride * i + 3] = Math.sin(y)
+        attributes[stride * i + 4] = Math.cos(y)
+      }
+    }
     indices = simp.simplifyWithAttributes(
       tri,
       pos,
       3,
-      normals,
-      3,
-      [weight, weight, weight],
+      attributes,
+      stride,
+      weights,
       null,
       target,
       0.012,
-      key === 'trachea' ? [] : ['Prune'],
+      branching ? [] : ['Prune'],
     )[0]
   } else {
     indices = simp.simplify(tri, pos, 3, target, 0.012, ['Prune'])[0]

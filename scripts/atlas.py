@@ -45,7 +45,7 @@ def group(*names):
 
 def combine(ids):
     return trimesh.util.concatenate([source(k) for k in sorted(ids) if k in files])
-def bone_part(fid):
+def welded_part(fid):
     mesh=source(fid)
     mesh.merge_vertices()
     return mesh
@@ -66,9 +66,16 @@ def bake(name,mesh,num=0,smooth=0,ao=0,flow=False):
     bands=None
     tone=None
     if name == 'skull':
-        mesh,tone=bones.skull(parts,bone_part)
+        mesh,tone=bones.skull(parts,welded_part)
     elif name == 'skeleton':
-        mesh,tone=bones.skeleton(parts,bone_part)
+        mesh,tone=bones.skeleton(parts,welded_part)
+    elif name == 'ureter':
+        # OBJ normal seams split coincident vertices along both ducts and
+        # their calyces. Join each side before the first smoothing pass.
+        ducts=[welded_part(fid) for fid in sorted(mesh)]
+        if len(ducts)!=2 or any(not m.is_volume or m.euler_number!=2 for m in ducts):
+            raise ValueError("Expected two closed ureter surfaces")
+        mesh=trimesh.util.concatenate(ducts)
     elif name in ('bowel', 'colon'):
         mesh,bands=wall(name,mesh,source)
     elif isinstance(mesh,set): mesh=combine(mesh)

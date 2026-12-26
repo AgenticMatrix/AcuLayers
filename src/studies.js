@@ -276,5 +276,8 @@ export async function buildStudy(view, muscle, atlas, female = false, chest) {
   mesh.userData.bounds = g.boundingBox
   mesh.userData.pins = landmarks(female && view === 'muscle' ? 'femaleMuscle' : view, g.boundingBox, [g])
   if (!shared || !female) mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
+  // Keep the procedural relief in proportion to the small wall specimen.
+  // Its texture uses local coordinates but lighting gradients use millimetres.
+  if (key === 'ureterWall') mesh.material.defines.BUMP_SCALE = mesh.scale.x
   return mesh
 }

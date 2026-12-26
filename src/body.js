@@ -224,6 +224,17 @@ export class Body {
         (224 * this.height) / this.width,
         (266 * this.height) / Math.max(120, this.height - 186),
       )
+    } else if (this.meridianCourse || this.view === 'meridian-surface') {
+      // Fit the selected route or group without committing a new layer preset.
+      const { center, span, width, height, back } = this.courseFrame
+      this.desired = Math.max(
+        span,
+        (width * this.height) / this.width,
+        (height * this.height) / Math.max(145, this.height - 207),
+      )
+      this.target.copy(center)
+      this.target.y -= (24 * this.desired) / this.height
+      if (back) this.targetRotation.x = Math.PI
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
@@ -303,6 +314,9 @@ export class Body {
   }
   get located() {
     return this.view === 'local' && !this.state.focus && this.state.mode === 0
+  }
+  get meridianCourse() {
+    return this.view === 'meridian-course' && !this.state.focus && this.state.mode === 0
   }
   // Only expose a bed belonging to the selected in-body organ. The isolated
   // study, whole-body view and unrelated organs keep their own materials.
@@ -389,7 +403,11 @@ export class Body {
         let strength = layers[layer] / 100
         if (cycle || this.cast) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
-        else if (fadeOuter) {
+        else if (this.meridianCourse) {
+          // Reveal the relevant structures only while reviewing the internal
+          // course. Preserve the actual opacity, bronze and X-ray controls.
+          strength *= layer === 'shell' ? 0.21 : layer === 'bones' ? 0.14 : 0.055
+        } else if (fadeOuter) {
           const jaw = key === 'skull' && oral
           const fade = jaw ? 0.8 : layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
           strength *= this.tracingSupply ? fade * 0.6 : fade
@@ -446,8 +464,9 @@ export class Body {
       let alpha = 1
       if (cycle && id !== 'pulm') alpha -= 0.48 * (layers.capillaries / 100)
       if (!cycle && !detailed) {
-        if (this.located && id !== 'heart') alpha = pulmonary ? 0.74 : 0.12
-        if (['aorta', 'cava'].includes(id)) alpha = 0.56
+        if (this.meridianCourse) alpha = this.courseOrgans.includes('heart') ? 0.96 : 0.13
+        else if (this.located && id !== 'heart') alpha = pulmonary ? 0.74 : 0.12
+        if (!this.meridianCourse && ['aorta', 'cava'].includes(id)) alpha = 0.56
         if (id === 'heart' && bed) alpha = 0.76
         if (this.arterialFocus) alpha = 0.96
         else if (this.cast) alpha = 0.83
@@ -466,7 +485,7 @@ export class Body {
     if (this.study && focus && !cycle) {
       for (const m of Object.values(this.nodes)) m.visible = false
     }
-    this.assembly.detail(this.located ? id : null, () => {
+    this.assembly.detail(this.meridianCourse ? this.courseOrgans[0] : this.located ? id : null, () => {
       this.assembly.show(this)
       this.redraw()
     })
@@ -474,6 +493,7 @@ export class Body {
     this.halo.visible =
       !cycle &&
       !focus &&
+      !this.meridianCourse &&
       this.view !== 'face' &&
       id !== 'skeleton' &&
       !!lookup[id].point &&

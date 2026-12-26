@@ -4,6 +4,9 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { registerSurface, fitSurface, exposed, pointRotation } from './meridian-surface'
 import { chestVertex, moveChestPoint } from './organ-motion'
+import { lungCourse, drawCourse, makeCourse } from './course-view'
+import { lessons } from './meridian-courses'
+import { scales } from './meridian-study'
 import atlas from './meridians.json'
 const { points, channels } = atlas
 const colors = Object.fromEntries(channels.map((c) => [c.code, c.color]))
@@ -20,10 +23,10 @@ function createModel(registration, body) {
   const mask = new T.Mesh(skin, body.depthPasses.skin.material)
   group.add(mask)
   model.routes = new Map()
-  for (const c of channels) {
+  for (const c of [...channels, { code: 'wrist', color: '#ffcc70' }]) {
     const positions = []
-    for (const line of model.lines) {
-      if (line.channel !== c.code) continue
+    for (const line of c.code === 'wrist' ? model.branches : model.lines) {
+      if (line.channel && line.channel !== c.code) continue
       for (let i = 1; i < line.path.length; i++) {
         const a = line.path[i - 1],
           b = line.path[i]
@@ -53,7 +56,15 @@ function createModel(registration, body) {
     })
     model.routes.set(c.code, pair)
   }
-  return { group, mask, pins: model.pins, tree: model.tree, routes: model.routes, skin }
+  return {
+    group,
+    mask,
+    pins: model.pins,
+    references: model.references,
+    tree: model.tree,
+    routes: model.routes,
+    skin,
+  }
 }
 
 export class MeridianLayer {
@@ -85,13 +96,81 @@ export class MeridianLayer {
     this.labels = []
     this.replayStart = null
   }
-  filter(channel, point, side) {
+  filter(channel, point, side, angle, { site, route, comparison, scale, blind, reference }) {
     this.channel = channel
-    this.active = this.model.pins.find((p) => p.point === point && (!point.bilateral || p.side === side))
-    this.pins = this.model.pins.filter((p) => !channel || p.point.channel === channel)
+    this.blind = blind
+    const bilateral = point.sites ? !!point.sites[site][0] : point.bilateral
+    this.active = this.model.pins.find(
+      (p) => p.point === point && p.site === site && (!bilateral || p.side === side),
+    )
+    this.nearby = this.model.references
+      .filter((r) => !r.paired || r.side === side)
+      .sort(
+        (a, b) =>
+          a.position.distanceToSquared(this.active.position) -
+          b.position.distanceToSquared(this.active.position),
+      )
+      .slice(0, 3)
+    this.reference =
+      angle === 'anchor'
+        ? this.model.references.find((r) => r.name === reference && (!r.paired || r.side === side))
+        : null
+    const lesson = lessons[channel]
+    const spec =
+      route?.path || (angle === 'course' ? lesson?.path : angle === 'branch' ? lesson?.branch : null)
+    const course =
+      spec &&
+      (angle === 'course' && channel === 'LU'
+        ? lungCourse(this.body, this.active)
+        : makeCourse(this.body, this.model, spec, side))
+    const ruler =
+      angle === 'measure'
+        ? scales[scale]
+        : angle === 'local' && point.code === 'LU4' && !blind
+          ? scales[0]
+          : null
+    const selection = route?.points || comparison || (angle === 'measure' && ruler.codes)
+    this.pins = this.model.pins.filter((p) => {
+      if (selection)
+        return (
+          selection.includes(p.point.code) && (angle !== 'measure' || !p.point.bilateral || p.side === side)
+        )
+      return !channel || p.point.channel === channel || (angle === 'wrist' && p.point.code === 'LI1')
+    })
+    if (this.reference) this.pins = [this.active]
+    this.course = this.showLines && course
+    this.surface = angle === 'surface'
+    this.measuring = angle === 'measure'
+    this.ruler = ruler
+    if (course || this.surface || selection) {
+      const bounds = new T.Box3().setFromPoints(course?.path || this.pins.map((p) => p.position))
+      if (angle === 'course' && channel !== 'LU') {
+        const primary = this.body.bounds(lesson.organs[0])
+        for (const v of [primary.min, primary.max])
+          bounds.expandByPoint(vector(...this.body.landmark(v.toArray())))
+      }
+      const size = bounds.getSize(vector())
+      const back = route ? route.back : comparison ? this.active.normal.z < -0.5 : !selection && lesson?.back
+      this.body.courseFrame =
+        channel === 'LU' && !selection
+          ? {
+              center: vector(...this.body.landmark([0, this.surface ? 1090 : 1210, 20])),
+              span: this.surface ? 860 : 640,
+              width: this.surface ? 820 : 525,
+              height: this.surface ? 655 : 460,
+            }
+          : {
+              center: bounds.getCenter(vector()),
+              span: Math.max(225, size.y * 1.22),
+              width: Math.max(210, size.x * 1.14 + (course ? 185 : 105)),
+              height: Math.max(138, size.y + 56),
+              back,
+            }
+    }
     this.model.mask.visible = this.showLines && !this.body.state.layers.shell
     for (const [code, [outline, line]] of this.model.routes) {
-      outline.visible = line.visible = this.showLines && (!channel || code === channel)
+      const enabled = code === 'wrist' ? angle === 'wrist' : !channel || code === channel
+      outline.visible = line.visible = this.showLines && !selection && !this.reference && enabled
       line.material.linewidth = channel ? 2.7 : 1.8
       outline.material.linewidth = line.material.linewidth + 1.8
     }
@@ -118,12 +197,36 @@ export class MeridianLayer {
   locate() {
     const pin = this.active
     if (!pin) return
+    if (this.reference) {
+      const body = this.body
+      body.targetRotation.copy(pointRotation(this.model.tree, this.reference, body.angles.x, pin))
+      body.target.copy(pin.position).lerp(this.reference.position, 0.5)
+      body.desired =
+        Math.max(162, pin.position.distanceTo(this.reference.position) * 1.87) *
+        Math.max(1, body.height / body.width)
+      body.manual = true
+      return
+    }
     const body = this.body
     body.targetRotation.copy(pointRotation(this.model.tree, pin, body.angles.x))
     body.target.copy(pin.position)
+    // Keep both reference points of the six-division scale above the toolbar.
+    if (pin.point.code === 'LU4') body.target.y -= 41
     body.desired =
       ({ 头颈: 225, 手部: 225, 足部: 255, 上肢: 320, 下肢: 365 }[pin.point.region] || 425) *
       Math.max(1, (0.75 * body.height) / body.width)
+    body.manual = true
+  }
+  wrist() {
+    const { body, active } = this
+    const end = this.pins.find((p) => p.point.code === 'LI1' && p.side === active.side)
+    body.target.copy(active.position).lerp(end.position, 0.57)
+    body.targetRotation.set(-active.side * 0.61, -0.1)
+    body.desired = Math.max(
+      355,
+      (225 * body.height) / body.width,
+      (240 * body.height) / Math.max(150, body.height - 202),
+    )
     body.manual = true
   }
   retarget(prior) {
@@ -154,7 +257,14 @@ export class MeridianLayer {
     }
     return nearest
   }
+  candidates(x, y, pin) {
+    if (this.labels.some((l) => Math.abs(l.x - x) < l.w / 2 && Math.abs(l.y - y) < 15)) return [pin]
+    const hit = this.hits.find((h) => h.pin === pin)
+    if (!hit) return []
+    return this.hits.filter((h) => Math.hypot(h.x - hit.x, h.y - hit.y) < 5).map((h) => h.pin)
+  }
   draw(tags) {
+    if (this.blind) tags = false
     // Surface pins move with the torso even at a fixed camera angle.
     const { root, camera, chest } = this.body
     if (
@@ -185,13 +295,21 @@ export class MeridianLayer {
       if (Math.abs(pixel.x) > 1 || Math.abs(pixel.y) > 1 || !exposed(this.model.tree, pin, dir)) continue
       const x = ((1 + pixel.x) * w) / 2,
         y = ((1 - pixel.y) * h) / 2
-      const selected = pin === this.active
-      const color = selected ? '#ffdc8c' : colors[pin.point.channel]
-      const rank = selected ? 10 : pin.point.important ? 3 : 1
+      const selected = !this.blind && pin === this.active
+      const color = this.blind ? '#7ce4de' : selected ? '#ffdc8c' : colors[pin.point.channel]
+      const rank = selected
+        ? 10
+        : this.channel === 'LU' && pin.point.code === 'LI1'
+          ? 5
+          : pin.point.important
+            ? 3
+            : 1
       this.hits.push({ x, y, pin, selected, color, rank })
     }
     this.hits.sort((a, b) => b.rank - a.rank)
-    if (tags) {
+    if (this.course) drawCourse(ctx, this.body, this.course, tags, this.hits)
+    if (this.ruler && tags && this.showLines) this.drawRuler(ctx)
+    if (tags && !this.course) {
       ctx.font = '500 ' + (small ? 12 : 13) + 'px "PingFang SC",sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -201,22 +319,44 @@ export class MeridianLayer {
         const { x, y, pin, selected, color } = p
         const code = pin.point.code
         if (seen.has(code) || y < 48 || y > h - 52) continue
-        const text = pin.point.name + '  ' + code
+        // Split paired labels over the two sides. If a pin turns away from
+        // the camera, use its visible counterpart instead.
+        if (this.surface && !selected && pin.point.bilateral) {
+          const preferred = Number(code.slice(2)) % 2 ? this.active.side : -this.active.side
+          if (
+            pin.side !== preferred &&
+            this.hits.some((p) => p.pin.point === pin.point && p.pin.side === preferred)
+          )
+            continue
+        }
+        const text = small && this.surface ? pin.point.name : pin.point.name + '  ' + code
         const width = Math.ceil(ctx.measureText(text).width) + 18
         let sign = x < w / 2 ? -1 : 1
         if (Math.abs(w / 2 - x) < 14) sign = taken[0].length < taken[1].length ? -1 : 1
-        if ((sign < 0 ? x : w - x) < width + 25) sign = -sign
-        const tx = clamp(
-          w / 2 + sign * Math.max(Math.abs(x - w / 2) + width / 2 + 23, w * (small ? 0.345 : 0.333)),
-          width / 2 + 6,
-          w - width / 2 - 6,
-        )
+        const nearEdge = (sign < 0 ? x : w - x) < width + 25
+        if (nearEdge && !this.surface) sign = -sign
+        const offset =
+          nearEdge && this.surface
+            ? Math.max(width / 2 + 4, Math.abs(x - w / 2) - width / 2 - 26)
+            : Math.max(Math.abs(x - w / 2) + width / 2 + 23, w * (small ? 0.345 : 0.333))
+        const tx = clamp(w / 2 + sign * offset, width / 2 + 6, w - width / 2 - 6)
         const used = taken[sign === 1 ? 1 : 0]
-        const gap = small ? 42 : 48
-        const ty = [0, -1, 1, -2, 2]
+        const gap = this.surface ? 36 : small ? 42 : 48
+        const ty = (this.channel === 'LU' ? [0, -1, 1, -2, 2, -3, 3, -4, 4] : [0, -1, 1, -2, 2])
           .map((i) => y + i * gap * 0.52)
-          .find((t) => t > 65 && t < h - 74 && used.every((u) => Math.abs(t - u) >= gap))
-        if (ty === undefined || used.length >= (small ? 4 : 6) || Math.abs(tx - x) < width / 2 + 8) continue
+          .find(
+            (t) =>
+              t > 65 &&
+              t < h - 74 &&
+              used.every((u) => Math.abs(t - u) >= gap) &&
+              this.hits.every((p) => Math.abs(p.x - tx) > width / 2 + 8 || Math.abs(p.y - t) > 22),
+          )
+        if (
+          ty === undefined ||
+          used.length >= (small && !this.surface ? 4 : 6) ||
+          Math.abs(tx - x) < width / 2 + 8
+        )
+          continue
         seen.add(code)
         used.push(ty)
         this.labels.push({ x: tx, y: ty, w: width, pin })
@@ -225,7 +365,7 @@ export class MeridianLayer {
         ctx.globalAlpha = selected ? 0.95 : 0.62
         ctx.beginPath()
         ctx.moveTo(x, y)
-        const edge = tx - (sign * width) / 2
+        const edge = tx - (Math.sign(tx - x) * width) / 2
         ctx.lineTo(x + (edge - x) * 0.65, ty)
         ctx.lineTo(edge, ty)
         ctx.stroke()
@@ -240,6 +380,12 @@ export class MeridianLayer {
         ctx.fillStyle = selected ? color : '#e0edf9'
         ctx.fillText(text, tx, ty + 0.5)
       }
+    }
+    if (this.reference && tags && exposed(this.model.tree, this.reference, dir)) {
+      moveChestPoint(pixel.copy(this.reference.position), chest.value)
+        .applyMatrix4(root.matrixWorld)
+        .project(camera)
+      this.drawReference(ctx, ((1 + pixel.x) * w) / 2, ((1 - pixel.y) * h) / 2)
     }
     if (this.replayStart != null) this.drawGuide(ctx)
     for (let i = this.hits.length - 1; i >= 0; i--) {
@@ -260,6 +406,108 @@ export class MeridianLayer {
         ctx.stroke()
       }
     }
+  }
+  drawReference(ctx, x, y) {
+    if (x < 0 || x > this.width || y < 0 || y > this.height) return
+    ctx.save()
+    const text = this.reference.name
+    ctx.font = '600 13px "PingFang SC", sans-serif'
+    const half = ctx.measureText(text).width / 2 + 10
+    const first = this.labels[0]
+    const tx = first?.x < this.width / 2 ? this.width - half - 14 : half + 14
+    const ty = clamp(y + (y > this.height / 2 ? 43 : -43), 89, this.height - 106)
+    ctx.strokeStyle = '#75ffee'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(tx, ty)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(x - 9, y)
+    ctx.lineTo(x, y - 9)
+    ctx.lineTo(x + 9, y)
+    ctx.lineTo(x, y + 9)
+    ctx.closePath()
+    ctx.stroke()
+    ctx.fillStyle = '#0e353e'
+    ctx.beginPath()
+    ctx.roundRect(tx - half, ty - 15, 2 * half, 30, 8)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#75ffee'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, tx, ty)
+    this.labels.push({ x: tx, y: ty, w: half * 2, pin: this.active })
+    ctx.restore()
+  }
+  scaleRotation(side) {
+    // The opposite limb can occlude the medial ankle. Prefer an angle
+    // where both endpoints and as many intermediate marks as possible show.
+    let best = 0,
+      max = -1
+    for (let i = -15; i <= 15; i++) {
+      const yaw = (i / 10) * side
+      const dir = vector(-Math.sin(yaw), 0, Math.cos(yaw))
+      let score = -Math.abs(yaw) * 0.1
+      for (const pin of this.pins)
+        if (exposed(this.model.tree, pin, dir))
+          score += [this.ruler.a, this.ruler.b].includes(pin.point.code) ? 20 : 1
+      if (score > max) {
+        max = score
+        best = yaw
+      }
+    }
+    return best
+  }
+  drawRuler(ctx) {
+    const { a: start, b: end, count: units } = this.ruler
+    const find = (code) =>
+      this.hits.find(
+        ({ pin }) => pin.point.code === code && (this.measuring || pin.side === this.active.side),
+      )
+    const a = find(start),
+      b = find(end)
+    if (!a || !b) return
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    if (length < 90) return
+    ctx.save()
+    ctx.translate(a.x, a.y)
+    ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2)
+    const x = 20 * this.active.side
+    ctx.strokeStyle = '#ffdb8b'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, length)
+    for (let i = 0; i <= units; i++) {
+      const y = (i * length) / units
+      ctx.moveTo(x - (i % 5 === 0 || (units === 6 && i === 1) ? 7 : 4), y)
+      ctx.lineTo(x + (i % 5 === 0 || (units === 6 && i === 1) ? 7 : 4), y)
+    }
+    ctx.stroke()
+    ctx.font = '600 13px "PingFang SC",sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#102033'
+    ctx.fillStyle = '#ffdb8b'
+    const labels =
+      units === 6
+        ? [
+            [0.5, '1 寸'],
+            [3.5, '5 寸'],
+          ]
+        : [[units / 2, units + ' 寸']]
+    for (const [t, label] of labels) {
+      ctx.save()
+      ctx.translate(2.25 * x, (t * length) / units)
+      if (b.y < a.y) ctx.rotate(Math.PI)
+      ctx.strokeText(label, 0, 0)
+      ctx.fillText(label, 0, 0)
+      ctx.restore()
+    }
+    ctx.restore()
   }
   drawGuide(ctx) {
     const t = (performance.now() - this.replayStart) / 1000

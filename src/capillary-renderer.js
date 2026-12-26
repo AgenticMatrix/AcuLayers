@@ -9,6 +9,7 @@ export function includesBed(body, organ) {
   const { mode, id, focus, hidden, sex } = body.state
   if (focus || (sexFor(organ) && sexFor(organ) !== sex)) return false
   if (mode === 1) return organ === 'lung' ? id !== 'body' : id !== 'pulm'
+  if (body.meridianCourse && organ !== body.courseOrgans[0]) return false
   const key = { lung: 'lungL', ovary: 'ovary_l' }[organ] || organ
   return mode === 0 && !hidden.has(key) && (!body.located || organ === id)
 }
@@ -20,6 +21,7 @@ export function bedOverview(body) {
     (mode === 0 &&
       !focus &&
       !body.located &&
+      !body.meridianCourse &&
       body.view !== 'face' &&
       layers.vascular > 0 &&
       layers.organs < 20)

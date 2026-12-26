@@ -588,3 +588,339 @@ main.inspecting-points #right #acu-index {
     padding: 3px 5px;
   }
 }
+
+/* Meridian views share the anatomy stage and its camera. */
+main:not(.inspecting-points) #acu-course {
+  display: none;
+}
+#acu-course {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--gap) + 66px);
+  display: flex;
+  padding: 4px;
+  gap: 3px;
+  background: #091b2ff2;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+#acu-course button {
+  color: #bed0e3;
+  border-radius: 8px;
+  padding: 7px 13px;
+  font-size: 13px;
+}
+#acu-course button:hover {
+  background: #18324e;
+}
+#acu-course button[aria-pressed='true'] {
+  background: #16454f;
+  color: var(--aqua);
+}
+#acu-course :is([data-course='course'], [data-course='wrist'])[aria-pressed='true'] {
+  background: #463827;
+  color: #ffda90;
+}
+#acu-caption {
+  z-index: 1;
+}
+.acu-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #c5d5e8;
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+.acu-key i {
+  width: 21px;
+  border-top: 2px solid #ffcf79;
+}
+.acu-key .dashed {
+  border-top-style: dashed;
+}
+.acu-key i + i {
+  margin-left: 10px;
+  border-color: var(--c);
+}
+@media (max-width: 850px), (max-height: 540px) {
+  #acu-course {
+    bottom: 64px;
+  }
+  #acu-course button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
+/* Meridian catalogue and study actions share the body viewport. */
+main:not(.inspecting-points) :is(#acu-nav, #acu-studybar, #acu-candidates) {
+  display: none;
+}
+#acu-nav {
+  display: flex;
+  margin: 0 12px 7px;
+  border-bottom: 1px solid var(--border);
+}
+#acu-nav button {
+  flex: 1;
+  font-size: 13px;
+  padding: 6px 0 9px;
+  color: #a4b9d3;
+  border-bottom: 2px solid transparent;
+}
+#acu-nav button[aria-pressed='true'] {
+  color: var(--aqua);
+  border-color: currentColor;
+}
+#acu-study {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  font-size: 13px;
+  scrollbar-width: thin;
+}
+#acu-study p,
+#acu-guide > p {
+  color: #a7bdd4;
+  font-size: 12px;
+  line-height: 1.7;
+}
+#acu-index .acu-references h3,
+#list .acu-sub {
+  font-size: 13px;
+  color: #b8cee7;
+  font-weight: 600;
+  margin: 13px 0 8px;
+}
+#list .acu-sub {
+  color: #8ca9c6;
+  margin: 9px 8px 4px;
+  letter-spacing: 0.05em;
+}
+#list .acu-option,
+#acu-study .acu-option,
+.acu-hours button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  flex: none;
+  min-height: 38px;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #d9e8f8;
+  gap: 6px;
+}
+.acu-option small,
+.acu-hours small {
+  font-size: 11px;
+  color: var(--gray);
+}
+.acu-hours {
+  font-size: 13px;
+  color: #d4c195;
+  padding: 8px;
+  cursor: pointer;
+}
+#list .acu-option:is(:hover, [aria-pressed='true']),
+.acu-hours button:hover,
+#acu-study .acu-option {
+  color: var(--aqua);
+  background: #174a5277;
+}
+.acu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#list .acu-chips {
+  margin: 4px 6px;
+}
+.acu-chips button,
+.acu-references select,
+.acu-site select,
+#acu-studybar button,
+#acu-candidates button {
+  border-radius: 7px;
+  background: #0e2239;
+  border: 1px solid #7495bd4a;
+  color: #c8d9ec;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.acu-chips button:is(:hover, [aria-pressed='true']),
+#acu-studybar button:hover,
+#acu-candidates button:hover {
+  color: var(--aqua);
+  background: #143e47;
+  border-color: #34d8c288;
+}
+.acu-site {
+  font-size: 13px;
+  color: #b6cde5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.acu-warning {
+  display: block;
+  color: #ffce82;
+  font-weight: 500;
+  font-size: 12px;
+}
+.acu-chips.acu-tools {
+  margin-top: 11px;
+  gap: 4px;
+}
+.acu-tools button {
+  flex: auto;
+  padding: 5px 3px;
+}
+#list .acu-chips button {
+  flex: auto;
+}
+#list .acu-chips button[data-act] {
+  color: var(--aqua);
+  background: #193f4b;
+  font-size: 13px;
+}
+.acu-references select {
+  width: 100%;
+  font-size: 13px;
+}
+#acu-study .acu-option {
+  margin: 8px 0;
+}
+#acu-study .acu-option small {
+  color: inherit;
+}
+#acu-index [data-pane] {
+  padding-inline: 8px;
+}
+#acu-info h2:has(small) {
+  flex-wrap: wrap;
+}
+#acu-info .heading {
+  gap: 6px;
+}
+#acu-info .switch {
+  flex: none;
+}
+#acu-info h2 small {
+  letter-spacing: 0;
+}
+#acu-course [data-course='branch'][aria-pressed='true'] {
+  color: #ffda90;
+  background: #463827;
+}
+#acu-candidates,
+#acu-studybar {
+  z-index: 5;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: max-content;
+  max-width: 94%;
+  padding: 10px 14px;
+  background: #0a1d32f5;
+  font-size: 13px;
+}
+#acu-candidates {
+  top: 22%;
+  flex-wrap: wrap;
+  max-width: min(92%, 340px);
+  max-height: 55%;
+  overflow: auto;
+}
+#acu-candidates span {
+  width: 100%;
+  text-align: center;
+  color: #b3c8df;
+}
+#acu-studybar div {
+  display: grid;
+  max-width: 430px;
+  gap: 3px;
+  padding-right: 8px;
+}
+#acu-studybar button {
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--aqua);
+  min-height: 34px;
+}
+#acu-studybar strong {
+  font-size: 16px;
+}
+#acu-studybar small {
+  font-size: 12px;
+  color: var(--aqua);
+}
+#acu-studybar span {
+  color: #b4cbe3;
+}
+main.acu-immersive {
+  --stage-l: 0px;
+  --stage-r: 0px;
+}
+main.acu-immersive
+  :is(#catalogue, #right, #body-views, #mobile-card, #open-list, #acu-course, #tools, #capillary-toggle) {
+  display: none !important;
+}
+@media (min-width: 851px) and (max-width: 1120px) {
+  #acu-index [data-pane] {
+    padding-inline: 5px;
+  }
+  #acu-info h2 small {
+    font-size: 12px;
+  }
+  #list [data-acu-point] {
+    padding-inline: 4px;
+    gap: 5px;
+  }
+  #acu-info p {
+    line-height: 1.6;
+    margin: 10px 0;
+  }
+}
+@media (max-width: 600px) {
+  #acu-studybar {
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+  #acu-studybar div {
+    width: 100%;
+    padding: 0;
+    text-align: center;
+  }
+  #acu-studybar span {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}
+
+@media (min-width: 851px) and (max-width: 1230px) {
+  main.has-meridians #catalogue > .heading {
+    margin-inline: 9px 6px;
+  }
+  main.has-meridians #catalogue h2 {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  main.has-meridians #cat-icon {
+    display: none;
+  }
+  main.has-meridians #change-catalogue {
+    padding-inline: 4px;
+    margin-right: 2px;
+  }
+}

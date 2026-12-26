@@ -12,11 +12,13 @@ const targets = {
   LU: {
     1: [114, 1355, 71],
     2: [105, 1384, 60],
-    3: [173, 1259, 6],
-    5: [193, 1094, 1],
-    6: [224, 991, 27],
-    7: [259, 948, 25],
-    8: [266, 924, 28],
+    // Standing model, palm forward. The anterior axillary fold is near
+    // y=1304, the elbow crease near y=1097 (nine proportional units).
+    3: [213, 1235, 13],
+    5: [231, 1097, 8],
+    6: [247, 1018, 22],
+    7: [269, 931, 22],
+    8: [267, 923, 28],
     9: [271, 907, 32],
     10: [287, 852, 56],
     11: [331, 799, 79],
@@ -95,8 +97,8 @@ const targets = {
     21: [45, 1084, -102],
     23: [44, 1012, -100],
     25: [43, 948, -124],
-    28: [44, 883, -142],
-    32: [26, 905, -138],
+    28: [44, 890, -142],
+    32: [26, 890, -138],
     36: [77, 792, -112],
     37: [82, 656, -97],
     40: [78, 486, -87],
@@ -195,7 +197,7 @@ const channels = source.channels.map(({ code, name, route, color, locatingRule }
 })
 const { cunReference } = source
 assert(cunReference.length)
-channels.push({ code: 'EX', name: '经外奇穴', color: '#e6a8b2', route: '独立穴位，不连成经脉' })
+channels.push({ code: 'EX', name: '经外奇穴', color: '#e6a8b2', route: '国标奇穴 51 条 · 补充 6 条' })
 const points = []
 for (const c of channels) {
   for (const p of source.acupoints.filter((p) => p.channel === c.code).sort((a, b) => a.order - b.order)) {
@@ -225,6 +227,111 @@ for (const c of channels) {
 }
 assert.equal(points.length, source.counts.catalogTotal)
 assert.equal(points.filter((p) => p.pos).length, source.counts.modeled3D)
+// Local atlas additions survive re-import. GB/T 12346-2021 §5.1.3–5.1.5.
+const tianfu = points.find((p) => p.code === 'LU3')
+tianfu.location = '上臂前外侧，沿肱二头肌靠拇指的一缘。'
+tianfu.locating.locate = '沿肱二头肌桡侧缘，从腋前纹头水平向下量 3 骨度分寸。'
+Object.assign(
+  points.find((p) => p.code === 'LU4'),
+  {
+    pinyin: 'Xiábái',
+    region: '上肢',
+    bilateral: true,
+    important: false,
+    location: '上臂前外侧，天府下方 1 寸，靠近肱二头肌桡侧缘。',
+    pos: [216, 1212, 11],
+    locating: {
+      posture: '上臂放松，掌心向前',
+      locate: '沿肱二头肌靠拇指的一侧，从腋前纹头水平向肘部量 4 骨度分寸。',
+      reference: 'GB/T 12346—2021 第 5.1.4 条',
+      guideFormula: '邻穴 · 天府 ── 向尺泽方向 1 寸 ── 侠白',
+    },
+  },
+)
+// The register contains public names, readings and clause identifiers, followed
+// by our own model-space targets and short landmark notes. A dash keeps the
+// existing GuanXue-based registration. No external model is needed at runtime.
+const register = readFileSync(new URL('./point-register.tsv', import.meta.url), 'utf8')
+  .trim()
+  .split('\n')
+const legacy = new Map(points.map((p) => [p.code, p]))
+const aliases = {
+  'GV24+': ['EX-HN3'],
+  TE11: ['清冷渊'],
+  'EX-HN12': ['EX-HN13', '金津', '玉液'],
+  'EX-B3': ['胰俞'],
+  'EX-B2': ['华佗夹脊'],
+  'EX-UE7': ['腰痛穴'],
+  'EXT-4-1': ['肩内陵'],
+  'EX-LE7': ['阑尾穴'],
+  'EX-LE6': ['胆囊穴'],
+  GV26: ['人中'],
+  GV14: ['百劳'],
+  ST36: ['下陵'],
+}
+const posture = {
+  头颈: '头颈保持自然，转动模型对照标志',
+  背部: '背向观察，双肩放松',
+  躯干: '自然站立，对照躯干中线',
+  上肢: '放松上臂，观察肘腕横纹',
+  手部: '手指自然分开，对照掌背与指根',
+  下肢: '双膝放松，对照膝踝骨缘',
+  足部: '踝关节放松，对照足缘和足趾',
+}
+function area([x, y, z], channel) {
+  if (y > 1437) return '头颈'
+  if (y < 120) return '足部'
+  if (x > 192 && y < 914) return '手部'
+  if ((x >= 165 && y < 1400) || (['LU', 'LI', 'HT', 'SI', 'PC', 'TE'].includes(channel) && y < 1210))
+    return '上肢'
+  if (y < 825 && x > 17) return '下肢'
+  return z < -65 ? '背部' : '躯干'
+}
+const projections = new Set(['GV28', 'EX-HN9', 'EX-HN10', 'EX-HN11', 'EX-HN12', 'CV1', 'GV1'])
+const catalog = register.map((line) => {
+  const [code, name, pinyin, clause, xyz, caption] = line.split('\t')
+  const old = legacy.get(code === 'GV24+' ? 'EX-HN3' : code)
+  const channel = clause.startsWith('5.') ? code.slice(0, 2) : 'EX'
+  const sites = xyz === '-' ? [old.pos] : xyz.split(';').map((s) => s.split(',').map(Number))
+  const pos = sites[0]
+  assert(
+    sites.every((v) => v.length === 3 && v.every(Number.isFinite)),
+    code,
+  )
+  const region = old?.region || area(pos, channel)
+  if (code === 'GV24+') {
+    old.specialTag = undefined
+    old.locating.guideFormula = '眉间 · 左右眉头连线的中点 ── 印堂'
+  }
+  const location = old?.location || caption + '。'
+  const locating = old?.locating || {
+    posture: posture[region],
+    locate: location,
+    guideFormula: name + ' · ' + caption,
+  }
+  return {
+    code,
+    name,
+    channel,
+    pinyin,
+    clause,
+    aliases: aliases[code],
+    region,
+    bilateral: pos[0] !== 0,
+    important: old?.important || false,
+    location,
+    pos,
+    sites: sites.length > 1 ? sites : undefined,
+    projection: projections.has(code) || undefined,
+    specialTag: old?.specialTag,
+    locating,
+  }
+})
+assert.equal(catalog.length, 419)
+assert.equal(new Set(catalog.map((p) => p.code)).size, 419)
+assert.equal(catalog.filter((p) => p.locating.renji).length, 152)
+assert.equal(catalog.filter((p) => p.channel === 'EX').length, 57)
+
 const rows = (xs) => xs.map((x) => '    ' + JSON.stringify(x)).join(',\n')
 writeFileSync(
   'src/meridians.json',
@@ -233,6 +340,6 @@ writeFileSync(
     '\n  ],\n  "channels": [\n' +
     rows(channels) +
     '\n  ],\n  "points": [\n' +
-    rows(points) +
+    rows(catalog) +
     '\n  ]\n}\n',
 )

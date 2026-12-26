@@ -58,7 +58,24 @@ function updateDirectory() {
   main.classList.toggle('has-meridians', active)
   main.classList.toggle('inspecting-points', inspect)
   if (active) {
-    meridians ??= new Meridians(body, invalidate, hideDrawers, stopSpin)
+    meridians ??= new Meridians(
+      body,
+      invalidate,
+      hideDrawers,
+      stopSpin,
+      (id) => {
+        hideDrawers()
+        setBronze(false)
+        setXray('organs')
+        pointDirectory = false
+        choose(id)
+      },
+      (preset) => {
+        applyPreset(preset)
+        showLayerMenu(false)
+        hideDrawers()
+      },
+    )
     meridians.attach()
     const swap = $('#change-catalogue')
     swap.innerHTML = ic(inspect ? 'Heart' : 'Waypoints', 14) + (inspect ? '器官' : '经络')
@@ -823,6 +840,7 @@ function showLayerMenu(open) {
   if (open) layers()
 }
 function applyPreset(id, reset = false) {
+  if (meridians?.inLesson) meridians.releaseCamera()
   setPreset(id, reset)
   const wasWhole = wholeSystem(chosen[0])
   const isOuter = wholeSystem(id)
@@ -1159,7 +1177,7 @@ function bind() {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
       const specific = sexFor(chosen[0])
-      if (inspectingPoints() && meridians.angle === 'local') {
+      if (inspectingPoints() && ['local', 'wrist'].includes(meridians.angle)) {
         if (specific) chosen[0] = 'heart'
         body.state.sex = sex
         sync(false)
@@ -1210,6 +1228,7 @@ function bind() {
   on('#change-catalogue', () => {
     pointDirectory = !pointDirectory
     meridians.stop()
+    if (!pointDirectory && meridians.inLesson) meridians.releaseCamera()
     info()
     invalidate()
   })
@@ -1291,6 +1310,7 @@ function bind() {
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
     if (e.target.tagName === 'SELECT') return
+    if (e.key === 'Escape' && inspectingPoints() && meridians.immersive) return meridians.endStudy()
     if (e.key === 'Escape' && !$('#layer-menu').hidden) {
       showLayerMenu(false)
       $('#layers').focus()
@@ -1381,13 +1401,14 @@ function bind() {
     pointers.delete(e.pointerId)
     if (!moved && !focus && mode !== 1) {
       const { x, y } = local(e)
+      if (inspectingPoints() && meridians.interceptPick(x, y)) return
       const pin = hasMeridians() && meridians.view.pick(x, y)
       if (pin) {
         if (!pointDirectory) {
           pointDirectory = true
           updateDirectory()
         }
-        return meridians.choose(pin.point.code, pin.side)
+        return meridians.choose(pin.point.code, pin.side, false, pin.site)
       }
       const id = engine.pick(x, y)
       if (id) {
@@ -1497,7 +1518,8 @@ async function init() {
     }
     setXray(null)
     if (section === 'body' && ['full', 'torso', 'face'].includes(key)) {
-      const vascular = key !== 'face' && options.some((item) => ['vascular', 'cast', 'arteries'].includes(item))
+      const vascular =
+        key !== 'face' && options.some((item) => ['vascular', 'cast', 'arteries'].includes(item))
       const preset = matchPreset(body.state.layers)
       chosen[0] = key === 'face' ? 'skin' : vascular ? 'aorta' : 'heart'
       if (key === 'face') setPreset('skin')

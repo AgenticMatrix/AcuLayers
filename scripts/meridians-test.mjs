@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { loadGeometry } from '../src/atlas.js'
-import { femaleGeometry } from '../src/female.js'
+import { femaleGeometry, femaleLandmark } from '../src/female.js'
+import { lungCourse, makeCourse } from '../src/course-view.js'
+import { lessons, routes, categories, sets } from '../src/meridian-courses.js'
+import { lookup as anatomy } from '../src/data.js'
+import { scales, siteChoices, quizOrder } from '../src/meridian-study.js'
 import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
 
 const { points, channels, cunReference } = JSON.parse(readFileSync('src/meridians.json'))
@@ -13,13 +17,62 @@ assert.equal(cunReference.length, 8)
 assert.equal(points.filter((p) => p.locating?.caution).length, 16)
 for (const point of points) {
   assert.equal(Boolean(point.locating), Boolean(point.pos), point.code)
-  if (point.pos)
-    for (const field of ['posture', 'locate', 'renji', 'guideFormula'])
+  if (point.pos) {
+    for (const field of ['posture', 'locate', 'guideFormula'])
       assert(point.locating[field]?.trim(), point.code + ' ' + field)
+    if (point.code === 'LU4') assert.match(point.locating.reference, /12346.*5\.1\.4/)
+    assert(point.pinyin && point.clause && point.location)
+    if (point.sites) assert.deepEqual(point.pos, point.sites[0])
+  }
 }
-assert.equal(new Set(points.map((p) => p.code)).size, 363)
-assert.equal(modeled.length, 152)
-assert.equal(points.length - modeled.length, 211)
+assert.equal(new Set(points.map((p) => p.code)).size, 419)
+assert.equal(modeled.length, 419)
+assert.equal(new Set(points.map((p) => p.name)).size, 419)
+const projected = points.filter((p) => p.projection)
+assert.equal(projected.length, 7)
+assert.deepEqual(quizOrder(projected), [])
+assert.equal(new Set(quizOrder(points)).size, 10)
+const glabella = points.find((p) => p.code === 'GV24+')
+assert(glabella.aliases.includes('EX-HN3') && glabella.channel === 'GV')
+assert(!points.some((p) => p.code === 'EX-HN3'))
+for (const p of points.filter((p) => p.sites)) {
+  const count = p.sites.reduce((n, [x]) => n + (x ? 2 : 1), 0)
+  for (const side of [1, -1]) {
+    const html = siteChoices(p, p.sites.length - 1, side)
+    assert.equal(html.match(/<option/g)?.length, count, p.code)
+    assert.equal(html.match(/selected/g)?.length, 1, p.code)
+  }
+}
+assert.equal(points.filter((p) => p.locating.renji).length, 152)
+assert.equal(points.filter((p) => p.channel !== 'EX').length, 362)
+assert.equal(points.filter((p) => p.channel === 'EX' && p.clause !== '补充').length, 51)
+assert.equal(points.filter((p) => p.clause === '补充').length, 6)
+assert.equal(Object.keys(lessons).length, 14)
+assert.equal(new Set(routes.map((r) => r.key)).size, 23)
+const codes = new Set(points.map((p) => p.code))
+for (const l of Object.values(lessons)) for (const k of l.organs) assert(anatomy[k], k)
+for (const code of [
+  ...Object.keys(categories),
+  ...sets.flatMap((s) => s[1].split(' ')),
+  ...routes.flatMap((r) => r.points),
+  ...scales.flatMap((s) => s.codes),
+])
+  assert(codes.has(code), code)
+for (const [name, count] of [
+  ['络穴', 15],
+  ['八脉交会穴', 8],
+  ['原穴', 12],
+  ['郄穴', 16],
+  ['八会穴', 8],
+  ['背俞穴', 12],
+  ['募穴', 12],
+  ['下合穴', 6],
+])
+  assert.equal(Object.values(categories).filter((tags) => tags.includes(name)).length, count)
+assert.deepEqual(
+  modeled.filter((p) => p.channel === 'LU').map((p) => p.code),
+  Array.from({ length: 11 }, (_, i) => 'LU' + (i + 1)),
+)
 for (const c of channels)
   assert(
     modeled.some((p) => p.channel === c.code),
@@ -31,33 +84,74 @@ const original = skin.index.array.slice()
 const registration = registerSurface(skin, points)
 assert.deepEqual(skin.index.array, original)
 for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
-  const { tree, pins, lines } = fitSurface(registration, mesh)
-  const lookup = new Map(pins.map((pin) => [pin.point.code + '/' + pin.side, pin]))
-  assert.equal(lookup.size, 281)
-  assert.equal(lines.length, 252)
-  assert.equal(new Set(lines.map((l) => l.channel)).size, 14)
-  for (const p of modeled) {
-    for (const side of p.bilateral ? [1, -1] : [1]) {
-      const key = p.code + '/' + side
-      const pin = lookup.get(key)
-      assert(pin, key)
-      if (p.bilateral) assert(pin.position.x * side > 0, key)
-      assert(tree.closestPointToPoint(pin.position).distance < 0.001, key + ' detached')
-      const { x, y } = pointRotation(tree, pin, 4.5)
-      const rotation = new Quaternion().setFromEuler(new Euler(y, x, 0, 'YXZ'))
-      const direction = new Vector3(0, 0, 1).applyQuaternion(rotation.invert())
-      assert(Math.abs(x - 4.5) <= Math.PI, key + ' long turn')
-      assert(exposed(tree, pin, direction), key + ' blocked')
-    }
+  const { tree, pins, lines, branches, references } = fitSurface(registration, mesh)
+  const lookup = new Map(pins.filter((p) => !p.site).map((pin) => [pin.point.code + '/' + pin.side, pin]))
+  assert.equal(lookup.size, 778)
+  assert.equal(lines.length, 649)
+  assert.equal(branches.length, 2)
+  assert.equal(pins.length, 855)
+  for (const ref of references) {
+    assert(tree.closestPointToPoint(ref.position).distance < 0.001, ref.name)
+    const { x, y } = pointRotation(tree, ref, 0)
+    const q = new Quaternion().setFromEuler(new Euler(y, x, 0, 'YXZ'))
+    assert(exposed(tree, ref, new Vector3(0, 0, 1).applyQuaternion(q.invert())), ref.name)
   }
-  for (const { channel, from, to, side, path } of lines) {
+  assert.equal(new Set(pins.map((p) => [p.point.code, p.site, p.side].join('/'))).size, 855)
+  assert(!lines.some((l) => l.from === 'BL40' && l.to === 'BL41'))
+  assert(lines.some((l) => l.from === 'BL54' && l.to === 'BL40'))
+  for (const side of [1, -1]) {
+    for (const { a, b, count, offsets } of scales) {
+      const y = (code) => lookup.get(code + '/' + side)?.position.y
+      if (side === -1 && !lookup.get(a + '/1').point.bilateral) continue
+      for (const [code, unit] of Object.entries(offsets))
+        assert(Math.abs(((y(code) - y(a)) * count) / (y(b) - y(a)) - unit) < 0.03, code + ' ruler')
+    }
+    const pin = (n) => lookup.get('LU' + n + '/' + side)
+    const arm = pin(3).position.distanceTo(pin(5).position)
+    const offset = pin(3).position.distanceTo(pin(4).position)
+    assert(Math.abs(offset / arm - 1 / 6) < 0.01)
+    assert(pin(4).normal.x * side > 0 && pin(4).normal.z > 0.6)
+    const branch = branches.find((b) => b.side === side)
+    assert.equal(branch.from, 'LU7')
+    assert.equal(branch.to, 'LI1')
+    const body = { landmark: mesh === skin ? (xyz) => xyz : femaleLandmark }
+    for (const spec of [
+      ...Object.values(lessons).flatMap((l) => [l.path, l.branch]),
+      ...routes.map((r) => r.path),
+    ]) {
+      const course = makeCourse(body, { pins }, spec, side)
+      assert(
+        course.path.every((p) => p.toArray().every(Number.isFinite)),
+        spec,
+      )
+      assert(course.labels.length >= 2, spec)
+    }
+    const { path } = lungCourse(body, pin(1))
+    assert(path.at(-1).distanceTo(pin(1).position) < 0.001)
+    assert(path.every((p) => p.toArray().every(Number.isFinite)))
+    assert(path.some((p) => p.x * side > 60 && p.y > pin(3).position.y))
+  }
+  assert.equal(new Set(lines.map((l) => l.channel)).size, 14)
+  for (const pin of pins) {
+    const { point: p, side, site } = pin
+    const key = p.code + '/' + side + '/' + site
+    const anchor = p.sites?.[site] || p.pos
+    if (anchor[0]) assert(pin.position.x * side > 0, key)
+    assert(tree.closestPointToPoint(pin.position).distance < 0.001, key + ' detached')
+    const { x, y } = pointRotation(tree, pin, 4.5)
+    const rotation = new Quaternion().setFromEuler(new Euler(y, x, 0, 'YXZ'))
+    const direction = new Vector3(0, 0, 1).applyQuaternion(rotation.invert())
+    assert(Math.abs(x - 4.5) <= Math.PI, key + ' long turn')
+    assert(exposed(tree, pin, direction), key + ' blocked')
+  }
+  for (const { channel, from, to, side, path } of [...lines, ...branches]) {
     assert.notEqual(channel, 'EX')
     for (const [code, end] of [
       [from, path[0]],
       [to, path.at(-1)],
     ]) {
       const pin = lookup.get(code + '/' + side)
-      assert.equal(pin.point.channel, channel)
+      if (channel) assert.equal(pin.point.channel, channel)
       assert(pin.position.distanceTo(end) < 1.3, code + ' disconnected')
     }
     assert(
@@ -74,6 +168,8 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
     pins.length,
     'surface markers and',
     lines.length,
-    'meridian connections verified.',
+    'meridian connections and',
+    branches.length,
+    'wrist branches verified.',
   )
 }

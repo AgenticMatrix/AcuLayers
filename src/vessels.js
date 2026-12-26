@@ -432,6 +432,7 @@ export class Vasculature {
         else if (['arm', 'neck'].includes(main)) alpha = 0.17
         else alpha = 0.063
       } else if (!layers.vascular || (['aorta', 'cava'].includes(main) && hidden.has(main))) alpha = 0
+      else if (body.meridianCourse) alpha = lung(type) && body.courseOrgans.includes('lung') ? 0.65 : 0.075
       else if (local) {
         // Keep the arch and brachiocephalic veins from masking the narrow
         // oesophagus or bronchial forks. Supply mode retains their full route.

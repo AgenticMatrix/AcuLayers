@@ -113,6 +113,7 @@ const alias = { kidney: 'kidneys', stomach: 'stomachShell', ovary: 'uterus' }
 const organIds = { kidneys: 'kidney', stomachShell: 'stomach', tongueMuscles: 'tongue' }
 const radians = T.MathUtils.degToRad
 
+const courseContext = { lung: 1, trachea: 1, diaphragm: 0.48, stomach: 0.87, colon: 0.58 }
 // The selected specimen (including the airways on the combined lung mesh)
 // uses the organ slider directly. Keep its neighbours for orientation.
 const neighbours = {
@@ -365,7 +366,7 @@ export class Assembly {
       if (useFull) for (const m of list) m.visible = false
       for (const m of group) {
         const name = m.name
-        const on = name === id
+        const on = name === (body.meridianCourse ? body.courseOrgans[0] : id)
         const highlight = on || (gastroesophageal && (name === 'food' || name === 'stomach'))
         const gender = sexFor(name)
         m.visible =
@@ -389,7 +390,9 @@ export class Assembly {
         if (cycle) {
           alpha = name === 'lung' ? (id === 'pulm' ? 0.215 : 0.105) : id === 'pulm' ? 0.021 : 0.063
         } else {
-          if (selected) {
+          if (body.meridianCourse) {
+            alpha = body.courseOrgans.includes(name) ? (on ? 1 : (courseContext[name] ?? 0.78)) : 0.045
+          } else if (selected) {
             const context = body.tracingSupply ? 0.057 : 0.095
             alpha = on ? 1 : neighbours[id]?.[name] ?? context
           } else if (body.arterialFocus) alpha = 0.18

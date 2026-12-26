@@ -1,3 +1,17 @@
+import { lookup } from './data'
+import { lessons, extraordinary, collaterals, routes, sets, categories, order } from './meridian-courses'
+import {
+  scales,
+  scaleFor,
+  sourceFor,
+  passageFor,
+  readSet,
+  saveSet,
+  collectionLabels,
+  layers,
+  quizOrder,
+  siteChoices,
+} from './meridian-study'
 import { $, ic } from './ui'
 import atlas from './meridians.json'
 import { guideContent } from './meridian-guide'
@@ -5,12 +19,11 @@ import { MeridianLayer } from './meridian-view'
 import './meridians.css'
 
 const { points, channels } = atlas
-const modeledCount = points.filter((p) => p.pos).length
 const byCode = new Map(points.map((p) => [p.code, p]))
 const groups = new Map(
   channels.map((c) => {
     const entries = points.filter((p) => p.channel === c.code)
-    return [c.code, { ...c, entries, modeled: entries.filter((p) => p.pos) }]
+    return [c.code, { ...c, entries }]
   }),
 )
 const norm = (s) =>
@@ -19,10 +32,10 @@ const norm = (s) =>
     .replace(/[\u0300-\u036f\s-]/g, '')
     .toLowerCase()
 const pointRow = (p, active = false) => `<button data-acu-point="${p.code}" aria-pressed="${active}">
- <b>${p.code}</b><span>${p.name}</span><small>${p.pos ? p.region : '仅目录'}</small></button>`
+ <b>${p.code}</b><span>${p.name}</span><small>${p.region}</small></button>`
 
 export class Meridians {
-  constructor(body, refresh, close, stopSpin) {
+  constructor(body, refresh, close, stopSpin, inspectOrgan, inspectLayer) {
     this.body = body
     this.refresh = refresh
     this.close = close
@@ -30,16 +43,23 @@ export class Meridians {
     this.view = new MeridianLayer(body, $('#acu-overlay'))
     this.point = byCode.get('CV17')
     this.side = 1
+    this.tab = 'main'
+    this.site = 0
     this.angle = 'body'
+    for (const k of Object.keys(collectionLabels)) this[k] = readSet(k, byCode)
     this.all = true
-    $('#acu-summary span').innerHTML = '三维穴位 <b>' + modeledCount + '</b> / ' + points.length
+    $('#acu-summary span').innerHTML = '三维穴位 <b>' + points.length + '</b> 个'
     $('#search').addEventListener('focus', () => this.stop())
     new ResizeObserver(() => this.centerEntry()).observe($('#acu-index'))
     $('#acu-lines').onclick = (e) => {
       this.view.showLines = !this.view.showLines
       e.currentTarget.setAttribute('aria-pressed', this.view.showLines)
-      this.view.filter(this.all ? null : this.point.channel, this.point, this.side)
+      this.filter()
       this.refresh()
+    }
+    $('#acu-course').onclick = (e) => {
+      const angle = e.target.closest('button')?.dataset.course
+      if (angle) this.setAngle(angle)
     }
     $('#acu-views').onclick = (e) => {
       const value = e.target.closest('button')?.dataset.acuView
@@ -48,243 +68,725 @@ export class Meridians {
         this.close()
       }
     }
-    $('#acu-info').onclick = (e) => {
-      const b = e.target.closest('button')
-      if (!b) return
-      if (b.dataset.side) this.side = Number(b.dataset.side)
-      if (b.dataset.step) return this.advance(Number(b.dataset.step))
-      this.toggleFocus(!!b.dataset.side)
-    }
-    $('#acu-index').onclick = (e) => {
-      const b = e.target.closest('button')
-      if (!b) return
-      if (b.dataset.pane) return this.showPane(b.dataset.pane)
-      if (b.id === 'acu-jump') {
-        $('.acu-chain').scrollIntoView({ block: 'center' })
-        $('.acu-neighbors [aria-pressed=true]').focus({ preventScroll: true })
-        return
+    for (const id of ['#acu-nav', '#acu-info', '#acu-index', '#acu-studybar', '#list'])
+      $(id).addEventListener('click', (e) => {
+        const b = e.target.closest('button')
+        if (!b) return
+        const d = b.dataset
+        if (d.section) return this.section(d.section)
+        if (d.reference) {
+          this.reference = d.reference
+          this.setAngle(
+            this.angle === 'anchor' && this.view.reference?.name === this.reference ? 'local' : 'anchor',
+          )
+          this.close()
+          return
+        }
+        if (d.set != null) return this.comparePoints(Number(d.set))
+        if (d.route) return this.showRoute(routes.find((r) => r.key === d.route))
+        if (d.collection) {
+          this.collection = d.collection
+          this.search()
+          $('#list').scrollTop = 0
+          return
+        }
+        if (d.act) {
+          switch (d.act) {
+            case 'stars':
+              return this.toggleSet('stars')
+            case 'add':
+              return this.toggleSet('compare')
+            case 'compare':
+              return this.comparePoints()
+            case 'leave':
+              return this.choose(this.point.code)
+            case 'measure':
+              if (this.angle === 'measure') return this.choose(this.point.code)
+              this.scale = Number($('#acu-scale').value)
+              this.setAngle('measure')
+              return this.close()
+            case 'quiz':
+              return this.startStudy(true)
+            case 'immerse':
+              return this.startStudy(false)
+            case 'play':
+              return this.tour()
+            case 'exit':
+              return this.endStudy()
+            case 'reveal':
+              return this.answer(false)
+            case 'next': {
+              const q = this.quiz
+              if (++q.index === q.items.length) return this.endStudy()
+              q.result = null
+              return this.choose(q.items[q.index].code)
+            }
+          }
+        }
+        if (id === '#list') return
+        if (d.organ) return inspectOrgan(d.organ)
+        if (d.anatomy) {
+          if (this.angle !== 'local') this.choose(this.point.code, this.side, false, this.site)
+          this.showPane('study')
+          return inspectLayer(d.anatomy)
+        }
+        if (d.side) {
+          this.side = Number(d.side)
+          this.setAngle(this.inLesson ? this.angle : 'local')
+          this.close()
+          return
+        }
+        if (d.step) return this.advance(Number(d.step))
+        if (b.id === 'acu-locate') return this.toggleFocus()
+        if (b.dataset.pane) return this.showPane(b.dataset.pane)
+        if (b.id === 'acu-jump') {
+          $('.acu-chain').scrollIntoView({ block: 'center' })
+          $('.acu-neighbors [aria-pressed=true]').focus({ preventScroll: true })
+          return
+        }
+        if (b.id === 'acu-replay') {
+          this.setAngle('local')
+          this.close()
+          const caption = $('#acu-caption')
+          caption.textContent = this.point.locating.guideFormula
+          this.caption = caption.animate(
+            [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }],
+            5000,
+          )
+          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.view.replay()
+          return
+        }
+        if (b.dataset.neighbor || b.dataset.nearby) {
+          const items = this.group.entries
+          const code = b.dataset.nearby || items[items.indexOf(this.point) + Number(b.dataset.neighbor)]?.code
+          if (code) this.choose(code)
+          return
+        }
+        if (b.dataset.acuPoint) this.choose(b.dataset.acuPoint)
+        if (b.id === 'acu-tour') this.tour()
+      })
+    $('#acu-info').onchange = (e) => {
+      if (e.target.id === 'acu-site') {
+        const index = Number(e.target.value),
+          n = this.point.sites.length
+        this.choose(this.point.code, index < n ? 1 : -1, false, index % n)
       }
-      if (b.id === 'acu-replay') {
-        this.setAngle('local')
+    }
+    $('#acu-index').onchange = (e) => {
+      if (e.target.id === 'acu-scale') {
+        this.scale = Number(e.target.value)
+        this.setAngle('measure')
         this.close()
-        const caption = $('#acu-caption')
-        caption.textContent = this.point.locating.guideFormula
-        this.caption = caption.animate(
-          [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }],
-          5000,
-        )
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.view.replay()
-        return
       }
-      if (b.dataset.neighbor || b.dataset.nearby) {
-        const items = this.point.pos ? this.group.modeled : this.group.entries
-        const code = b.dataset.nearby || items[items.indexOf(this.point) + Number(b.dataset.neighbor)]?.code
-        if (code) this.choose(code)
-        return
-      }
-      if (b.dataset.acuPoint) this.choose(b.dataset.acuPoint)
-      if (b.id === 'acu-tour') this.tour()
     }
+  }
+  section(name) {
+    this.stop()
+    this.tab = name
+    this.collection = null
+    $('#search').value = ''
+    this.search()
+    $('#list').scrollTop = 0
+  }
+  save(kind) {
+    if (!saveSet(kind, this[kind])) this.storageWarning = true
+  }
+  toggleSet(kind) {
+    const set = this[kind]
+    const code = this.point.code
+    if (set.has(code)) set.delete(code)
+    else set.add(code)
+    this.save(kind)
+    if (this.comparison && kind === 'compare') return this.comparePoints()
+    this.render(this.pane)
+  }
+  comparePoints(index) {
+    const preset = sets[index]
+    const codes = preset ? preset[1].split(' ') : [...this.compare]
+    if (!codes.length) return this.choose(this.point.code)
+    this.bundle = preset
+      ? { title: preset[0], note: preset[2], id: 'set-' + index }
+      : {
+          title: '多穴对照',
+          note: '对照选中穴位在身体上的分布。旋转模型可观察另一面。',
+          id: 'pins-' + codes.join(','),
+        }
+    this.bundle.codes = codes
+    this.point = byCode.get(codes[0])
+    this.site = 0
+    this.setAngle('compare')
+    this.close()
+  }
+  showRoute(route) {
+    this.special = route
+    this.tab = route.key.startsWith('luo-') ? 'luo' : 'extra'
+    this.point = byCode.get(route.points[0])
+    this.site = 0
+    this.setAngle('route')
+    this.close()
+  }
+  interceptPick(x, y) {
+    const pin = this.view.pick(x, y)
+    const popup = $('#acu-candidates')
+    popup.hidden = true
+    const candidates = pin ? this.view.candidates(x, y, pin) : []
+    if (this.quiz) {
+      if (pin && !this.quiz.result) {
+        const match = candidates.find((c) => c.point === this.point)
+        this.answer(!!match, match || pin)
+      }
+      return true
+    }
+    if (candidates.length > 1) {
+      popup.innerHTML =
+        '<span>此处有多个标记</span>' +
+        candidates
+          .map(
+            (p, i) =>
+              `<button data-pick="${i}">${p.point.name} ${p.point.code}${p.point.sites ? ' · ' + (p.site + 1) : ''}</button>`,
+          )
+          .join('') +
+        '<button data-pick="-1">取消</button>'
+      popup.hidden = false
+      popup.onclick = (e) => {
+        const b = e.target.closest('button')
+        if (!b) return
+        popup.hidden = true
+        const match = candidates[b.dataset.pick]
+        if (match) this.choose(match.point.code, match.side, false, match.site)
+      }
+      return true
+    }
+    return this.immersive && !pin
+  }
+  startStudy(test) {
+    this.stop()
+    const pool = this.collection ? this.collectionPoints() : this.all ? points : this.items
+    if (test) {
+      const items = quizOrder(pool)
+      if (!items.length) {
+        $('#list').insertAdjacentHTML('afterbegin', '<p class="empty">投影条目不参加寻穴测验</p>')
+        return
+      }
+      this.quiz = { items, index: 0, score: 0 }
+      this.playlist = items
+    } else this.playlist = pool
+    this.close()
+    this.immersive = true
+    $('main').classList.add('acu-immersive')
+    $('#acu-studybar').hidden = false
+    this.choose(
+      (test ? this.quiz.items[0] : pool.includes(this.point) ? this.point : pool[0] || this.point).code,
+    )
+  }
+  endStudy(release = false) {
+    this.stop()
+    this.immersive = false
+    this.quiz = null
+    this.playlist = null
+    $('main').classList.remove('acu-immersive')
+    $('#acu-studybar').hidden = true
+    $('#acu-studybar').replaceChildren()
+    if (!release) this.choose(this.point.code)
+  }
+  answer(correct, pin) {
+    const q = this.quiz
+    if (correct) {
+      q.score++
+      this.mistakes.delete(this.point.code)
+      q.result = '答对了'
+      this.side = pin.side
+      this.site = pin.site
+    } else {
+      q.result = pin ? '选到了' + pin.point.name : '已揭示答案'
+      this.mistakes.add(this.point.code)
+    }
+    this.save('mistakes')
+    this.apply()
+  }
+  studyBar() {
+    if (!this.immersive) return
+    const q = this.quiz,
+      p = this.point
+    const exit = '<button data-act="exit">退出</button>'
+    const bar = $('#acu-studybar')
+    if (q) {
+      bar.innerHTML = `<div aria-live="polite"><small>寻穴测验 · ${q.index + 1} / ${q.items.length}　答对 ${q.score}</small>
+        <strong>${q.result ? q.result + ' · ' + p.name : '请点选 ' + p.name + ' ' + p.code}</strong>
+        <span>${q.result ? p.location : '可旋转、缩放，左右同名穴均可'}</span></div>
+        <button data-act="${q.result ? 'next' : 'reveal'}">${q.result ? (q.index + 1 === q.items.length ? '完成' : '下一题') : '看答案'}</button>${exit}`
+    } else {
+      bar.innerHTML = `<div><small>${this.group.name}　${this.items.indexOf(p) + 1} / ${this.items.length}</small><strong>${p.name} · ${p.code}</strong><span>${p.location}</span></div>
+      <button data-step="-1" aria-label="上一穴">‹</button><button data-act="play">${this.timer ? '暂停' : '播放'}</button><button data-step="1" aria-label="下一穴">›</button>${exit}`
+    }
+  }
+  collectionPoints() {
+    const k = this.collection
+    return collectionLabels[k]
+      ? [...this[k]].map((code) => byCode.get(code))
+      : points.filter((p) => categories[p.code]?.includes(k))
+  }
+  studyMenu() {
+    const button = (id, label, small = '') =>
+      `<button class="acu-option" data-collection="${id}">${label}<small>${small}</small></button>`
+    const actions = `<div class="acu-chips"><button id="acu-quiz" data-act="quiz">寻穴测验</button><button data-act="immerse">沉浸巡览</button></div>`
+    if (this.collection) {
+      const items = this.collectionPoints()
+      return (
+        `<button class="acu-option" data-section="study">‹ 研习 / ${collectionLabels[this.collection] || this.collection}<small>${items.length} 穴</small></button>` +
+        (items.length
+          ? actions +
+            (this.collection === 'compare'
+              ? '<button data-act="compare" class="acu-option">同屏对照</button>'
+              : '') +
+            items.map((p) => pointRow(p, p === this.point)).join('')
+          : '<p class="empty">还没有记录</p>')
+      )
+    }
+    const hours = order
+      .map((code, i) => {
+        const hour = (3 + i * 2) % 24
+        const label = (h) => String(h % 24).padStart(2, '0')
+        const name = groups.get(code).name.slice(3)
+        return `<button data-channel="${code}">${name}<small>${label(hour)}–${label(hour + 2)} 时</small></button>`
+      })
+      .join('')
+    return `<h3 class="acu-sub">学习工具 · ${this.all ? '全部穴位' : this.group.name}</h3>${actions}
+    ${Object.entries(collectionLabels)
+      .map(([key, title]) => button(key, title, this[key].size))
+      .join('')}
+    <h3 class="acu-sub">特定穴</h3>
+    <div class="acu-chips">${[...new Set(Object.values(categories).flat())].map((c) => `<button data-collection="${c}">${c}</button>`).join('')}</div>
+    <h3 class="acu-sub">组合对照</h3>
+    ${sets
+      .map(
+        ([title, codes], i) =>
+          `<button class="acu-option" data-set="${i}">${title}<small>${codes
+            .split(' ')
+            .map((c) => byCode.get(c).name)
+            .join(' · ')}</small></button>`,
+      )
+      .join('')}
+    <details class="acu-hours"><summary>十二时辰 · 传统记忆顺序</summary>${hours}</details>`
+  }
+  studyContent() {
+    const p = this.point
+    const scale = this.angle === 'measure' ? this.scale : scaleFor(p)
+    const { a, b, count, title } = scales[scale]
+    const jump = (code) => `<button data-acu-point="${code}">${byCode.get(code).name} ${code}</button>`
+    const lesson = lessons[p.channel]
+    return `<div class="acu-references">
+      <h3>附近体表标志</h3>
+      <div class="acu-chips">${this.view.nearby.map((r) => `<button data-reference="${r.name}" aria-pressed="${this.view.reference === r}">${r.name}</button>`).join('')}</div>
+      <p>点选标志对照 ${p.name}，青色菱形标出参考位置。再次点选返回。</p>
+      <h3>骨度分寸 · 区域参考</h3>
+      <select aria-label="选择体表标尺" id="acu-scale">${scales.map((s, i) => `<option value="${i}" ${scale === i ? 'selected' : ''}>${s.title} · ${s.count} 寸</option>`).join('')}</select>
+      <button data-act="measure" class="acu-option">${this.angle === 'measure' ? '返回 ' + p.name : '在人体上显示标尺'}<small>${count} 寸</small></button>
+      <div class="acu-chips">${jump(a)}${jump(b)}</div>
+      <p>${title}的两端按比例分格，可点选参照穴。标尺随模型转动，侧看会缩短。</p>
+      <h3>穴位下方 · 解剖图层</h3>
+      <div class="acu-chips">${Object.entries(layers)
+        .map(([key, name]) => `<button data-anatomy="${key}">${name}</button>`)
+        .join('')}</div>
+      ${lesson ? `<h3>循行相关区域</h3><div class="acu-chips">${lesson.organs.map((key) => `<button data-organ="${key}">${lookup[key].name}</button>`).join('')}</div>` : ''}
+      ${passageFor(this.group, lesson, this.route)}
+      <h3>条目出处</h3><p>${sourceFor(p)}${p.code.startsWith('EXT-') ? ' · EXT 为本图谱索引' : ''}</p>
+    </div>`
   }
   get group() {
     return groups.get(this.point.channel)
+  }
+  get inLesson() {
+    return ['course', 'branch', 'wrist', 'surface', 'compare', 'route', 'measure', 'anchor'].includes(
+      this.angle,
+    )
+  }
+  get route() {
+    return this.angle === 'route' ? this.special : null
+  }
+  get comparison() {
+    return this.angle === 'compare' ? this.bundle.codes : null
+  }
+  get items() {
+    const selected = this.route?.points || this.comparison
+    return this.playlist || (selected ? selected.map((c) => byCode.get(c)) : this.group.entries)
+  }
+  get sided() {
+    return (
+      !!this.route ||
+      (this.angle === 'branch' && ['GV', 'CV'].includes(this.group.code)) ||
+      this.angle === 'measure' ||
+      (this.point.sites ? !!this.point.sites[this.site][0] : this.point.bilateral)
+    )
+  }
+  get hasRouteIntro() {
+    return ['course', 'branch', 'wrist', 'route'].includes(this.angle)
+  }
+  filter() {
+    this.view.filter(this.all ? null : this.point.channel, this.point, this.side, this.angle, {
+      reference: this.reference,
+      site: this.site,
+      route: this.route,
+      comparison: this.comparison,
+      scale: this.scale,
+      blind: this.quiz && !this.quiz.result,
+    })
   }
   attach() {
     const layer = this.view
     const prior = layer.active
     const changed = layer.model?.skin !== this.body.geometry.skin
     if (changed || !layer.model.group.parent) layer.attach()
-    layer.filter(this.all ? null : this.point.channel, this.point, this.side)
-    if (changed && prior && this.angle === 'local') {
-      layer.retarget(prior)
-    }
+    this.filter()
+    if (changed && this.angle === 'wrist') layer.wrist()
+    else if (changed && prior && this.angle === 'local') layer.retarget(prior)
+    else if (changed && this.inLesson) this.frame()
   }
   detach() {
     this.stop()
+    if (this.immersive) this.endStudy(true)
     this.caption?.cancel()
     this.view.detach()
   }
   open(key, options) {
-    this.all = !byCode.has(key)
+    this.releaseCamera()
+    key = byCode.has(key) ? key : points.find((p) => p.aliases?.includes(key))?.code
+    this.all = !key
     this.point = byCode.get(key) || byCode.get('CV17')
     this.side = options.includes('right') ? -1 : 1
-    this.angle = options.includes('back')
-      ? 'back'
-      : !this.all && this.point.pos && !options.includes('full')
-        ? 'local'
-        : 'front'
+    this.site = this.point.sites?.findIndex((_, i) => options.includes('site-' + (i + 1))) ?? 0
+    if (this.site < 0) this.site = 0
+    this.tab = 'main'
+    this.collection = null
+    const special = routes.find((r) => options.includes(r.key))
+    if (special) return this.showRoute(special)
+    const set = sets.findIndex((_, i) => options.includes('set-' + i))
+    if (set >= 0) return this.comparePoints(set)
+    const codes = options
+      .find((o) => o.startsWith('pins-'))
+      ?.slice(5)
+      .split(',')
+      .filter((c) => byCode.has(c))
+    if (codes?.length) {
+      this.bundle = {
+        title: '多穴对照',
+        note: '旋转模型可观察另一面。',
+        id: 'pins-' + codes.join(','),
+        codes,
+      }
+      this.point = byCode.get(codes[0])
+      this.site = 0
+      return this.setAngle('compare')
+    }
+    this.angle = options.includes('back') ? 'back' : key && !options.includes('full') ? 'local' : 'front'
+    if (lessons[this.point.channel] && !this.all)
+      this.angle =
+        options.find((v) =>
+          ['course', 'surface', this.point.channel === 'LU' ? 'wrist' : 'branch'].includes(v),
+        ) || this.angle
+    const ref = this.view.model.references.find((r) => options.includes('ref-' + encodeURIComponent(r.name)))
+    if (ref && key) {
+      this.reference = ref.name
+      this.angle = 'anchor'
+    }
+    this.scale = scales.findIndex((_, i) => options.includes('scale-' + i))
+    if (this.scale >= 0 && key) this.angle = 'measure'
     this.apply()
   }
   releaseCamera() {
     this.stop()
+    if (this.immersive) this.endStudy(true)
+    $('#acu-candidates').hidden = true
     this.caption?.cancel()
     this.view.replayStart = null
     this.angle = 'body'
+    if (this.body.meridianCourse || this.body.view === 'meridian-surface') {
+      this.body.view = 'full'
+      this.body.configure()
+    }
   }
   setAngle(angle) {
     this.stop()
     this.stopSpin()
-    if (angle === 'local') this.all = false
+    if (['local', 'measure', 'compare', 'route', 'anchor'].includes(angle)) this.all = false
+    if (['measure', 'route', 'wrist', 'course', 'branch'].includes(angle) && !this.view.showLines) {
+      this.view.showLines = true
+      $('#acu-lines').setAttribute('aria-pressed', 'true')
+    }
     this.angle = angle
     this.apply()
   }
   toggleFocus(force = false) {
-    if (!this.point.pos) {
-      $('#mobile-info').click()
-      return
-    }
     this.setAngle(!force && this.angle === 'local' ? this.channelAngle() : 'local')
     this.close()
   }
-  choose(code, side = this.side, auto = false) {
-    if (!auto) this.stop()
+  choose(code, side = this.side, auto = false, site = 0) {
     const p = byCode.get(code)
     if (!p) return
+    if (!auto) this.stop()
     this.stopSpin()
     $('#search').value = ''
     this.side = side
+    this.site = site
     this.point = p
     this.all = false
-    this.angle = p.pos ? 'local' : this.channelAngle()
+    this.angle = 'local'
     this.apply()
     this.close()
-    if (!p.pos && matchMedia('(max-width:850px)').matches) $('#mobile-info').click()
   }
   channelAngle() {
     return ['GV', 'BL', 'SI', 'TE'].includes(this.point.channel) ? 'back' : 'front'
   }
   channel(code) {
-    this.stop()
-    this.stopSpin()
     this.all = code === 'all'
-    if (!this.all) {
-      const { modeled } = groups.get(code)
-      this.point = modeled.find((p) => p.important) || modeled[0]
-    } else this.point = byCode.get('CV17')
-    this.angle = this.channelAngle()
-    this.apply()
+    this.point = this.all ? byCode.get('CV17') : groups.get(code).entries[0]
+    this.site = 0
+    this.setAngle(lessons[code] ? 'course' : this.channelAngle())
     this.close()
   }
   advance(step, auto = false) {
-    const items = this.group.modeled
+    const items = this.items
     const index = items.indexOf(this.point)
-    this.choose(items[index < 0 ? 0 : (index + step + items.length) % items.length].code, this.side, auto)
+    this.choose(items[(index + step + items.length) % items.length].code, this.side, auto)
   }
   stop() {
     if (!this.timer) return
     clearInterval(this.timer)
     this.timer = null
+    if (!this.immersive) this.playlist = null
     const b = $('#acu-tour')
     if (b) b.innerHTML = ic('Play', 13) + '巡览'
+    this.studyBar()
   }
   tour() {
+    if (this.quiz) return
     if (this.timer) return this.stop()
+    this.playlist = this.items
     this.timer = setInterval(() => this.advance(1, true), 3600)
-    this.choose(this.group.modeled[0].code, this.side, true)
+    if (this.immersive) this.studyBar()
+    else this.choose(this.point.code, this.side, true, this.site)
   }
   search() {
     const term = norm($('#search').value)
+      .replace(/^sj(?=\d)/, 'te')
+      .replace(/^du(?=\d)/, 'gv')
+      .replace(/^ren(?=\d)/, 'cv')
     const list = $('#list')
+    document
+      .querySelectorAll('#acu-nav button')
+      .forEach((b) => b.setAttribute('aria-pressed', !term && b.dataset.section === this.tab))
     if (term) {
       list.scrollTop = 0
-      const rank = (p) => ([p.code, p.name, p.pinyin || ''].some((k) => norm(k) === term) ? 0 : 1)
+      const terms = (p) => [p.code, p.name, p.pinyin, ...(p.aliases || [])].map(norm)
       const hits = points.filter((p) =>
-        norm(p.name + p.code + (p.pinyin || '') + groups.get(p.channel).name).includes(term),
+        [...terms(p), groups.get(p.channel).name, p.region, ...(categories[p.code] || [])].some((k) =>
+          k.includes(term),
+        ),
       )
-      hits.sort((a, b) => rank(a) - rank(b) || Number(!!b.pos) - Number(!!a.pos))
+      hits.sort((a, b) => Number(terms(b).includes(term)) - Number(terms(a).includes(term)))
       list.innerHTML =
         hits.map((p) => pointRow(p, p === this.point)).join('') ||
         '<p class="empty">没有匹配的穴位<br><button id="clear">清除搜索</button></p>'
+    } else if (this.tab === 'study') list.innerHTML = this.studyMenu()
+    else if (this.tab !== 'main') {
+      const extra = this.tab === 'extra'
+      list.innerHTML =
+        `<h3 class="acu-sub">${extra ? '奇经八脉' : '十五络脉'} · 循行示意</h3>` +
+        (extra ? extraordinary : collaterals)
+          .map(
+            (r) =>
+              `<button class="acu-option" data-route="${r.key}" aria-pressed="${r === this.route}">${r.name}<small>${extra ? r.points.length + ' 个参照' : byCode.get(r.points[0]).name}</small></button>`,
+          )
+          .join('')
     } else {
       const item = (code, title, n, color, pressed) =>
         `<button data-channel="${code}" aria-pressed="${pressed}" style="--c:${color}"><i></i><span>${title}</span><small>${n}</small></button>`
       list.innerHTML =
-        item('all', '全部经络', modeledCount, '#4ae5d5', this.all) +
+        item('all', '全部经络', points.length, '#4ae5d5', this.all) +
         [...groups.values()]
-          .map((g) => item(g.code, g.name, g.modeled.length, g.color, !this.all && this.group === g))
+          .map((g) => item(g.code, g.name, g.entries.length, g.color, !this.all && this.group === g))
           .join('')
     }
   }
-  apply() {
-    this.caption?.cancel()
-    if (this.all) this.point = byCode.get(this.angle === 'back' ? 'BL23' : 'CV17')
-    this.view.filter(this.all ? null : this.point.channel, this.point, this.side)
+  frame() {
     const body = this.body
-    const reconfigure = body.located || body.view === 'face'
-    body.view = 'full'
-    if (reconfigure) body.configure()
     body.frame()
-    if (this.angle === 'local') this.view.locate()
+    if (this.angle === 'local' || this.angle === 'anchor') {
+      this.view.locate()
+      if (this.quiz && !this.quiz.result) {
+        body.desired *= 1.45
+        body.target.y += (Math.random() - 0.5) * body.desired * 0.32
+        body.target.x += (Math.random() - 0.5) * body.desired * 0.24
+      }
+    }
+    if (this.angle === 'wrist') this.view.wrist()
+    if (this.angle === 'measure') {
+      body.targetRotation.x = this.view.scaleRotation(this.side)
+    }
     if (this.angle === 'back') {
       body.targetRotation.x = Math.PI
       body.manual = true
     }
+  }
+  apply() {
+    this.caption?.cancel()
+    $('#acu-candidates').hidden = true
+    this.view.replayStart = null
+    if (this.angle === 'wrist') this.point = byCode.get('LU7')
+    if (this.angle === 'course') this.point = this.group.entries[0]
+    if (this.all) this.point = byCode.get(this.angle === 'back' ? 'BL23' : 'CV17')
+    const body = this.body
+    const internal = ['course', 'branch'].includes(this.angle)
+    const reconfigure = body.located || body.view === 'face' || body.meridianCourse || internal
+    body.courseOrgans = lessons[this.point.channel]?.organs || []
+    body.view = internal
+      ? 'meridian-course'
+      : this.inLesson && !['wrist', 'anchor'].includes(this.angle)
+        ? 'meridian-surface'
+        : 'full'
+    this.filter()
+    if (reconfigure) body.configure()
+    this.frame()
     this.render()
     this.refresh()
   }
   showPane(name) {
     this.pane = name
-    for (const b of document.querySelectorAll('#acu-index [data-pane]'))
+    for (const b of document.querySelectorAll('#acu-index [data-pane]')) {
       b.setAttribute('aria-pressed', b.dataset.pane === name)
-    $('#acu-guide').hidden = name !== 'guide'
-    $('#acu-directory').hidden = name !== 'directory'
+      $('#acu-' + b.dataset.pane).hidden = b.dataset.pane !== name
+    }
     this.centerEntry()
   }
-  render(pane = this.angle === 'local' || !this.point.pos ? 'guide' : 'directory') {
+  render(
+    pane = ['measure', 'anchor'].includes(this.angle)
+      ? 'study'
+      : this.angle === 'local'
+        ? 'guide'
+        : 'directory',
+  ) {
     const p = this.point,
       c = this.group
     const local = this.angle === 'local'
     const action = local ? '返回全身' : '定位穴位'
+    const view =
+      this.route?.key ||
+      (this.comparison
+        ? this.bundle.id
+        : this.angle === 'measure'
+          ? 'scale-' + this.scale
+          : this.angle === 'anchor'
+            ? 'ref-' + encodeURIComponent(this.reference)
+            : this.inLesson
+              ? this.angle
+              : this.angle === 'back'
+                ? 'back'
+                : !local && !this.all
+                  ? 'full'
+                  : '')
     const hash =
       '#body/meridians/' +
       (this.all ? 'all' : p.code) +
-      (this.angle === 'back' ? '/back' : !local && !this.all ? '/full' : '') +
-      (!this.all && p.bilateral && this.side < 0 ? '/right' : '') +
+      (view ? '/' + view : '') +
+      (this.site ? '/site-' + (this.site + 1) : '') +
+      (!this.all && this.sided && this.side < 0 ? '/right' : '') +
       (this.body.state.bronze ? '/bronze' : '') +
       (this.body.female ? '/female' : '')
-    if (location.hash !== hash) {
+    if (location.hash !== hash && !this.quiz) {
       try {
         history.replaceState(null, '', hash)
       } catch (e) {
         if (e.name !== 'SecurityError' || location.protocol !== 'file:') throw e
       }
     }
+    this.studyBar()
     this.search()
+    $('#acu-course').hidden =
+      this.all ||
+      c.code === 'EX' ||
+      !!this.route ||
+      !!this.comparison ||
+      ['measure', 'anchor'].includes(this.angle)
+    const branch = $('#acu-course button:last-child')
+    branch.dataset.course = c.code === 'LU' ? 'wrist' : 'branch'
+    branch.textContent = c.code === 'LU' ? '腕后支脉' : '支脉走向'
+    for (const b of document.querySelectorAll('[data-course]'))
+      b.setAttribute('aria-pressed', this.angle === b.dataset.course)
     $('#list [data-channel][aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
-    for (const b of document.querySelectorAll('[data-acu-view]')) {
+    for (const b of document.querySelectorAll('[data-acu-view]'))
       b.setAttribute('aria-pressed', this.angle === b.dataset.acuView)
-      b.disabled = !p.pos && b.dataset.acuView === 'local'
-    }
-    $('[data-body-view=local]').disabled = !p.pos
     for (const b of document.querySelectorAll('[data-body-view]'))
-      b.setAttribute('aria-pressed', (local ? 'local' : this.body.view) === b.dataset.bodyView)
+      b.setAttribute(
+        'aria-pressed',
+        !this.inLesson && (local ? 'local' : this.body.view) === b.dataset.bodyView,
+      )
     for (const b of document.querySelectorAll('[data-sex]'))
       b.setAttribute('aria-pressed', this.body.state.sex === b.dataset.sex)
     $('#acu-info').style.setProperty('--c', c.color)
-    $('#acu-info').innerHTML = `
-      <div class="heading"><h2>${p.name}<small>${p.code}</small></h2>
+    const sides = this.sided
+      ? `<div><button data-side="1" aria-pressed="${this.side === 1}">左侧</button><button data-side="-1" aria-pressed="${this.side === -1}">右侧</button></div>`
+      : ''
+    const course = this.angle === 'course',
+      lesson = lessons[c.code]
+    const title = this.route?.name || (this.comparison ? this.bundle.title : c.name)
+    const kind = this.route
+      ? this.route.quote
+        ? '奇经八脉'
+        : '十五络脉'
+      : course
+        ? '体内循行'
+        : this.angle === 'wrist'
+          ? '腕后支脉'
+          : '支脉走向'
+    const primary = lesson?.organs[0]
+    const organButton = course
+      ? `<button ${primary === 'lung' ? 'id="acu-lung"' : ''} data-organ="${primary}" class="primary">${ic('Scan', 16)}${primary === 'lung' ? '肺部' : lookup[primary].name}解剖</button>`
+      : ''
+    const meta = [...(p.aliases || []), ...(categories[p.code] || [])]
+    const locator = `<button id="acu-locate" class="primary">${ic(local ? 'PersonStanding' : 'Focus', 16)}${this.hasRouteIntro ? '定位' + p.name : action}</button>`
+    const actions = `<div class="acu-actions">${sides}${organButton || locator}</div>`
+    $('#acu-info').innerHTML = this.comparison
+      ? `<div class="heading"><h2>${title}</h2></div><p>${this.bundle.note}</p>
+    <div class="acu-chips">${this.comparison.map((k) => `<button data-acu-point="${k}">${byCode.get(k).name}</button>`).join('')}<button data-act="leave">结束对照</button></div>`
+      : this.hasRouteIntro
+        ? `<div class="heading"><h2>${title}<small>${this.route ? '' : c.code}</small></h2></div>
+      <div class="acu-meta"><b>${kind}</b>传统循行示意</div>
+      <p>${this.route?.note || (course ? lesson.note : lesson.detail)}</p>
+      <div class="acu-key"><i class="${this.angle === 'wrist' ? '' : 'dashed'}"></i>${kind}${this.route ? '' : '<i></i>体表主干'}</div>${actions}`
+        : `<div class="heading"><h2>${p.name}<small>${p.code}</small></h2>
        <div class="switch"><button data-step="-1" class="icon" aria-label="上一穴">${ic('ChevronLeft', 17)}</button><button data-step="1" class="icon" aria-label="下一穴">${ic('ChevronRight', 17)}</button></div></div>
-      <div class="acu-meta"><b>${c.name}</b>${p.pos ? p.region + ' · ' + p.pinyin : '仅目录'}</div>
-      <p>${p.pos ? p.location : '源图谱仅收录此穴的名称和编号，暂无三维标点。'}</p>
-      <div class="acu-actions">${p.bilateral ? '<div><button data-side="1" aria-pressed="' + (this.side === 1) + '">左侧</button><button data-side="-1" aria-pressed="' + (this.side === -1) + '">右侧</button></div>' : ''}
-      ${p.pos ? '<button id="acu-locate" class="primary">' + ic(local ? 'PersonStanding' : 'Focus', 16) + action + '</button>' : ''}</div>`
+      <div class="acu-meta"><b>${c.name}</b>${p.region} · ${p.pinyin}</div>
+      <p>${p.location}${p.projection ? '<strong class="acu-warning">模型仅作体表投影</strong>' : ''}</p>
+      ${siteChoices(p, this.site, this.side)}
+      ${actions}
+      <div class="acu-chips acu-tools">
+      <button data-act="stars" aria-pressed="${this.stars.has(p.code)}">${this.stars.has(p.code) ? '已收藏' : '收藏'}</button>
+      <button data-act="add" aria-pressed="${this.compare.has(p.code)}">${this.compare.has(p.code) ? '移出对照' : '+ 对照'}</button>
+      ${this.compare.size ? `<button data-act="compare">查看 ${this.compare.size} 穴</button>` : ''}</div>`
     const panel = $('#acu-index')
     panel.style.setProperty('--c', c.color)
+    const entries = (this.comparison || this.route?.points)?.map((k) => byCode.get(k)) || c.entries
     panel.innerHTML = `<div class="heading acu-tabbar">
-       <div role="group" aria-label="穴位资料">
-         <button data-pane="guide" aria-controls="acu-guide">${p.pos ? '取穴方法' : '经脉说明'}</button>
-         <button data-pane="directory" aria-controls="acu-directory">穴位目录</button>
-       </div>
-       <button id="acu-tour">${this.timer ? ic('Pause', 13) + '暂停' : ic('Play', 13) + '巡览'}</button></div>
-       <div id="acu-guide" tabindex="0" aria-label="${p.name}定位资料">${guideContent(c, p)}</div>
-       <div id="acu-directory"><h2>${c.name}</h2>
-       <p>${c.route}</p>
-       <div class="acu-count">穴位目录 · ${c.entries.length} 个<span>三维标点 ${c.modeled.length} 个</span></div>
-       <div id="acu-points">${c.entries.map((q) => pointRow(q, q === p)).join('')}</div></div>
-       <small class="acu-note">《观穴》体表标点、连线和取穴说明仅供教学，不用于临床定位或诊疗。</small>`
+      <div role="group" aria-label="穴位资料">
+      <button data-pane="guide" aria-controls="acu-guide">取穴</button>
+      <button data-pane="directory" aria-controls="acu-directory">目录</button>
+      <button data-pane="study" aria-controls="acu-study">参照</button></div>
+      <button id="acu-tour">${this.timer ? ic('Pause', 13) + '暂停' : ic('Play', 13) + '巡览'}</button></div>
+      <div id="acu-guide" tabindex="0" aria-label="${p.name}定位资料">${guideContent(c, p)}
+      ${meta.length ? `<p>别名与分类 · ${meta.join(' · ')}</p>` : ''}<p>${sourceFor(p)}</p></div>
+      <div id="acu-directory"><h2>${title}</h2>
+       ${this.route || this.comparison ? '' : `<p>${c.route}</p>`}
+       <div class="acu-count">${this.route ? '参照穴位' : this.comparison ? '组合穴位' : '穴位目录'} · ${entries.length} 个<span>点击定位</span></div>
+       <div id="acu-points">${entries.map((q) => pointRow(q, q === p)).join('')}</div></div>
+      <div id="acu-study">${this.studyContent()}</div>
+      <small class="acu-note">${this.storageWarning ? '浏览器限制存储，记录仅在本次有效。' : ''}传统循行及体表标记仅供教学，不用于临床定位或诊疗。</small>`
     this.showPane(pane)
-    $('#mobile-info span').textContent = p.name + ' · ' + p.code
-    $('#mobile-view').textContent = p.pos ? action : '查看目录'
+    $('#mobile-info span').textContent = this.hasRouteIntro
+      ? title + ' · ' + kind
+      : this.comparison
+        ? title
+        : p.name + ' · ' + p.code
+    $('#mobile-view').textContent = action
   }
   centerEntry() {
     const scroll = $('#acu-points')

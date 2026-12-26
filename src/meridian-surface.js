@@ -1,88 +1,104 @@
 import * as T from 'three'
+import { scales } from './meridian-study.js'
 import { MeshBVH } from 'three-mesh-bvh'
 
 // Guide the schematic curves around joints and across the surfaces
 // between modeled points. These bends never appear as named locations.
 const bends = {
-  LU2: [[158, 1356, 45]],
+  LU2: [
+    [158, 1356, 45],
+    [195, 1293, 20],
+  ],
   LI16: [
-    [94, 1440, -19],
-    [60, 1479, 7],
-    [51, 1515, 57],
+    [93, 1430, -26],
+    [58, 1440, -10],
   ],
   ST8: [
-    [73, 1600, 40],
-    [67, 1534, 23],
-    [53, 1484, 36],
-    [74, 1390, 73],
-    [78, 1260, 110],
+    [65, 1599, 45],
+    [58, 1524, 40],
   ],
-  SP10: [
-    [42, 735, 56],
-    [61, 870, 67],
+  ST18: [[69, 1231, 102]],
+  SP10: [[37, 682, 46]],
+  HT1: [[161, 1200, -19]],
+  SI15: [[55, 1457, -56]],
+  BL8: [[25, 1661, -114]],
+  BL10: [[38, 1440, -102]],
+  BL54: [
+    [83, 719, -98],
+    [94, 579, -88],
   ],
-  HT1: [
-    [156, 1205, -19],
-    [170, 1160, -20],
-  ],
-  SI11: [
-    [90, 1418, -104],
-    [56, 1460, -60],
-    [56, 1490, -6],
-  ],
-  BL2: [
-    [26, 1678, 46],
-    [33, 1716, -31],
-    [36, 1640, -123],
-    [36, 1547, -99],
-  ],
-  BL32: [[58, 856, -145]],
-  KI1: [[64, 10, 32]],
+  KI1: [[73, 10, 39]],
   KI10: [
-    [36, 616, -55],
-    [19, 745, 24],
-    [40, 861, 68],
-    [20, 927, 87],
+    [29, 634, -43],
+    [31, 756, 13],
+    [34, 818, 50],
   ],
-  PC1: [
-    [160, 1312, 38],
-    [183, 1247, 4],
-    [194, 1176, 8],
+  PC1: [[160, 1304, 39]],
+  TE15: [[65, 1446, -71]],
+  GB12: [
+    [70, 1595, -62],
+    [69, 1655, -1],
   ],
-  TE14: [
-    [144, 1415, -95],
-    [74, 1451, -72],
-  ],
-  TE17: [[72, 1544, 0]],
-  GB2: [[88, 1567, -8]],
-  GB14: [
-    [66, 1664, 2],
-    [71, 1620, -68],
-    [62, 1540, -74],
-  ],
+  GB18: [[45, 1661, -90]],
   GB21: [
-    [127, 1390, 36],
-    [135, 1280, 68],
+    [132, 1391, -15],
+    [147, 1340, -23],
   ],
-  GB26: [[160, 920, -52]],
-  LR8: [
-    [30, 640, 23],
-    [45, 778, 62],
-    [121, 900, 46],
-    [142, 1005, 4],
-  ],
-  GV16: [
-    [0, 1598, -122],
-    [0, 1680, -92],
-  ],
-  GV20: [[0, 1706, 18]],
-  CV22: [
-    [0, 1462, 49],
-    [0, 1480, 76],
-  ],
+  LR8: [[21, 535, -20]],
+  CV1: [[0, 815, 42]],
+  GV1: [[0, 822, -119]],
 }
 const vec = (x, y, z) => new T.Vector3(x, y, z)
 
+// Separate, unnumbered orientation marks. Coordinates are projected on
+// the same mesh as the pins and do not participate in meridian paths.
+const landmarks = {
+  眉间: [0, 1609, 91],
+  眼外角: [53, 1593, 63],
+  鼻翼: [18, 1557, 92],
+  耳屏: [73, 1567, 8],
+  耳尖: [89, 1600, -2],
+  口角: [29, 1527, 75],
+  下颌角: [58, 1518, 10],
+  颏部: [0, 1498, 85],
+  头顶: [0, 1720, -21],
+  枕外隆凸: [0, 1570, -113],
+  后颈根部: [0, 1431, -110],
+  胸骨上窝: [0, 1405, 66],
+  锁骨中段: [83, 1399, 73],
+  肩峰: [184, 1410, -13],
+  腋前襞: [156, 1304, 38],
+  肩胛下角: [96, 1229, -138],
+  胸剑联合: [0, 1248, 117],
+  脐中: [0, 1010, 100],
+  髂嵴: [137, 986, -62],
+  髂前上棘: [114, 952, 65],
+  骶部中线: [0, 905, -136],
+  臀沟: [78, 795, -122],
+  肘尖: [216, 1100, -88],
+  肘横纹中部: [217, 1101, 11],
+  肘外侧: [274, 1105, -38],
+  桡骨茎突: [273, 916, 16],
+  腕掌侧横纹: [250, 903, 39],
+  腕背侧横纹: [250, 900, -22],
+  大鱼际: [286, 852, 52],
+  掌心: [264, 829, 59],
+  手背中部: [263, 831, 9],
+  中指尖: [279, 728, 103],
+  髌骨上缘: [84, 516, 55],
+  髌韧带: [87, 482, 51],
+  腘横纹: [78, 486, -87],
+  腓骨头: [135, 443, -36],
+  胫骨内侧髁: [20, 458, -32],
+  小腿后侧: [82, 308, -112],
+  内踝尖: [39, 89, -26],
+  外踝尖: [115, 80, -27],
+  踝前横纹: [84, 84, 26],
+  足跟: [79, 25, -80],
+  足底前部: [116, -5, 66],
+  足背: [108, 45, 90],
+  足外缘: [151, 34, 44],
+}
 function surfaceBinding(skin) {
   const tri = new T.Triangle()
   return (hit) => {
@@ -101,40 +117,88 @@ export function registerSurface(skin, points) {
   const project = (v) => tree.closestPointToPoint(v)
   const attach = surfaceBinding(skin)
   const pins = [],
-    lines = []
+    lines = [],
+    branches = []
+  function bindCurve(knots) {
+    const curve = new T.CatmullRomCurve3(knots)
+    const path = curve.getSpacedPoints(Math.max(4, Math.ceil(curve.getLength() / 4))).map(project)
+    // Relax small projection jumps without moving either endpoint.
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 1; i < path.length - 1; i++) {
+        const mid = path[i - 1].point.clone().lerp(path[i + 1].point, 0.5)
+        path[i] = project(mid.lerp(path[i].point, 0.23))
+      }
+    }
+    return path.map(attach)
+  }
   for (const side of [1, -1]) {
-    let prev
+    let prev, wrist
+    const main = new Map()
     const mirrored = ([x, y, z]) => vec(side * x, y, z)
     for (const point of points) {
-      if (!point.pos || (!point.bilateral && side < 0)) continue
-      const hit = project(mirrored(point.pos))
-      pins.push({ point, side, ...attach(hit) })
-      if (prev && point.channel !== 'EX' && prev.point.channel === point.channel) {
-        const curve = new T.CatmullRomCurve3([
-          prev.hit.point,
-          ...(bends[prev.point.code] || []).map(mirrored),
-          hit.point,
-        ])
-        const path = curve.getSpacedPoints(Math.max(4, Math.ceil(curve.getLength() / 4))).map(project)
-        // Relax small projection jumps without moving either endpoint.
-        for (let pass = 0; pass < 3; pass++) {
-          for (let i = 1; i < path.length - 1; i++) {
-            const mid = path[i - 1].point.clone().lerp(path[i + 1].point, 0.5)
-            path[i] = project(mid.lerp(path[i].point, 0.23))
-          }
+      if (!point.pos) continue
+      if (point.channel === 'EX') {
+        for (const [site, pos] of (point.sites || [point.pos]).entries()) {
+          if (!pos[0] && side < 0) continue
+          pins.push({ point, side, site, ...attach(project(mirrored(pos))) })
         }
+        continue
+      }
+      if (!point.bilateral && side < 0) continue
+      const hit = project(mirrored(point.pos))
+      pins.push({ point, side, site: 0, ...attach(hit) })
+      main.set(point.code, { point, hit })
+      // Two dorsal chains meet in the popliteal fossa. The order in a
+      // printed catalogue does not describe a path from the knee to T2.
+      if (point.code === 'BL41') prev = main.get('BL10')
+      if (point.code === 'BL55') prev = main.get('BL40')
+      if (point.code === 'BL31') prev = main.get('BL27')
+      if (point.code === 'BL54' || point.code === 'BL34') {
+        const dest = point.code === 'BL54' ? main.get('BL40') : main.get('BL30')
+        lines.push({
+          channel: 'BL',
+          side,
+          from: point.code,
+          to: dest.point.code,
+          path: bindCurve([hit.point, ...(bends[point.code] || []).map(mirrored), dest.hit.point]),
+        })
+      }
+      // The hand branch goes to the index finger. Keep it separate from
+      // the numbered LU chain, which ends on the thumb.
+      if (point.code === 'LU7') wrist = hit.point
+      if (point.code === 'LI1' && wrist) {
+        const bends = [
+          [260, 899, 40],
+          [271, 845, 57],
+          [289, 798, 58],
+          [304, 768, 66],
+        ]
+        branches.push({
+          side,
+          from: 'LU7',
+          to: 'LI1',
+          path: bindCurve([wrist, ...bends.map(mirrored), hit.point]),
+        })
+      }
+      if (prev && prev.point.channel === point.channel) {
+        const path = bindCurve([prev.hit.point, ...(bends[prev.point.code] || []).map(mirrored), hit.point])
         lines.push({
           channel: point.channel,
           from: prev.point.code,
           to: point.code,
           side,
-          path: path.map(attach),
+          path,
         })
       }
       prev = { point, hit }
     }
   }
-  return { tree, pins, lines }
+  const references = []
+  for (const [name, [x, y, z]] of Object.entries(landmarks)) {
+    for (const side of x ? [1, -1] : [1])
+      references.push({ name, side, paired: !!x, ...attach(project(vec(x * side, y, z))) })
+  }
+  return { tree, pins, lines, branches, references }
 }
 
 export function fitSurface(registration, skin) {
@@ -149,11 +213,44 @@ export function fitSurface(registration, skin) {
     }
     return { position, normal: normal.normalize() }
   }
-  const pins = registration.pins.map((p) => ({ point: p.point, side: p.side, ...fit(p) }))
+  const pins = registration.pins.map((p) => ({ point: p.point, side: p.side, site: p.site, ...fit(p) }))
   // A curve that was sampled densely on the base mesh can stretch over
   // the jaw or armpit on the other body. Refine those intervals on its skin.
   const attach = surfaceBinding(skin)
-  function route(samples) {
+  // Calibrate relative heights after fitting each subject. Reproject along
+  // the local skin, preserving the landmark's transverse placement.
+  const offsets = new Map()
+  for (const side of [1, -1]) {
+    const anchors = new Map(pins.filter((p) => p.side === side && !p.site).map((p) => [p.point.code, p]))
+    for (const { a, b, count, offsets: units } of scales) {
+      const start = anchors.get(a),
+        end = anchors.get(b)
+      if (!start || !end) continue
+      for (const [code, unit] of Object.entries(units)) {
+        const pin = anchors.get(code)
+        if (!pin) continue
+        const before = pin.position.clone()
+        const y = T.MathUtils.lerp(start.position.y, end.position.y, unit / count)
+        for (let i = 0; i < 10 && Math.abs(pin.position.y - y) > 0.01; i++) {
+          const sample = pin.position.clone()
+          sample.y = y
+          Object.assign(pin, fit(attach(tree.closestPointToPoint(sample))))
+        }
+        offsets.set(code + '/' + side, pin.position.clone().sub(before))
+      }
+    }
+  }
+  function route({ path: samples, side, from, to }) {
+    const start = offsets.get(from + '/' + side),
+      end = offsets.get(to + '/' + side)
+    function moved(i) {
+      const sample = fit(samples[i])
+      if (!start && !end) return sample
+      const t = i / (samples.length - 1)
+      if (start) sample.position.addScaledVector(start, 1 - t)
+      if (end) sample.position.addScaledVector(end, t)
+      return fit(attach(tree.closestPointToPoint(sample.position)))
+    }
     const path = []
     function add(a, b, depth) {
       if (depth < 5 && a.position.distanceToSquared(b.position) > 36) {
@@ -170,17 +267,29 @@ export function fitSurface(registration, skin) {
       }
       path.push(b)
     }
-    let last = fit(samples[0])
+    let last = moved(0)
     path.push(last)
     for (let i = 1; i < samples.length; i++) {
-      const next = fit(samples[i])
+      const next = moved(i)
       add(last, next, 0)
       last = next
     }
     return path.map(({ position, normal }) => position.addScaledVector(normal, 1.25))
   }
-  const lines = registration.lines.map((line) => ({ ...line, path: route(line.path) }))
-  return { tree, skin, pins, lines }
+  const fitted = (line) => ({ ...line, path: route(line) })
+  return {
+    tree,
+    skin,
+    pins,
+    references: registration.references.map(({ name, side, paired, ...sample }) => ({
+      name,
+      side,
+      paired,
+      ...fit(sample),
+    })),
+    lines: registration.lines.map(fitted),
+    branches: registration.branches.map(fitted),
+  }
 }
 
 const ray = new T.Ray()
@@ -193,12 +302,13 @@ export function exposed(tree, pin, dir) {
 
 // A wrist, the opposite leg or the ear may conceal a point even when its
 // normal faces the camera. Choose a clear viewing direction before zooming.
-export function pointView(tree, pin) {
+export function pointView(tree, pin, other) {
   const { normal } = pin
   const best = normal.clone()
   let score = -Infinity
   function consider(v) {
-    const s = normal.dot(v) + 0.18 * Math.abs(v.z) - 0.1 * Math.abs(v.y)
+    const s =
+      (other && exposed(tree, other, v) ? 2 : 0) + normal.dot(v) + 0.18 * Math.abs(v.z) - 0.1 * Math.abs(v.y)
     if (s > score && exposed(tree, pin, v)) {
       best.copy(v)
       score = s
@@ -215,8 +325,8 @@ export function pointView(tree, pin) {
 
 // The anatomy camera looks down -Z. Rotate the selected surface direction
 // to +Z using Body's YXZ order and take the shorter turn from the current yaw.
-export function pointRotation(tree, pin, currentYaw) {
-  const { x, y, z } = pointView(tree, pin)
+export function pointRotation(tree, pin, currentYaw, other) {
+  const { x, y, z } = pointView(tree, pin, other)
   const back = z < 0 ? -1 : 1
   const delta = Math.atan2(-x, back * Math.hypot(y, z)) - currentYaw
   return new T.Vector2(

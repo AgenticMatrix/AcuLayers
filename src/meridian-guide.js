@@ -17,8 +17,7 @@ const reference = `<details class="acu-cun">
 </details>`
 
 function chain(group, point) {
-  // The overview follows the full directory when there is no surface position.
-  const items = point.pos ? group.modeled : group.entries
+  const items = group.entries
   const index = items.indexOf(point)
   const start = Math.max(0, Math.min(index - 1, items.length - 4))
   const step = (dir, label, icon) =>
@@ -43,21 +42,21 @@ export function guideContent(group, point) {
   const block = (label, text, kind = '') =>
     `<div class="acu-passage ${kind}"><h3>${label}</h3><p>${prose(text)}</p></div>`
   const rule = group.locatingRule ? block('经脉寻穴基准', group.locatingRule) : ''
-  const methods = loc
-    ? `
+  const methods = `
    <div class="acu-posture"><span>取穴体位</span><strong>${prose(loc.posture)}</strong></div>
-   ${block('标准体表定位', loc.locate)}
-   ${block('《人纪》取穴巧法与要诀', loc.renji, 'renji')}
+   ${block(point.clause === '补充' ? '传统区域参照' : '标准体表定位', loc.locate)}
+   ${loc.renji ? block('《人纪》取穴巧法与要诀', loc.renji, 'renji') : ''}
+   ${loc.reference ? block('骨度分寸 · ' + loc.reference, '天府至尺泽分作 6 等份。由天府向肘部数第 1 格为侠白，距尺泽还有 5 格。标尺按模型比例绘制。', 'renji') : ''}
    ${loc.caution ? block('古训提示', loc.caution, 'caution') : ''}
    ${reference}
    ${chain(group, point)}
    ${block('取穴参照', loc.guideFormula)}
    ${rule}
  `
-    : `${rule}${chain(group, point)}${reference}`
+
   return `<div class="acu-guide-head">
-   <span>${loc ? (point.bilateral ? '左右双穴' : '正中单穴') + (point.specialTag ? ' · ' + prose(point.specialTag) : '') : '以下为本经通用说明。'}</span>
+   <span>${(point.sites ? '组合穴位' : point.bilateral ? '左右双穴' : '正中单穴') + (point.specialTag ? ' · ' + prose(point.specialTag) : '')}</span>
    <button id="acu-jump" aria-label="查看相邻穴位">相邻穴位${ic('ChevronDown', 13)}</button>
-   ${loc ? `<button id="acu-replay" aria-label="重演穴位定位">${ic('RotateCcw', 14)}重演</button>` : ''}
+   <button id="acu-replay" aria-label="重演穴位定位">${ic('RotateCcw', 14)}重演</button>
  </div>${methods}`
 }

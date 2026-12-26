@@ -322,6 +322,14 @@ export class Assembly {
   get meshes() {
     return [...this.parts.values()].flat().concat(this.full)
   }
+  // The normal assembly removes the adjacent cartilage from the gland.
+  // Keep the full study available on demand for the local laryngeal view.
+  async thyroidStudy() {
+    const mesh = await loadTissue('thyroid')
+    mesh.material.dispose()
+    const [center, scale] = poses.thyroid
+    return { geometry: mesh.geometry, center, scale }
+  }
   // Only keep a single high-resolution organ in memory alongside the body.
   async detail(id, update) {
     const key = alias[id] || id

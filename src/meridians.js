@@ -3,6 +3,8 @@ import { PointLens } from './meridian-lens.js'
 import { axisSpec } from './meridian-axes.js'
 import {
   indications,
+  indicationOptions,
+  indicationFocus,
   indicationPanel,
   indicationMatch,
   indicationSource,
@@ -280,7 +282,9 @@ export class Meridians {
           this.close()
           return
         }
-        if (d.indication || d.pane === 'indications') return this.focusIndication(d.indication)
+        if (d.indication || d.pane === 'indications') return this.focusIndication()
+        if (d.act === 'view-regions') return this.close()
+        if (d.only || d.selectRegions) return this.updateIndications(d.only || d.selectRegions, b)
         if (d.time != null) return this.showTime(Number(d.time))
         if (d.act === 'now') {
           const minute = timeOfDay(new Date())
@@ -418,6 +422,11 @@ export class Meridians {
       }
     }
     $('#acu-index').onchange = (e) => {
+      if (e.target.dataset.indication) {
+        const checked = document.querySelectorAll('#acu-indications input:checked')
+        const keys = Array.from(checked, (el) => el.dataset.indication)
+        return this.updateIndications(keys.join(',') || 'none', e.target)
+      }
       if (e.target.id === 'acu-scale') {
         this.scale = Number(e.target.value)
         this.setAngle('measure')
@@ -863,15 +872,46 @@ export class Meridians {
   }
   get indication() {
     if (this.angle !== 'indication') return null
-    return indications(this.point, this.body.state.sex === 'female').find((t) => t.key === this.topic)
+    const female = this.body.state.sex === 'female'
+    const items = indicationOptions(this.point, female)
+    let choice = this.topic
+    if (this.topicSex !== female && !['all', 'none'].includes(choice)) {
+      const keys = choice.split(',')
+      if (keys.includes('uterus') || (!this.topicSex && keys.includes('pelvis'))) {
+        choice = items
+          .filter((t) => keys.includes(t.key) || t.sources.includes('uterus'))
+          .map((t) => t.key)
+          .join(',')
+      }
+    }
+    return indicationFocus(items, choice)
   }
-  focusIndication(key) {
-    const options = indications(this.point, this.body.state.sex === 'female')
-    const target = options.find((t) => t.key === key) || this.indication || options[0]
-    if (!target) return this.showPane('indications')
-    this.topic = target.key
+  focusIndication(key = 'all', fromSearch = false) {
+    const items = indicationOptions(this.point, this.body.state.sex === 'female')
+    if (!items.length) return this.showPane('indications')
+    const choices = key.split(',')
+    const matches = items.filter((t) => choices.includes(t.key) || (fromSearch && t.sources.includes(key)))
+    const fallback = items.filter((t) => t.sources.includes(key))
+    this.topic =
+      key === 'none' ? 'none' : (matches.length ? matches : fallback).map((t) => t.key).join(',') || 'all'
+    this.topicSex = this.body.state.sex === 'female'
     this.setAngle('indication')
     this.close()
+  }
+  updateIndications(choice, control) {
+    const scroll = $('#acu-indications').scrollTop
+    const selector = control.matches('input')
+      ? 'data-indication'
+      : control.dataset.only
+        ? 'data-only'
+        : 'data-select-regions'
+    const value = control.getAttribute(selector)
+    this.topic = indicationFocus(indicationOptions(this.point, this.body.female), choice).key
+    this.topicSex = this.body.state.sex === 'female'
+    this.stopSpin()
+    this.apply()
+    $('#acu-indications').scrollTop = scroll
+    $('#acu-indications [' + selector + '="' + value + '"]')?.focus({ preventScroll: true })
   }
   returnToPoint() {
     this.choose(this.point.code, this.side, false, this.site)
@@ -945,7 +985,10 @@ export class Meridians {
           zoom: this.angle === 'relatedZoom',
         }
       : this.indication
-    if (this.body.acuFocus) this.body.courseOrgans = this.body.acuFocus.organs
+    if (this.body.acuFocus) {
+      this.body.acuFocus.side = this.side
+      this.body.courseOrgans = this.body.acuFocus.organs
+    }
     this.view.filter(this.all ? null : this.point.channel, this.point, this.side, this.angle, {
       segment: this.segment,
       reference: this.reference,
@@ -1013,12 +1056,8 @@ export class Meridians {
       this.part = part
       this.tab = 'classic'
     }
-    const topic =
-      key &&
-      indications(this.point, this.body.state.sex === 'female').find((t) =>
-        options.includes('indication-' + t.key),
-      )
-    if (topic) return this.focusIndication(topic.key)
+    const topic = key && options.find((value) => value.startsWith('indication-'))?.slice(11)
+    if (topic) return this.focusIndication(topic)
     const special = !this.classical && routes.find((r) => options.includes(r.key))
     if (special) return this.showRoute(special)
     const set = sets.findIndex((_, i) => options.includes('set-' + i))
@@ -1458,14 +1497,14 @@ export class Meridians {
     const p = this.point,
       c = this.group
     const target = this.indication
-    const options = this.all ? [] : indications(p, this.body.state.sex === 'female')
+    const options = this.all ? [] : indicationOptions(p, this.body.state.sex === 'female')
     const back = $('#acu-return')
     back.hidden = !target && !this.relatedView && !(this.originOrgan && this.angle === 'local')
     if (this.relatedView)
       back.textContent =
         this.angle === 'relatedZoom' ? '← 全身穴位分布' : '← 返回' + lookup[this.relatedId].name + '解剖'
     else if (this.originOrgan) back.textContent = '← ' + lookup[this.originOrgan].name + '关联穴位'
-    if (target) back.textContent = `← 返回${p.name}　·　${target.label}`
+    if (target) back.textContent = `← 返回${p.name}${target.items.length === 1 ? '　·　' + target.label : ''}`
     const local = this.angle === 'local'
     const action = local ? '返回全身' : '定位穴位'
     const view =
@@ -1572,7 +1611,8 @@ export class Meridians {
     $('#acu-info').innerHTML = target
       ? `<div class="heading"><h2>${p.name}<small>${p.code}</small></h2></div>
      <div class="acu-meta"><b>${c.name}</b>${p.region}</div>
-     <div class="acu-current"><small>${target.layer ? '区域' : '器官'}对照</small><strong>${target.label}</strong><span>${target.term}</span></div>
+     <div class="acu-current"><small>主治对照</small><strong>${target.items.length ? target.label : '未选择区域'}</strong>
+       <span>${target.items.length === 1 ? target.items[0].term : target.items.map((t) => t.label).join('、') || '勾选下方区域查看'}</span></div>
      <button data-act="leave" class="acu-back">← 返回${p.name}定位</button>`
       : overview || reading
         ? `<div class="heading"><h2>${reading ? title : '内经对读'}<small>${reading ? this.part.count : 365} 处</small></h2></div>
@@ -1607,7 +1647,7 @@ export class Meridians {
       <p>${p.location}${p.projection ? '<strong class="acu-warning">模型仅作体表投影</strong>' : ''}</p>
       ${siteChoices(p, this.site, this.side)}
       ${provenance}
-      ${options.length ? `<button class="acu-summary" data-indication="${options[0].key}"><b>主治</b><span>${options[0].term}</span>${options[0].label} ›</button>` : ''}
+      ${options.length ? `<button class="acu-summary" data-indication="all"><b>主治</b><span>${options[0].term}</span>查看 ${options.length} 处 ›</button>` : ''}
       ${actions}
       ${this.all ? '' : demoButtons(p, this.demo.mode)}
       <div class="acu-chips acu-tools">${contextButton}
@@ -1654,14 +1694,6 @@ export class Meridians {
       return
     }
     this.showPane(target ? 'indications' : pane)
-    if (target) {
-      const section = $('#acu-indications')
-      const selected = section.querySelector('[aria-pressed=true]')
-      if (selected) {
-        const bottom = selected.getBoundingClientRect().bottom - section.getBoundingClientRect().bottom
-        if (bottom > 0) section.scrollTop = bottom + 8
-      }
-    }
     if (this.reading) $('#acu-study .acu-verse [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
     $('#mobile-info span').textContent =
       overview || reading
@@ -1671,6 +1703,7 @@ export class Meridians {
           : this.comparison
             ? title
             : p.name + ' · ' + p.code
+    if (target) $('#mobile-info span').textContent = p.name + ' · 主治 ' + target.items.length + ' 处'
     $('#mobile-view').textContent = action
   }
   centerEntry() {

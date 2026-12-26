@@ -1088,7 +1088,6 @@ main:not(.inspecting-points) #acu-return {
   margin: 5px 0 8px;
 }
 .acu-summary,
-.acu-targets button,
 .acu-back,
 .acu-current {
   display: flex;
@@ -1110,19 +1109,91 @@ main:not(.inspecting-points) #acu-return {
   background: #133340;
   border-color: #45e3d34d;
 }
-.acu-summary span,
-.acu-targets span {
+.acu-summary span {
   color: #e3f0ff;
   flex: 1;
   text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acu-filters {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0 9px;
+  background: #0e1b30;
+  color: #adc2d9;
+  font-size: 12px;
+}
+.acu-filters span {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 851px) {
+  .acu-filters [data-act='view-regions'] {
+    display: none;
+  }
+}
+.acu-filters button,
+.acu-targets button {
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  color: var(--aqua);
 }
 .acu-targets {
   display: grid;
   gap: 6px;
 }
+.acu-targets > div {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  padding-right: 7px;
+  background: #10253b;
+}
+.acu-targets > div:has(:checked) {
+  border-color: #37c6bd70;
+  background: #12343f;
+}
+.acu-targets label {
+  display: flex;
+  gap: 9px;
+  cursor: pointer;
+  align-items: center;
+  flex: 1;
+  padding: 8px 10px;
+}
+.acu-targets input,
+.acu-targets button {
+  cursor: pointer;
+}
+.acu-targets input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--aqua);
+}
+#acu-indications :focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 2px;
+}
 .acu-targets b {
+  display: block;
+  font-size: 14px;
   font-weight: 500;
-  white-space: nowrap;
+}
+.acu-targets small {
+  display: block;
+  font-size: 12px;
+  color: #aec4d8;
+  margin-top: 2px;
 }
 .acu-back {
   justify-content: center;
@@ -1141,7 +1212,7 @@ main:not(.inspecting-points) #acu-return {
   font-size: 12px;
 }
 .acu-current span {
-  margin-left: auto;
+  flex-basis: 100%;
   color: #ffe0a3;
 }
 .acu-source-link {

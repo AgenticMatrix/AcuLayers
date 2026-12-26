@@ -14,6 +14,16 @@ const { points, channels } = atlas
 const colors = Object.fromEntries(channels.map((c) => [c.code, c.color]))
 const clamp = T.MathUtils.clamp
 const vector = (...args) => new T.Vector3(...args)
+// Label the visible surface away from internal organs near the frame centre.
+const regionAnchors = {
+  pelvis: [99, 967, 15],
+  abdomen: [51, 1071, 77],
+  head: [29, 1654, 37],
+  face: [47, 1555, 56],
+  chest: [107, 1268, 55],
+  skin: [165, 1350, 33],
+  general: [120, 951, 24],
+}
 
 function createModel(registration, body) {
   const skin = body.geometry.skin
@@ -139,6 +149,47 @@ export class MeridianLayer {
   }
   focusFrame(target, side) {
     const body = this.body
+    if (target.items) {
+      this.focusLabels = target.items.map((t) => {
+        const [x, y, z] = regionAnchors[t.key] || t.center || []
+        const position = t.layer ? body.landmark([x * side, y, z]) : body.anchor(t.organs[0])
+        return { title: t.label, position: vector(...position), region: !!t.layer }
+      })
+      if (!target.items.length)
+        return (
+          body.courseFrame || {
+            center: vector(0, body.modelHeight / 2, 0),
+            span: body.modelHeight * 1.24,
+            width: 882,
+            height: body.modelHeight,
+          }
+        )
+      if (target.items.length === 1) return this.focusFrame(target.items[0], side)
+      const box = new T.Box3()
+      for (const item of target.items) {
+        if (!item.layer) {
+          for (const id of item.organs) box.union(body.bounds(id))
+          continue
+        }
+        const [x, y, z] = item.center
+        const halfHeight = item.span * 0.41
+        const halfWidth = Math.min(375, x + item.span * 0.35)
+        box.expandByPoint(vector(-halfWidth, y - halfHeight, z))
+        box.expandByPoint(vector(halfWidth, y + halfHeight, z))
+      }
+      const bounds = new T.Box3().setFromPoints(
+        [box.min, box.max].map((p) => vector(...body.landmark(p.toArray()))),
+      )
+      const size = bounds.getSize(vector())
+      const pelvicPair = target.organs.includes('uterus') && target.organs.includes('bladder')
+      return {
+        center: bounds.getCenter(vector()),
+        span: Math.max(150, size.y * 1.3),
+        width: Math.max(175, size.x * 1.4),
+        height: Math.max(112, size.y * 1.09),
+        yaw: pelvicPair ? -0.74 * side : target.items.some((t) => t.key === 'ear') ? -0.4 * side : 0,
+      }
+    }
     if (target.layer) {
       const [x, y, z] = target.center
       return {
@@ -147,6 +198,7 @@ export class MeridianLayer {
         width: target.span * 0.78,
         height: target.span * 0.76,
         yaw: target.yaw * side,
+        pitch: ['toes', 'foot'].includes(target.key) ? 0.79 : 0,
       }
     }
     const box = new T.Box3()
@@ -523,7 +575,11 @@ export class MeridianLayer {
     ctx.clearRect(0, 0, w, h)
     this.labels = []
     this.hits = []
-    if ((this.body.pointFocus && !this.body.pointFocus.related) || this.unmarked) return
+    if (this.body.pointFocus?.items) {
+      if (tags) this.drawFocusLabels()
+      return
+    }
+    if (this.unmarked) return
     const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
@@ -740,6 +796,70 @@ export class MeridianLayer {
     ctx.textBaseline = 'middle'
     ctx.fillText(text, tx, ty)
     this.labels.push({ x: tx, y: ty, w: half * 2, pin: this.active })
+    ctx.restore()
+  }
+  drawFocusLabels() {
+    const { ctx, width: w, height: h, body } = this
+    const taken = [[], []]
+    ctx.save()
+    ctx.font = '500 ' + (w < 480 ? 12 : 13) + 'px "PingFang SC", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const projected = this.focusLabels.map(({ title, position, region }) => {
+      const v = moveChestPoint(position.clone(), body.chest.value)
+        .applyMatrix4(body.root.matrixWorld)
+        .project(body.camera)
+      return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2, title, region }
+    })
+    for (const { x, y, title, region } of projected.sort((a, b) => a.y - b.y)) {
+      if (x < 0 || x > w || y < 0 || y > h) continue
+      const half = ctx.measureText(title).width / 2 + 10
+      const color = region ? '#ffdb8b' : '#61f1df'
+      const first =
+        Math.abs(x - w / 2) < w * 0.055 ? (taken[0].length <= taken[1].length ? -1 : 1) : Math.sign(x - w / 2)
+      let label
+      for (const sign of [first, -first]) {
+        const column = taken[sign > 0 ? 1 : 0]
+        const tx =
+          w / 2 + sign * Math.min(w / 2 - half - 9, Math.max(w * 0.36, Math.abs(x - w / 2) + half + 18))
+        if ((tx - x) * sign < half + 8) continue
+        const ty = [0, 18, -18, 36, -36, 54, -54, 72, -72, 90, -90]
+          .map((dy) => y + dy)
+          .find(
+            (t) =>
+              t > 83 &&
+              t < h - 91 &&
+              column.every((v) => Math.abs(t - v) > 31) &&
+              projected.every((p) => Math.abs(tx - p.x) > half + 5 || Math.abs(t - p.y) > 18),
+          )
+        if (ty === undefined) continue
+        column.push(ty)
+        label = { tx, ty, sign }
+        break
+      }
+      if (!label) continue
+      const { tx, ty, sign } = label
+      const end = tx - sign * half
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x + (end - x) * 0.42, ty)
+      ctx.lineTo(end, ty)
+      ctx.strokeStyle = color + 'c0'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, 3.3, 0, Math.PI * 2)
+      ctx.fillStyle = color
+      ctx.fill()
+      ctx.beginPath()
+      ctx.roundRect(tx - half, ty - 13, half * 2, 26, 7)
+      ctx.fillStyle = '#0b1e31f3'
+      ctx.fill()
+      ctx.strokeStyle = color + '88'
+      ctx.stroke()
+      ctx.fillStyle = color
+      ctx.fillText(title, tx, ty)
+    }
     ctx.restore()
   }
   scaleRotation(side) {

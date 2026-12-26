@@ -27,23 +27,82 @@ const targets = {
   uterus: organ('子宫', 'uterus'),
   biliary: organ('肝胆', 'gall', 'liver'),
   head: region('头部', 'bones', 0, 1605, 0, 365, -0.4),
-  jaw: region('牙列与颌骨', 'bones', 0, 1530, 42, 182, -0.38),
-  nose: region('鼻部', 'shell', 0, 1560, 61, 156, -0.45),
-  ear: region('耳部', 'shell', 70, 1551, 4, 166, -1.42),
+  jaw: region('牙齿', 'bones', 0, 1534, 57, 140, -0.4),
+  nose: region('鼻部', 'shell', 0, 1565, 95, 145, -0.45),
+  ear: region('耳廓', 'shell', 76, 1569, -21, 138, -1.33),
   face: region('面部', 'muscle', 0, 1558, 35, 256),
-  throat: region('咽喉区', 'muscle', 0, 1482, 25, 219, -0.8),
+  throat: region('喉结区', 'cartilage', 0, 1487, 6, 106, -0.47),
   chest: region('胸廓', 'bones', 0, 1290, 0, 466),
   abdomen: region('腹部', 'muscle', 0, 1080, 0, 382),
-  neck: region('颈椎区', 'bones', 0, 1450, 0, 286, 2.55),
+  neck: region('颈椎区', 'bones', 0, 1493, -38, 222, 2.55),
   waist: region('腰背部', 'muscle', 0, 1100, 0, 534, Math.PI),
   shoulder: region('肩部', 'muscle', 164, 1350, 0, 343, -0.46),
   arm: region('上肢', 'muscle', 240, 1110, 0, 666),
-  hand: region('手部', 'bones', 287, 821, 0, 236),
+  hand: region('手部', 'bones', 267, 814, 43, 227),
+  fingers: region('手指', 'bones', 269, 785, 61, 174),
+  forearm: region('前臂', 'muscle', 242, 997, -10, 337),
+  wrist: region('腕关节', 'bones', 252, 899, 9, 155),
+  elbow: region('肘关节', 'bones', 221, 1102, -37, 192, -0.4),
   leg: region('下肢', 'muscle', 90, 423, 0, 897),
-  foot: region('足踝', 'bones', 87, 66, 4, 272, -0.89),
+  knee: region('膝关节', 'bones', 82, 480, -19, 265, -0.35),
+  ankle: region('踝关节', 'bones', 75, 77, -23, 155, -0.86),
+  toes: region('足趾', 'bones', 128, 16, 99, 152, -0.41),
+  heel: region('足跟', 'bones', 76, 41, -57, 162, -1.17),
+  foot: region('足部', 'bones', 105, 44, 25, 285, -0.89),
   pelvis: region('盆腔区', 'bones', 0, 902, 0, 368),
-  skin: region('皮肤', 'shell', 0, 1200, 0, 810),
+  skin: region('皮肤', 'shell', 0, 850, 0, 2000),
   general: region('全身参照', 'shell', 0, 850, 0, 2000),
+}
+
+// Keep the original topics for search and citations. The display groups
+// repeated destinations and gives each organ in a combined topic a checkbox.
+export function indicationOptions(p, female) {
+  const rows = new Map()
+  function add(key, term, target, source) {
+    const prior = rows.get(key)
+    if (prior) {
+      prior.term = [...new Set([...prior.term.split('、'), ...term.split('、')])].join('、')
+      prior.pelvic ||= source.pelvic
+      if (!prior.sources.includes(source.key)) prior.sources.push(source.key)
+    } else {
+      rows.set(key, { ...target, key, term, pelvic: source.pelvic, sources: [source.key] })
+    }
+  }
+  for (const item of indications(p, female)) {
+    if (item.organs.length > 1) {
+      for (const id of item.organs) {
+        const label = { gall: '胆囊', liver: '肝', bowel: '小肠', colon: '大肠' }[id]
+        add(id, item.term, organ(label, id), item)
+      }
+      continue
+    }
+    for (const term of item.term.split('、')) {
+      let key = item.pelvic ? 'pelvis' : item.key
+      if (key === 'leg' && term.includes('膝')) key = 'knee'
+      if (key === 'arm' && term.includes('腕')) key = 'wrist'
+      if (key === 'arm' && term.includes('肘')) key = 'elbow'
+      if (key === 'arm' && term.includes('前臂')) key = 'forearm'
+      if (key === 'hand' && term.includes('指')) key = 'fingers'
+      if (key === 'foot' && term.includes('足跟')) key = 'heel'
+      if (key === 'foot' && term.includes('踝')) key = 'ankle'
+      if (key === 'foot' && term.includes('趾')) key = 'toes'
+      add(key, term, targets[key], item)
+    }
+  }
+  return [...rows.values()]
+}
+
+export function indicationFocus(items, choice = 'all') {
+  if (!items.length) return null
+  const keys = choice.split(',')
+  const selected = items.filter((t) => choice === 'all' || keys.includes(t.key))
+  const all = selected.length === items.length
+  return {
+    key: all ? 'all' : selected.map((t) => t.key).join(',') || 'none',
+    items: selected,
+    organs: [...new Set(selected.flatMap((t) => t.organs))],
+    label: selected.length === 1 ? selected[0].label : selected.length + ' 处',
+  }
 }
 
 export function indications(p, female) {
@@ -86,6 +145,10 @@ const synonyms = new Map(
     嗓子疼: '咽痛',
     眼睛疼: '眼痛',
     耳朵响: '耳鸣',
+    耳朵: '耳廓',
+    耳部: '耳廓',
+    牙列: '牙齿',
+    喉结: '喉结区',
     偏头疼: '偏头痛',
     经期腹痛: '痛经',
   }),
@@ -171,9 +234,19 @@ export function indicationPanel(p, items, current) {
  <h3>${p.name} · 传统主治选录</h3>
  ${
    items.length
-     ? `<p>点选病候，在人体中查看相关器官或区域。</p>
- <div class="acu-targets">${items.map((t) => `<button data-indication="${t.key}" aria-pressed="${current?.key === t.key}"><span>${t.term}</span><b>${t.label} ›</b></button>`).join('')}</div>
- ${current?.pelvic ? '<p>当前为男性骨盆参照，切换女性模型可观察子宫。</p>' : ''}
+     ? `<div class="acu-filters"><span>已选 ${current?.items.length ?? items.length} / ${items.length}</span>
+      <button data-select-regions="all">全选</button><button data-select-regions="none">清空</button>
+      <button data-act="view-regions">查看模型</button></div>
+ <div class="acu-targets">${items
+   .map(
+     (t) => `<div>
+   <label><input type="checkbox" data-indication="${t.key}" ${!current || current.items.some((s) => s.key === t.key) ? 'checked' : ''}>
+   <span><b>${t.label}</b><small>${t.term}</small></span></label>
+   <button data-only="${t.key}" aria-label="单看${t.label}">单看</button></div>`,
+   )
+   .join('')}</div>
+ ${items.some((t) => t.pelvic) ? '<p>当前为男性骨盆参照，切换女性模型可观察子宫。</p>' : ''}
+ ${items.some((t) => t.key === 'throat') ? '<p>咽喉条目以喉结所在的甲状软骨作局部参照。</p>' : ''}
  <p>亮显仅供解剖对照，不表示病因或疗效。</p>`
      : `<p>${note}</p>`
  }

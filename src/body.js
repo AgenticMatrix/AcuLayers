@@ -1,4 +1,5 @@
 import { NerveLayer } from './nerves.js'
+import { showRegions } from './indication-regions.js'
 import * as T from 'three'
 import { material, oralBones, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
@@ -237,7 +238,7 @@ export class Body {
       this.target.copy(center)
       this.target.y -= (24 * this.desired) / this.height
       if (this.courseFrame.collateral) this.targetRotation.copy(this.courseFrame.collateral)
-      else this.targetRotation.x = back ? Math.PI : this.courseFrame.yaw || 0
+      else this.targetRotation.set(back ? Math.PI : this.courseFrame.yaw || 0, this.courseFrame.pitch || 0)
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
@@ -410,17 +411,14 @@ export class Body {
         if (cycle || this.cast) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
         else if (this.pointFocus) {
-          strength =
-            this.pointFocus.layer === layer
-              ? 1
-              : strength *
-                (layer === 'shell'
-                  ? this.pointFocus.related && !this.pointFocus.zoom
-                    ? 0.38
-                    : 0.1
-                  : layer === 'bones'
-                    ? 0.052
-                    : 0.025)
+          strength *=
+            layer === 'shell'
+              ? this.pointFocus.related && !this.pointFocus.zoom
+                ? 0.38
+                : 0.1
+              : layer === 'bones'
+                ? 0.052
+                : 0.025
         } else if (this.meridianCourse) {
           // Reveal the relevant structures only while reviewing the internal
           // course. Preserve the actual opacity, bronze and X-ray controls.
@@ -458,6 +456,7 @@ export class Body {
     }
     this.interior.visible = this.nodes.skin.material.uniforms.alpha.value < 1
     this.deep.visible = this.nodes.muscle.material.uniforms.alpha.value < 1
+    showRegions(this)
     this.nerves.show(this)
     this.network.show(this)
     const detailed = this.studyingHeart

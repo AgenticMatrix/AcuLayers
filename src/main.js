@@ -1334,7 +1334,7 @@ function bind() {
     if (inspectingPoints() && b.dataset.channel) return meridians.channel(b.dataset.channel)
     if (inspectingPoints() && b.dataset.acuPoint) {
       meridians.choose(b.dataset.acuPoint)
-      if (b.dataset.symptom) meridians.focusIndication(b.dataset.symptom)
+      if (b.dataset.symptom) meridians.focusIndication(b.dataset.symptom, true)
       return
     }
     if (b.dataset.select) choose(b.dataset.select)

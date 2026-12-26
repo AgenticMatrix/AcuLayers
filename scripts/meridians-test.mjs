@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { neijingIndex, historicalNames } from '../src/neijing.js'
-import { loadGeometry } from '../src/atlas.js'
+import { atlas, body as assembly } from './surface-check.mjs'
+import { regionGeometry, regionSource } from '../src/indication-regions.js'
 import { femaleGeometry, femaleLandmark } from '../src/female.js'
 import { lungCourse, makeCourse, segmentCourse } from '../src/course-view.js'
 import { lessons, routes, categories, sets } from '../src/meridian-courses.js'
 import { lookup as anatomy } from '../src/data.js'
 import {
   indications,
+  indicationOptions,
+  indicationFocus,
   indicationMatch,
   indicationPanel,
   sourceGroup,
@@ -59,16 +62,39 @@ for (const [, codes] of sets.slice(pairStart, literatureStart)) {
   const [primary, paired] = codes.split(' ')
   assert(categories[primary].includes('原穴') && categories[paired].includes('络穴'))
 }
+const regions = new Map()
 for (const p of points) {
   const items = indications(p, true)
   assert.equal(items.length > 0, p.code !== 'ST17', p.code)
-  assert.match(indicationPanel(p, items, null), /<a .*href="https:/)
+  for (const female of [true, false]) {
+    const options = indicationOptions(p, female)
+    const focus = indicationFocus(options)
+    const panel = indicationPanel(p, options, focus)
+    assert.match(panel, /<a .*href="https:/)
+    assert.equal(new Set(options.map((t) => t.key)).size, options.length)
+    assert.equal(panel.match(/ checked/g)?.length || 0, options.length, p.code)
+    if (p.code === 'ST17') {
+      assert.equal(focus, null)
+      continue
+    }
+    assert.deepEqual(focus.items, options)
+    assert.deepEqual(new Set(focus.organs), new Set(indications(p, female).flatMap((t) => t.organs)))
+    assert.deepEqual(indicationFocus(options, 'none').items, [])
+    for (const item of options) {
+      assert.deepEqual(indicationFocus(options, item.key).items, [item])
+      if (item.layer) regions.set(item.key, regionSource(item))
+    }
+  }
   for (const t of items) {
     assert(t.label && t.term && (t.organs.length || t.layer), p.code)
     for (const organ of t.organs) assert(anatomy[organ], p.code + ' ' + organ)
     if (t.key === 'uterus') assert.equal(indications(p, false).find((v) => v.key === t.key).layer, 'bones')
   }
 }
+const ququan = indicationOptions({ code: 'LR8' }, false)
+assert.match(ququan.find((t) => t.key === 'pelvis').term, /月经不调、痛经、带下/)
+assert.deepEqual(indicationFocus(ququan, 'bladder,knee').organs, ['bladder'])
+assert.equal(indicationFocus(ququan, 'knee').label, '膝关节')
 assert.equal(indicationMatch({ code: 'ST36' }, '胃痛').organs[0], 'stomach')
 assert.equal(indications({ code: 'PC6' })[0].organs[0], 'heart')
 assert.equal(indications({ code: 'LU1' })[0].organs[0], 'lung')
@@ -193,7 +219,26 @@ for (const c of channels)
     c.code,
   )
 
-const { skin } = await loadGeometry(Uint8Array.from(readFileSync('public/models/atlas.bin')).buffer)
+const { skin } = atlas
+const { geometry: throat } = await assembly.thyroidStudy()
+for (const [key, source] of regions) {
+  if (source === 'muscle') continue // Registered texture mesh is checked in the viewer.
+  const base = source === 'throat' ? throat : atlas[source]
+  const patch = regionGeometry(key, base)
+  const ids = new Set(patch.index.array)
+  assert(ids.size > 0, key)
+  if (!['general', 'skin'].includes(key)) assert(patch.index.count < base.index.count, key)
+  // Each tooth and phalanx in these packed meshes is a separate closed
+  // shell. V - F/2 = 2 per shell, with no jaw, palm or metatarsals included.
+  if (['jaw', 'fingers', 'toes'].includes(key)) assert.equal(ids.size - patch.index.count / 6, 2 * 28, key)
+  const p = patch.attributes.position
+  for (const i of ids) {
+    if (key === 'jaw') assert(p.getZ(i) > 24 && p.getY(i) < 1570)
+    if (key === 'ear' && patch.attributes.strength.getX(i)) assert(Math.abs(p.getX(i)) > 63)
+    if (key === 'throat') assert.equal(patch.attributes.kind.getX(i), 4)
+    if (key === 'knee' && patch.attributes.strength.getX(i)) assert(p.getY(i) > 376 && p.getY(i) < 576)
+  }
+}
 const original = skin.index.array.slice()
 const registration = registerSurface(skin, points)
 assert.deepEqual(skin.index.array, original)

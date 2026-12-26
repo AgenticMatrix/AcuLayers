@@ -1,3 +1,4 @@
+import { nerveNames } from './nerves.js'
 import {
   createElement,
   PersonStanding,
@@ -116,6 +117,9 @@ export function buildUI() {
     <canvas id="acu-overlay" aria-hidden="true"></canvas>
     <button class="panel" id="acu-return" hidden></button>
     <output id="acu-caption" class="panel"></output>
+    <aside id="point-lens" class="panel" hidden></aside>
+    <section id="acu-steps" class="panel" aria-label="分段循行" hidden></section>
+    <button id="acu-narrow" class="panel" hidden>退出宽屏</button>
     <div id="acu-studybar" class="panel" hidden></div>
     <div id="acu-candidates" class="panel" hidden></div>
     <div id="acu-course" class="panel" role="group" aria-label="经脉循行" hidden>
@@ -153,25 +157,25 @@ export function buildUI() {
       <svg aria-hidden="true"><path/><circle r="7"/><circle r="2.5"/></svg>
       <div id="cap-card">
         <div id="cap-picker" hidden>
-          <button id="cap-prev" aria-label="上一个部位的毛细血管网">${ic('ChevronLeft',16)}</button>
-          <label><select id="cap-organ" aria-label="选择毛细血管网所在部位"></select>${ic('ChevronDown',13)}</label>
-          <button id="cap-next" aria-label="下一个部位的毛细血管网">${ic('ChevronRight',16)}</button>
+          <button id="cap-prev" aria-label="上一个部位的毛细血管网">${ic('ChevronLeft', 16)}</button>
+          <label><select id="cap-organ" aria-label="选择毛细血管网所在部位"></select>${ic('ChevronDown', 13)}</label>
+          <button id="cap-next" aria-label="下一个部位的毛细血管网">${ic('ChevronRight', 16)}</button>
         </div>
         <button id="cap-sample" aria-controls="capillary">
-          <span><span id="cap-name"></span>${ic('ZoomIn',14)}</span>
+          <span><span id="cap-name"></span>${ic('ZoomIn', 14)}</span>
           <span id="cap-mini"></span>
-          <span class="cap-key"><b></b>${ic('ArrowRight',14)}<b></b></span>
+          <span class="cap-key"><b></b>${ic('ArrowRight', 14)}<b></b></span>
         </button>
       </div>
     </div>
     <section id="capillary" aria-label="毛细血管局部放大" hidden>
       <div class="cap-head">
-        <h2>${ic('Microscope',18)}<span id="cap-title"></span></h2>
+        <h2>${ic('Microscope', 18)}<span id="cap-title"></span></h2>
         <div id="cap-tabs" role="group" aria-label="微循环观察方式">
           <button id="cap-lungs">双肺</button><button id="cap-net">肺泡网</button><button id="cap-gas">气体交换</button>
         </div>
         <button id="cap-size" aria-label="缩小观察窗"></button>
-        <button id="cap-close" aria-label="关闭毛细血管">${ic('X',18)}</button>
+        <button id="cap-close" aria-label="关闭毛细血管">${ic('X', 18)}</button>
       </div>
       <div id="cap-field">
         <canvas id="cap-model" tabindex="0" aria-label="毛细血管三维模型"></canvas>
@@ -179,9 +183,9 @@ export function buildUI() {
         <button id="cap-cast" aria-pressed="false" hidden>血管铸型</button>
         <div id="cap-gases" hidden><b>肺泡气</b><span>O₂ ↓</span><span>CO₂ ↑</span><b>血液流向 →</b></div>
         <div class="cap-overlay"><span id="cap-scale"></span><span id="cap-context">局部放大 · 血流慢放</span>
-          <button id="cap-minus" aria-label="缩小毛细血管模型">${ic('Minus',15)}</button>
-          <button id="cap-reset" aria-label="重置毛细血管视角">${ic('RotateCcw',15)}</button>
-          <button id="cap-plus" aria-label="放大毛细血管模型">${ic('Plus',15)}</button>
+          <button id="cap-minus" aria-label="缩小毛细血管模型">${ic('Minus', 15)}</button>
+          <button id="cap-reset" aria-label="重置毛细血管视角">${ic('RotateCcw', 15)}</button>
+          <button id="cap-plus" aria-label="放大毛细血管模型">${ic('Plus', 15)}</button>
         </div>
       </div>
       <div class="cap-info"><div id="cap-route"></div><p id="cap-note"></p></div>
@@ -193,6 +197,7 @@ export function buildUI() {
     <div id="layer-presets" role="group" aria-label="展示状态"></div>
     <div class="layer-caption"><span>图层</span><span>不透明度</span></div>
     <div id="layer-controls"></div>
+    <label id="nerve-selector" hidden>四肢神经示意<select id="nerve-choice"><option value="">全部主干</option>${nerveNames.map((k) => `<option>${k}</option>`).join('')}</select></label>
     <button id="all-visible">${ic('RotateCcw', 14)}恢复默认图层</button>
   </section>
   <aside id="catalogue" class="panel">
@@ -221,7 +226,7 @@ export function buildUI() {
       <div id="perfusion" hidden></div>
       <button id="preview" aria-label="单独观察模型"><div class="dial"></div><img alt="" id="organ-image"></button>
       <p id="desc"></p>
-      <button id="observe" class="primary"></button>
+      <div class="organ-actions"><button id="observe" class="primary"></button><button id="related-points" hidden>${ic('Waypoints', 16)}关联穴位</button></div>
     </section>
     <section id="sim" class="panel">
       <div class="heading"><h2>${ic('Activity', 20)}<span id="sim-title">血流模拟</span></h2>
@@ -246,7 +251,7 @@ export function buildUI() {
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。局部交换阶段突出显示毛细血管网，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。主干血管用红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
   <section>${ic('ZoomIn', 22)}<div><b>放大毛细血管</b><p>选择器官，用顶部「透视」旁的「毛细血管」开关对照末梢分支，或在「图层」里调整不透明度。点击「微循环特写」查看器官网络，部分器官可切换到「微观」。在「全身」视图中选择「图层 → 血管」，点右肺连线旁的「肺泡毛细血管网」放大观察。点击「肺部特写」查看同一双肺的血管网，打开「血管铸型」隐藏肺表面。拖动旋转，滚轮或双指缩放。点击缩小观察窗可与人体对照。切换到「肺泡网」或「气体交换」，观察红细胞和血气屏障。血流和气体扩散为慢放示意，跟随主播放键暂停。关闭后保留原视角。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
-  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」或搜索病候可查看对应的器官或区域，点「返回」回到该穴。「参照」可使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。金色虚线表示传统循行示意。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
+  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」或搜索病候可查看对应的器官或区域，点「返回」回到该穴。「参照」可查穴歌和读音、打开局部放大窗、使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。点击「分段循行」可暂停或逐段回看。金色虚线表示传统循行示意。器官的「关联穴位」按传统主治资料归类，不代表直接解剖连接。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表，距离为模型估计值。图层中的四肢神经为主要走向示意，省略脊神经根和末梢。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>

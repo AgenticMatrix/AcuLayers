@@ -1153,7 +1153,7 @@ main:not([data-mode='0']) #list {
 }
 @media (max-width: 850px) and (min-height: 531px) {
   main:has(#layer-menu:not([hidden])) #stage {
-    bottom: calc(352px + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(var(--layers-height, 352px) + max(8px, env(safe-area-inset-bottom)));
   }
   main:has(#layer-menu:not([hidden])) #tools {
     bottom: 5px;
@@ -1172,7 +1172,7 @@ main:not([data-mode='0']) #list {
     height: 30px;
   }
   main:has(#layer-menu:not([hidden])) #stage {
-    bottom: calc(299px + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(var(--layers-height, 299px) + max(8px, env(safe-area-inset-bottom)));
   }
   main:has(#layer-menu:not([hidden])) #markers {
     display: none;
@@ -2077,5 +2077,53 @@ dialog summary {
   .supply-steps button {
     font-size: 14px;
     padding: 10px;
+  }
+}
+#layer-presets [data-preset='nerves'] {
+  grid-column: 1/-1;
+  order: 1;
+  color: #ffd280;
+  height: 32px;
+}
+.layer-row[data-row='nerves'] {
+  --tone: #f1c055;
+}
+#nerve-selector {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #f5d495;
+  font-size: 13px;
+  margin: 5px 0;
+}
+#nerve-choice {
+  padding: 6px 12px;
+  border: 1px solid #43526a;
+  border-radius: 6px;
+  background: #101d30;
+  color: #ffe09a;
+}
+
+@media (max-width: 850px) {
+  #layer-presets {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  #layer-presets [data-preset='nerves'] {
+    grid-column: auto;
+    height: auto;
+    font-size: 0;
+    gap: 0;
+  }
+  #layer-presets [data-preset='nerves']::after {
+    content: '神经';
+    font-size: 12px;
+  }
+  #layer-menu {
+    max-height: calc(100% - 127px);
+  }
+}
+@media (max-height: 530px) {
+  #layer-menu {
+    max-height: calc(100% - 16px);
   }
 }

@@ -1,3 +1,4 @@
+import { NerveLayer } from './nerves.js'
 import * as T from 'three'
 import { material, oralBones, vessels } from './atlas'
 import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursion } from './organ-motion'
@@ -65,6 +66,7 @@ export class Body {
       const parent = k === 'skin' ? this.root : k === 'muscle' ? this.interior : this.deep
       parent.add(m)
     }
+    this.nerves = new NerveLayer(this.deep)
     this.network = new Vasculature(this.deep, assembly.fit)
     this.assembly = assembly
     assembly.attach(this.deep)
@@ -410,7 +412,14 @@ export class Body {
           strength =
             this.pointFocus.layer === layer
               ? 1
-              : strength * (layer === 'shell' ? 0.1 : layer === 'bones' ? 0.052 : 0.025)
+              : strength *
+                (layer === 'shell'
+                  ? this.pointFocus.related && !this.pointFocus.zoom
+                    ? 0.38
+                    : 0.1
+                  : layer === 'bones'
+                    ? 0.052
+                    : 0.025)
         } else if (this.meridianCourse) {
           // Reveal the relevant structures only while reviewing the internal
           // course. Preserve the actual opacity, bronze and X-ray controls.
@@ -448,6 +457,7 @@ export class Body {
     }
     this.interior.visible = this.nodes.skin.material.uniforms.alpha.value < 1
     this.deep.visible = this.nodes.muscle.material.uniforms.alpha.value < 1
+    this.nerves.show(this)
     this.network.show(this)
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible

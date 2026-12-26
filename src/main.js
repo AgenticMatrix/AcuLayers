@@ -1,3 +1,4 @@
+import { organEntries } from './meridians'
 import './style.css'
 import { meshBytes } from './asset'
 import { PulmonaryPlexus } from './pulmonary'
@@ -76,6 +77,10 @@ function updateDirectory() {
         hideDrawers()
       },
     )
+    if (!inspect) {
+      meridians.lens.close()
+      meridians.wide(false)
+    }
     meridians.attach()
     const swap = $('#change-catalogue')
     swap.innerHTML = ic(inspect ? 'Heart' : 'Waypoints', 14) + (inspect ? '器官' : '经络')
@@ -384,6 +389,7 @@ function info(keepLayers = false) {
       : '观察心脏表面的冠状血管和心肌。点击标注查看结构功能，切换到内部剖面可观察四个心腔和瓣膜。'
   }
   const text = focus ? (mode === 2 ? '返回血管' : '返回人体') : mode === 1 ? '进入微观细胞' : '单独观察'
+  $('#related-points').hidden = mode !== 0 || !organEntries(o.id, body.female).length
   $('#observe').innerHTML = ic(focus ? 'ArrowLeft' : mode === 1 ? 'Microscope' : 'Scan', 18) + text
   $('#preview').setAttribute('aria-label', text)
   $('#mobile-info img').src = illustration(o, false, detail)
@@ -674,7 +680,7 @@ function drawPins() {
   }
 }
 // Single source of truth for the catalogue, presets and individual sliders.
-const previous = { ...defaultLayers(), meridians: 100, capillaries: 100 }
+const previous = { ...defaultLayers(), meridians: 100, capillaries: 100, nerves: 100 }
 function updateCapillaries() {
   const { layers } = body.state
   const available = mode !== 2 && !inspectingPoints()
@@ -709,6 +715,7 @@ function setXray(next) {
     else if (beforeXray.outer && matchPreset(state.layers) === beforeXray.outer)
       state.layers = {
         ...defaultLayers(),
+        nerves: state.layers.nerves,
         meridians: state.layers.meridians,
         capillaries: state.layers.capillaries,
       }
@@ -762,6 +769,7 @@ function setPreset(id, reset = false) {
   beforeXray = null
   body.state.bronze = false
   beforeBronze = null
+  body.nerves.selected = ''
   const saved = body.state.layers
   body.state.layers = reset ? defaultLayers(id) : { ...defaultLayers(id), meridians: saved.meridians }
   if (!reset && saved.vascular && body.state.layers.vascular)
@@ -777,6 +785,7 @@ function setPreset(id, reset = false) {
     previous,
     {
       ...defaultLayers(),
+      nerves: reset ? 100 : previous.nerves,
       meridians: reset ? 100 : previous.meridians,
       capillaries: reset ? 100 : previous.capillaries,
     },
@@ -784,6 +793,12 @@ function setPreset(id, reset = false) {
   )
 }
 function initLayers() {
+  // Reserve the measured menu height on narrow screens, including the
+  // conditional nerve selector. The stage and its controls stay reachable.
+  new ResizeObserver(([entry]) => {
+    const height = entry.target.offsetHeight
+    if (height) main.style.setProperty('--layers-height', height + 'px')
+  }).observe($('#layer-menu'))
   const icon = {
     combined: 'Layers3',
     skin: 'UserRound',
@@ -791,6 +806,7 @@ function initLayers() {
     skeleton: 'Bone',
     organs: 'Heart',
     vascular: 'Activity',
+    nerves: 'Waypoints',
   }
   $('#layer-presets').innerHTML = Object.entries(presets)
     .map(([id, p]) => '<button data-preset="' + id + '">' + ic(icon[id], 17) + p.name + '</button>')
@@ -815,6 +831,8 @@ function initLayers() {
 }
 function layers() {
   const values = body.state.layers
+  $('#nerve-selector').hidden = !values.nerves
+  $('#nerve-choice').value = body.nerves.selected
   const preset = matchPreset(values)
   for (const el of all('[data-preset]')) el.setAttribute('aria-pressed', String(el.dataset.preset === preset))
   for (const row of all('.layer-row')) {
@@ -847,8 +865,8 @@ function applyPreset(id, reset = false) {
   if (isOuter) chosen[0] = id
   else if (id === 'vascular') chosen[0] = 'aorta'
   else if (wasWhole || layerFor(chosen[0]) === 'vascular') chosen[0] = 'heart'
-  const reframe = body.view === 'local' || body.view === 'face'
-  if (reframe) body.view = isOuter || id === 'vascular' ? 'full' : 'torso'
+  const reframe = body.view === 'local' || body.view === 'face' || id === 'nerves'
+  if (reframe) body.view = isOuter || id === 'vascular' || id === 'nerves' ? 'full' : 'torso'
   sync(reframe)
   showLayerMenu(true)
 }
@@ -923,7 +941,7 @@ function zoom(f, x, y) {
     lastJump = stamp
     return
   }
-  if (inspectingPoints()) meridians.stop()
+  if (inspectingPoints()) meridians.interrupt()
   engine.zoomBy(f, x, y)
 }
 function scaleBar() {
@@ -968,7 +986,11 @@ function animate(now) {
   }
   if (moving) t += dt * speed
   if (rotating) engine.drag(dt * 40, 0, false)
-  if (meridians?.view.animating) body.acuTime.value = ((now * meridians.pace) / 1850) % 1
+  if (meridians?.view.animating)
+    body.acuTime.value =
+      meridians.segment != null
+        ? Math.min(0.999, Math.max(0, (now - meridians.stepStart) / meridians.stepDuration))
+        : ((now * meridians.pace) / 1850) % 1
   engine.update(dt, t)
   supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
@@ -985,6 +1007,7 @@ function animate(now) {
     if ($('#inspect-landmark span').textContent !== action) $('#inspect-landmark span').textContent = action
   }
   if (hasMeridians()) meridians.view.draw(tags && inspectingPoints())
+  if (inspectingPoints()) meridians.lens.draw(renderer)
   drawPins()
   scaleBar()
   if (mode !== 2) pulse()
@@ -1066,6 +1089,28 @@ function bind() {
   document.addEventListener('click', invalidate, true)
   all('[data-view]').forEach((b) => (b.onclick = () => switchMode(+b.dataset.view)))
   on('#observe', observe)
+  on('#related-points', () => {
+    const id = current().id
+    hideDrawers()
+    const wasOn = !!body.state.layers.meridians
+    if (focus) {
+      focus = false
+      body.view = 'local'
+      sync()
+    }
+    if (body.state.xray === 'supply') setXray(null)
+    pointDirectory = true
+    setStrength('meridians', previous.meridians || 100)
+    updateDirectory()
+    meridians.returnOrgan = () => {
+      pointDirectory = false
+      meridians.releaseCamera()
+      if (!wasOn) setStrength('meridians', 0)
+      choose(id)
+      hideDrawers()
+    }
+    meridians.related(id)
+  })
   on('#preview', observe)
   on('#back', observe)
   on('#mobile-view', () => (inspectingPoints() ? meridians.toggleFocus() : observe()))
@@ -1120,7 +1165,7 @@ function bind() {
   on('#percent', reset)
   on('#reset', reset)
   on('#spin', () => {
-    if (inspectingPoints()) meridians.stop()
+    if (inspectingPoints()) meridians.interrupt()
     rotating = !rotating
     $('#spin').classList.toggle('active', rotating)
   })
@@ -1185,6 +1230,8 @@ function bind() {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
       const specific = sexFor(chosen[0])
+      if (inspectingPoints() && meridians.relatedView && meridians.relatedId === 'uterus' && sex === 'male')
+        meridians.returnToPoint()
       if (inspectingPoints() && ['local', 'wrist', 'indication'].includes(meridians.angle)) {
         if (specific) chosen[0] = 'heart'
         body.state.sex = sex
@@ -1240,6 +1287,11 @@ function bind() {
     info()
     invalidate()
   })
+  $('#nerve-choice').onchange = (e) => {
+    body.nerves.selected = e.target.value
+    body.nerves.show(body)
+    invalidate()
+  }
   on('#layer-presets', (e) => {
     const b = e.target.closest('[data-preset]')
     if (b) applyPreset(b.dataset.preset)
@@ -1256,7 +1308,7 @@ function bind() {
     else main.classList.add('collapsed')
   })
   on('#open-list', () => {
-    if (inspectingPoints()) meridians.stop()
+    if (inspectingPoints()) meridians.interrupt()
     main.classList.remove('collapsed')
     if (mobile()) {
       main.classList.add('show-list')
@@ -1265,7 +1317,7 @@ function bind() {
   })
   on('#scrim', hideDrawers)
   on('#mobile-info', () => {
-    if (inspectingPoints()) meridians.stop()
+    if (inspectingPoints()) meridians.interrupt()
     main.classList.add('show-info')
     $('#scrim').hidden = false
   })
@@ -1321,6 +1373,9 @@ function bind() {
   })
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
+    if (e.key === 'Escape' && meridians?.lens.pin) return meridians.lens.close()
+    if (e.key === 'Escape' && main.classList.contains('acu-wide')) return meridians.wide(false)
+    if (e.key === 'Escape' && meridians?.segment != null) return meridians.setAngle(meridians.angle)
     if (e.target.tagName === 'SELECT') return
     if (
       e.key === 'Escape' &&
@@ -1387,7 +1442,7 @@ function bind() {
     zoom(Math.exp(-T.MathUtils.clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.002), -0.26, 0.26)), x, y)
   }
   canvas.onpointerdown = (e) => {
-    if (inspectingPoints()) meridians.stop()
+    if (inspectingPoints()) meridians.interrupt()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, local(e))
     moved = pointers.size > 1

@@ -1,13 +1,14 @@
+import { buildAxis, drawAxis } from './meridian-axes.js'
 import * as T from 'three'
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { registerSurface, fitSurface, exposed, pointRotation } from './meridian-surface'
 import { chestVertex, moveChestPoint } from './organ-motion'
-import { lungCourse, drawCourse, makeCourse } from './course-view'
+import { lungCourse, drawCourse, makeCourse, segmentCourse } from './course-view'
 import { lessons } from './meridian-courses'
 import { scales } from './meridian-study'
-import atlas from './meridians.json'
+import atlas from './meridians.json' with { type: 'json' }
 const { points, channels } = atlas
 const colors = Object.fromEntries(channels.map((c) => [c.code, c.color]))
 const clamp = T.MathUtils.clamp
@@ -147,7 +148,7 @@ export class MeridianLayer {
     point,
     side,
     angle,
-    { site, route, comparison, scale, blind, reference, allowed, passage },
+    { site, route, comparison, scale, blind, reference, allowed, passage, segment },
   ) {
     this.channel = channel
     this.blind = blind
@@ -165,11 +166,20 @@ export class MeridianLayer {
       angle === 'anchor'
         ? this.model.references.find((r) => r.name === reference && (!r.paired || r.side === side))
         : null
+    this.axis = angle === 'axis' ? buildAxis(this.model, this.active) : null
     const focus = this.body.pointFocus
     this.model.group.visible = !focus && !this.unmarked
     if (focus) {
-      this.body.courseFrame = this.focusFrame(focus, side)
-      this.pins = []
+      this.body.courseFrame =
+        focus.related && !focus.zoom
+          ? {
+              center: vector(0, this.body.modelHeight / 2, 0),
+              span: this.body.modelHeight * 1.24,
+              width: 882,
+              height: this.body.modelHeight,
+            }
+          : this.focusFrame(focus, side)
+      this.pins = focus.related ? this.model.pins.filter((p) => focus.related.includes(p.point.code)) : []
       this.labels = []
       this.hits = []
       this.course = this.ruler = null
@@ -180,11 +190,14 @@ export class MeridianLayer {
     const lesson = lessons[channel]
     const spec =
       route?.path || (angle === 'course' ? lesson?.path : angle === 'branch' ? lesson?.branch : null)
-    const course =
+    const full =
       spec &&
       (angle === 'course' && channel === 'LU'
         ? lungCourse(this.body, this.active)
         : makeCourse(this.body, this.model, spec, side))
+    const course = segment != null && full ? segmentCourse(full, segment) : full
+    this.stopCount = (full?.labels.length || 1) - 1
+    if (course?.organs) this.body.courseOrgans = course.organs
     const ruler =
       angle === 'measure'
         ? scales[scale]
@@ -204,7 +217,8 @@ export class MeridianLayer {
         )
       return !channel || p.point.channel === channel || (angle === 'wrist' && p.point.code === 'LI1')
     })
-    if (this.reference) this.pins = [this.active]
+    if (this.reference || this.axis) this.pins = [this.active]
+    if (segment != null) this.pins = []
     this.course = this.showLines && course
     this.surface = angle === 'surface'
     this.animating =
@@ -216,7 +230,7 @@ export class MeridianLayer {
     this.ruler = ruler
     if (course || this.surface || selection) {
       const bounds = new T.Box3().setFromPoints(course?.path || this.pins.map((p) => p.position))
-      if (angle === 'course' && channel !== 'LU') {
+      if (segment == null && angle === 'course' && channel !== 'LU') {
         const primary = this.body.bounds(lesson.organs[0])
         for (const v of [primary.min, primary.max])
           bounds.expandByPoint(vector(...this.body.landmark(v.toArray())))
@@ -230,21 +244,30 @@ export class MeridianLayer {
             ? this.active.normal.z < -0.5
             : !selection && lesson?.back
       this.body.courseFrame =
-        channel === 'LU' && !selection && !allowed
+        segment != null
           ? {
-              center: vector(...this.body.landmark([0, this.surface ? 1090 : 1210, 20])),
-              span: this.surface ? 860 : 640,
-              width: this.surface ? 820 : 525,
-              height: this.surface ? 655 : 460,
-            }
-          : {
               center: bounds.getCenter(vector()),
-              span: Math.max(225, size.y * 1.22),
-              width: Math.max(210, size.x * 1.14 + (course ? 185 : 105)),
-              height: Math.max(138, size.y + 56),
+              span: Math.max(330, size.y * 1.65),
+              width: Math.max(312, size.x + 220),
+              height: Math.max(245, size.y * 1.5 + 120),
               back,
             }
+          : channel === 'LU' && !selection && !allowed
+            ? {
+                center: vector(...this.body.landmark([0, this.surface ? 1090 : 1210, 20])),
+                span: this.surface ? 860 : 640,
+                width: this.surface ? 820 : 525,
+                height: this.surface ? 655 : 460,
+              }
+            : {
+                center: bounds.getCenter(vector()),
+                span: Math.max(225, size.y * 1.22),
+                width: Math.max(210, size.x * 1.14 + (course ? 185 : 105)),
+                height: Math.max(138, size.y + 56),
+                back,
+              }
     }
+    if (this.measuring) this.body.courseFrame.yaw = this.scaleRotation(side)
     this.model.mask.visible = this.showLines && !this.body.state.layers.shell
     const visibleChannels = allowed && new Set(this.pins.map((pin) => pin.point.channel))
     for (const [code, [outline, line]] of this.model.routes) {
@@ -255,7 +278,12 @@ export class MeridianLayer {
             ? visibleChannels.has(code)
             : !channel || code === channel
       outline.visible = line.visible =
-        this.showLines && (!selection || !!passage) && !this.reference && enabled
+        segment == null &&
+        this.showLines &&
+        (!selection || !!passage) &&
+        !this.reference &&
+        !this.axis &&
+        enabled
       line.material.linewidth = channel && !passage ? 2.7 : 1.8
       outline.material.linewidth = line.material.linewidth + 1.8
     }
@@ -295,6 +323,14 @@ export class MeridianLayer {
     const body = this.body
     body.targetRotation.copy(pointRotation(this.model.tree, pin, body.angles.x))
     body.target.copy(pin.position)
+    if (this.axis) {
+      const box = new T.Box3().setFromPoints(this.axis.lines.flatMap((l) => l.samples.map((s) => s.position)))
+      const span = box.getSize(vector()).length()
+      body.target.copy(box.getCenter(vector()))
+      body.desired = Math.max(145, span * 1.55, (span * 1.32 * body.height) / body.width)
+      body.manual = true
+      return
+    }
     // Keep both reference points of the six-division scale above the toolbar.
     if (pin.point.code === 'LU4') body.target.y -= 41
     body.desired =
@@ -351,7 +387,7 @@ export class MeridianLayer {
       !this.pins.some(
         (pin) => pin.point !== goal.point && distance(pin) < offset && exposed(this.model.tree, pin, dir),
       )
-    return { correct, goal, marker }
+    return { correct, goal, marker, feedback: surfaceOffset(this.model.tree, goal, marker) }
   }
   pick(x, y) {
     const label = this.labels.find((r) => Math.abs(r.x - x) < r.w / 2 && Math.abs(r.y - y) < 15)
@@ -399,7 +435,7 @@ export class MeridianLayer {
     ctx.clearRect(0, 0, w, h)
     this.labels = []
     this.hits = []
-    if (this.body.pointFocus || this.unmarked) return
+    if ((this.body.pointFocus && !this.body.pointFocus.related) || this.unmarked) return
     const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
@@ -420,6 +456,7 @@ export class MeridianLayer {
     }
     this.hits.sort((a, b) => b.rank - a.rank)
     if (this.course) drawCourse(ctx, this.body, this.course, tags, this.hits)
+    if (this.axis) drawAxis(this, ctx, dir)
     if (this.ruler && tags && this.showLines) this.drawRuler(ctx)
     if (tags && !this.course) {
       ctx.font = '500 ' + (small ? 12 : 13) + 'px "PingFang SC",sans-serif'
@@ -588,7 +625,7 @@ export class MeridianLayer {
     // where both endpoints and as many intermediate marks as possible show.
     let best = 0,
       max = -1
-    for (let i = -15; i <= 15; i++) {
+    for (let i = -31; i <= 31; i++) {
       const yaw = (i / 10) * side
       const dir = vector(-Math.sin(yaw), 0, Math.cos(yaw))
       let score = -Math.abs(yaw) * 0.1
@@ -705,4 +742,34 @@ export class MeridianLayer {
     ctx.stroke()
     ctx.restore()
   }
+}
+
+// Approximate the short trace on the local skin. Do not report a surface
+// distance across occluded folds, opposite limbs or gaps in the mesh.
+export function surfaceOffset(tree, goal, marker) {
+  const start = goal.position,
+    end = marker.position
+  const delta = end.clone().sub(start)
+  const span = delta.length()
+  if (span < 1) return '落点接近标记中心'
+  const directions = ['左右', '上下', '前后']
+  const suffix = delta
+    .toArray()
+    .map((v, i) => (Math.abs(v) > span * 0.4 ? '偏' + directions[i][v > 0 ? 0 : 1] : ''))
+    .filter(Boolean)
+    .join('、')
+  const prefix = '相对目标' + suffix + '（按人体方向）'
+  const fallback = prefix + ' · 直线约 ' + Math.round(span) + ' mm'
+  if (span > 95 || goal.normal.dot(marker.normal) < 0.55) return fallback
+  let last = start,
+    d = 0
+  const n = Math.ceil(span / 2)
+  for (let i = 1; i <= n; i++) {
+    const hit = tree.closestPointToPoint(start.clone().lerp(end, i / n))
+    const step = last.distanceTo(hit.point)
+    if (step > 4 || hit.distance > 7) return fallback
+    d += step
+    last = hit.point
+  }
+  return prefix + ' · 模型体表约 ' + Math.round(d) + ' mm'
 }

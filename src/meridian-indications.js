@@ -60,6 +60,18 @@ const synonyms = new Map(
     拉肚子: '泄泻',
     头疼: '头痛',
     牙疼: '牙痛',
+    齿痛: '牙痛',
+    腰疼: '腰痛',
+    肩疼: '肩痛',
+    膝疼: '膝痛',
+    头晕: '眩晕',
+    鼻出血: '鼻衄',
+    喉咙痛: '咽痛',
+    反胃: '恶心',
+    胸疼: '胸痛',
+    膝盖痛: '膝痛',
+    眼睛痛: '眼痛',
+    心慌: '心悸',
     胃疼: '胃痛',
     肺部: '肺',
     胃部: '胃',
@@ -67,11 +79,48 @@ const synonyms = new Map(
     大便难: '便秘',
   }),
 )
+// Keep terms distinct from regional headings. A result for knee pain
+// must be supported by a knee symptom, not merely a lower-limb reference.
+const headings = {
+  leg: '下肢不适',
+  waist: '腰背不适',
+  nose: '鼻部不适',
+  shoulder: '肩部不适',
+  face: '口面不适',
+  chest: '胸胁不适',
+  throat: '咽喉不适',
+  bladder: '排尿异常',
+  neck: '颈项不适',
+  arm: '上肢不适',
+  foot: '足踝不适',
+  hand: '手部不适',
+  eyes: '眼部红痛',
+}
+const specific = {
+  肩痛: /肩.{0,3}痛/,
+  膝痛: /膝.{0,3}痛/,
+  腰痛: /腰.{0,2}痛/,
+  咽痛: /咽.{0,3}痛/,
+  眼痛: /[目眼].{0,2}痛/,
+  胸痛: /胸.{0,2}痛/,
+  鼻衄: /鼻衄|鼻出血/,
+}
 export function indicationMatch(p, term, female) {
   const query = synonyms.get(term) || term
-  return indications(p, female).find(
-    (t) => t.term.includes(query) || t.label.includes(query) || (t.key === 'uterus' && query === '子宫'),
+  const list = indications(p, female)
+  const exact = list.find((t) => t.term.split('、').includes(query))
+  if (exact) return { ...exact, rank: 3 }
+  const match = list.find(
+    (t) =>
+      t.term.includes(query) ||
+      t.term.split('、').some((w) => Object.hasOwn(specific, query) && specific[query].test(w)),
   )
+  if (match) return { ...match, rank: 2 }
+  const region = list.find(
+    (t) =>
+      t.label.includes(query) || (t.key === 'uterus' && query === '子宫') || headings[t.key]?.includes(query),
+  )
+  if (region) return { ...region, rank: 1 }
 }
 
 function sourceLink(path) {
@@ -107,5 +156,6 @@ export function indicationPanel(p, items, current) {
      : `<p>${note}</p>`
  }
  ${sourceLink(entries[p.code]?.[0])}
+ ${p.code === 'PC6' ? '<br><a class="acu-source-link" href="https://www.mskcc.org/zh-hans/cancer-care/patient-education/acupressure-nausea-and-vomiting" target="_blank" rel="noopener noreferrer">恶心条目 · MSK 资料 ↗</a>' : ''}
  </div>`
 }

@@ -152,3 +152,44 @@ export function drawCourse(ctx, body, course, tags, pins) {
   }
   ctx.restore()
 }
+
+// Use the same samples as the overview so curved transitions and the
+// non-uniform lung waypoints keep their original shape.
+const regionsToOrgans = {
+  肺: 'lung',
+  属肺: 'lung',
+  肺系: 'trachea',
+  大肠: 'colon',
+  下络大肠: 'colon',
+  胃: 'stomach',
+  胃口: 'stomach',
+  还循胃口: 'stomach',
+  膈: 'diaphragm',
+  上膈: 'diaphragm',
+  脾: 'spleen',
+  小肠: 'bowel',
+  心: 'heart',
+  心包: 'heart',
+  肾: 'kidney',
+  膀胱: 'bladder',
+  肝: 'liver',
+  胆: 'gall',
+  脊柱: 'spinal',
+  脑: 'brain',
+  舌根: 'tongue',
+}
+export function segmentCourse(full, index) {
+  const a = full.labels[index],
+    b = full.labels[index + 1]
+  const path = full.path.slice(a[0] * 14, b[0] * 14 + 1)
+  const organ = regionsToOrgans[b[1]] || regionsToOrgans[a[1]]
+  return {
+    path,
+    screen: path.map(() => new Vector3()),
+    labels: [
+      [0, a[1], a[2]],
+      [b[0] - a[0], b[1], b[2]],
+    ],
+    organs: organ ? [organ] : [],
+  }
+}

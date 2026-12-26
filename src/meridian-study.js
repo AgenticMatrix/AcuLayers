@@ -20,7 +20,23 @@ export const scales = [
   scale('CV2', 'CV8', 5, '耻骨联合上缘至脐', { CV3: 1, CV4: 2, CV5: 3, CV6: 3.5, CV7: 4 }),
   scale('CV16', 'CV22', 9, '胸骨正中', {}, ['CV17', 'CV18', 'CV19', 'CV20', 'CV21']),
   scale('ST35', 'ST41', 16, '小腿前面', { ST36: 3, ST37: 6, ST38: 8, ST39: 9, ST40: 8 }),
-  scale('EX-LE8', 'SP9', 13, '小腿内侧', { SP6: 3, SP7: 6, SP8: 10 }, ['SP5']),
+  scale(
+    'EX-LE8',
+    'SP9',
+    13,
+    '小腿内侧',
+    { SP6: 3, SP7: 6, SP8: 10, KI7: 2, KI8: 2, KI9: 5, LR5: 5, LR6: 7 },
+    ['SP5'],
+  ),
+  scale('BL36', 'BL40', 14, '臀沟至腘横纹', { BL37: 6, BL38: 13 }, ['BL39']),
+  scale(
+    'BL40',
+    'BL60',
+    16,
+    '腘横纹至外踝水平',
+    { BL55: 2, BL56: 5, BL58: 9, BL59: 13, GB35: 9, GB36: 9, GB37: 11, GB38: 12, GB39: 13 },
+    ['BL57'],
+  ),
 ]
 export function scaleFor(point, includes = () => true) {
   return scales.findIndex((s) => s.codes.includes(point.code) && includes(s.a) && includes(s.b))
@@ -50,7 +66,12 @@ export function saveSet(key, values) {
     return false
   }
 }
-export const collectionLabels = { stars: '我的收藏', mistakes: '错题复习', compare: '对照清单' }
+export const collectionLabels = {
+  learned: '已学穴位',
+  stars: '我的收藏',
+  mistakes: '错题复习',
+  compare: '对照清单',
+}
 export const layers = {
   skin: '皮肤',
   muscle: '肌肉',

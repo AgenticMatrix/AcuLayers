@@ -109,6 +109,12 @@ const landmarks = {
   内踝尖: [39, 89, -26],
   外踝尖: [115, 80, -27],
   踝前横纹: [84, 84, 26],
+  跟腱内侧: [63, 89, -83],
+  跟腱外侧: [99, 82, -83],
+  食指掌指关节: [286, 808, 28],
+  第二掌骨基底: [271, 872, -1],
+  鼻下缘: [0, 1553, 94],
+  上唇缘: [0, 1534, 91],
   足跟: [79, 25, -80],
   足底前部: [116, -5, 66],
   足背: [108, 45, 90],
@@ -252,7 +258,8 @@ export function fitSurface(registration, skin) {
     offsets.set(pin.point.code + '/' + side, pin.position.clone().sub(before))
   }
   for (const pin of pins) {
-    if (pin.point.channel !== 'BL' || pin.point.region !== '背部') continue
+    if (pin.point.channel !== 'BL' || pin.point.region !== '背部' || Number(pin.point.code.slice(2)) >= 41)
+      continue
     const y = dorsal.get(pin.point.pos[1])
     if (y !== undefined) align(pin, pin.side, y)
   }
@@ -267,6 +274,46 @@ export function fitSurface(registration, skin) {
         if (!pin) continue
         align(pin, side, T.MathUtils.lerp(start.position.y, end.position.y, unit / count))
       }
+    }
+  }
+  // Use the fitted umbilicus and upper/lower abdominal endpoints, even
+  // when the reference acupoint is absent from the 365 reading list.
+  const midline = new Map(
+    pins.filter((p) => p.point.channel === 'CV').map((p) => [p.point.code, p.position.y]),
+  )
+  const rowHeights = new Map()
+  for (const pin of pins) {
+    const { channel, code, pos } = pin.point
+    const n = Number(code.slice(2))
+    const height =
+      channel === 'ST' && n >= 19 && n <= 30
+        ? 25 - n
+        : channel === 'KI' && n >= 11 && n <= 21
+          ? n - 16 + (n >= 17 ? 1 : 0)
+          : code === 'SP15'
+            ? 0
+            : code === 'SP16'
+              ? 3
+              : null
+    if (height !== null) {
+      const y = T.MathUtils.lerp(
+        midline.get('CV8'),
+        midline.get(height >= 0 ? 'CV16' : 'CV2'),
+        Math.abs(height) / (height >= 0 ? 8 : 5),
+      )
+      align(pin, pin.side, y)
+    }
+    if (channel === 'BL' && n >= 11 && n <= 30) rowHeights.set(pos[1], pin.position.y)
+  }
+  for (const pin of pins) {
+    const { channel, code, pos } = pin.point
+    if (
+      channel === 'BL' &&
+      Number(code.slice(2)) >= 41 &&
+      Number(code.slice(2)) <= 54 &&
+      rowHeights.has(pos[1])
+    ) {
+      align(pin, pin.side, rowHeights.get(pos[1]))
     }
   }
   function route({ path: samples, side, from, to }) {

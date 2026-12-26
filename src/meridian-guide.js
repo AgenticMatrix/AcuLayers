@@ -1,5 +1,5 @@
 import { ic } from './ui'
-import { cunReference } from './meridians.json'
+import { cunReference } from './meridians.json' with { type: 'json' }
 
 // GuanXue marks a few words with Markdown emphasis. Treat all other text as plain text.
 function prose(value) {

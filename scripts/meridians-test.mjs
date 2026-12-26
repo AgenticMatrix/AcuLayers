@@ -4,13 +4,15 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { neijingIndex, historicalNames } from '../src/neijing.js'
 import { loadGeometry } from '../src/atlas.js'
 import { femaleGeometry, femaleLandmark } from '../src/female.js'
-import { lungCourse, makeCourse } from '../src/course-view.js'
+import { lungCourse, makeCourse, segmentCourse } from '../src/course-view.js'
 import { lessons, routes, categories, sets } from '../src/meridian-courses.js'
 import { lookup as anatomy } from '../src/data.js'
 import { indications, indicationMatch, indicationPanel } from '../src/meridian-indications.js'
-import { period } from '../src/meridian-reading.js'
+import { axisSpec, buildAxis } from '../src/meridian-axes.js'
+import songs from '../src/meridian-songs.json' with { type: 'json' }
+import { period, readingOf } from '../src/meridian-reading.js'
 import { pages } from '../src/meridian-sources.js'
-import { pairStart } from '../src/meridian-courses.js'
+import { pairStart, literatureStart } from '../src/meridian-courses.js'
 import { scales, scaleFor, siteChoices, quizOrder } from '../src/meridian-study.js'
 import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
 
@@ -44,8 +46,8 @@ assert.equal(
 )
 assert.equal(scaleFor({ code: 'PC6' }), 2)
 assert.deepEqual([23, 0, 1, 2, 3, 4, 5].map(period), [10, 10, 11, 11, 0, 0, 1])
-assert.equal(sets.length - pairStart, 12)
-for (const [, codes] of sets.slice(pairStart)) {
+assert.equal(literatureStart - pairStart, 12)
+for (const [, codes] of sets.slice(pairStart, literatureStart)) {
   const [primary, paired] = codes.split(' ')
   assert(categories[primary].includes('原穴') && categories[paired].includes('络穴'))
 }
@@ -107,6 +109,30 @@ assert.equal(points.filter((p) => p.channel !== 'EX').length, 362)
 assert.equal(points.filter((p) => p.channel === 'EX' && p.clause !== '补充').length, 51)
 assert.equal(points.filter((p) => p.clause === '补充').length, 6)
 assert.equal(Object.keys(lessons).length, 14)
+assert.deepEqual(Object.keys(songs).sort(), Object.keys(lessons).sort())
+for (const word of ['腰痛', '肩疼', '膝痛', '鼻塞', '咽痛', '胸痛', '恶心']) {
+  assert(
+    points.some((p) => indicationMatch(p, word, true)?.rank >= 2),
+    word,
+  )
+}
+assert.equal(indicationMatch({ code: 'PC6' }, '恶心', false).rank, 3)
+assert.match(readingOf('内关'), /PC6/)
+for (const song of Object.values(songs))
+  for (const c of song) if (/[一-鿿]/.test(c)) assert(!readingOf(c).includes('未收录'), c)
+const calibrated = points.filter((p) => axisSpec(p) || scaleFor(p) >= 0)
+console.log(calibrated.length, 'named points with an axis or a ruler')
+function checkSegments(course) {
+  let prev = course.path[0]
+  for (let i = 0; i < course.labels.length - 1; i++) {
+    const segment = segmentCourse(course, i)
+    assert.equal(segment.path[0], prev)
+    assert.equal(segment.path.length, segment.labels[1][0] * 14 + 1)
+    for (const id of segment.organs) assert(anatomy[id], id)
+    prev = segment.path.at(-1)
+  }
+  assert.equal(prev, course.path.at(-1))
+}
 assert.equal(new Set(routes.map((r) => r.key)).size, 23)
 const codes = new Set(points.map((p) => p.code))
 for (const l of Object.values(lessons)) for (const k of l.organs) assert(anatomy[k], k)
@@ -184,8 +210,11 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
         spec,
       )
       assert(course.labels.length >= 2, spec)
+      checkSegments(course)
     }
-    const { path } = lungCourse(body, pin(1))
+    const lung = lungCourse(body, pin(1))
+    checkSegments(lung)
+    const { path } = lung
     assert(path.at(-1).distanceTo(pin(1).position) < 0.001)
     assert(path.every((p) => p.toArray().every(Number.isFinite)))
     assert(path.some((p) => p.x * side > 60 && p.y > pin(3).position.y))
@@ -193,6 +222,12 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
   assert.equal(new Set(lines.map((l) => l.channel)).size, 14)
   for (const pin of pins) {
     const { point: p, side, site } = pin
+    if (axisSpec(p)) {
+      const axis = buildAxis({ tree, references }, pin)
+      assert(axis.lines.length && !axis.title.includes('undefined'), p.code)
+      for (const { samples } of axis.lines)
+        for (const t of samples) assert(tree.closestPointToPoint(t.position).distance < 0.001, p.code)
+    }
     if (p.channel === 'BL' && p.region === '背部') {
       const paired = pins.find(
         (v) => v.point.channel === 'GV' && v.point.pos[1] === p.pos[1] && v.position.y > 870,

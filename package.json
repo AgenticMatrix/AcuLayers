@@ -12,7 +12,7 @@
     "build:pulmonary": "node scripts/pulmonary-build.mjs",
     "audit:pulmonary": "node scripts/pulmonary-test.mjs",
     "audit:vascular": "node scripts/vascular-audit.mjs",
-    "test": "node scripts/bones-test.mjs && node scripts/clavicle-test.mjs && node scripts/vascular-test.mjs geometry && node scripts/intestine-test.mjs && node scripts/airway-test.mjs && node scripts/ureter-test.mjs && node scripts/capillary-test.mjs && node scripts/organ-beds-test.mjs && node scripts/bed-depth-test.mjs && node scripts/pulmonary-test.mjs && node scripts/meridians-test.mjs && node scripts/smoke.mjs"
+    "test": "node scripts/bones-test.mjs && node scripts/clavicle-test.mjs && node scripts/vascular-test.mjs geometry && node scripts/intestine-test.mjs && node scripts/airway-test.mjs && node scripts/ureter-test.mjs && node scripts/capillary-test.mjs && node scripts/organ-beds-test.mjs && node scripts/bed-depth-test.mjs && node scripts/pulmonary-test.mjs && node scripts/meridians-test.mjs && node scripts/nerve-test.mjs && node scripts/smoke.mjs"
   },
   "dependencies": {
     "lucide": "0.544.0",

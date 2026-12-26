@@ -133,7 +133,7 @@ export const lessons = {
   ),
   PC: lesson(
     'heart diaphragm',
-    '心包 胸中 膈 中焦 下焦',
+    '胸中 心包 膈 中焦 下焦',
     '起于胸中，联系心包，向下通过膈肌，依次示意上、中、下焦。三焦按传统区域表达。',
     'PC8 无名指 TE1',
     '从掌心分向无名指端，与手少阳三焦经相接。',
@@ -145,7 +145,7 @@ export const lessons = {
     '经肩部与缺盆入胸，布于膻中，联系心包，下膈分布于三焦。',
     'CV17 ST12 颈侧 TE17 TE20 颊',
     '胸部支线向上，经缺盆、颈和耳后，绕到耳上再下行面颊。',
-    '布膻中，散落心包，下膈，循属三焦。',
+    '布膻中，散络心包，下膈，循属三焦。',
   ),
   GB: lesson(
     'gall liver diaphragm',
@@ -161,7 +161,7 @@ export const lessons = {
     '从下腹挟胃上行，联系肝胆，越膈到胁肋，沿咽喉、眼系上至头顶。',
     '肝 膈 肺',
     '肝区的支脉向上穿膈，联系肺，与手太阴肺经衔接。',
-    '复从肝别贯膈，上注肺。',
+    '抵小腹，挟胃，属肝，络胆，上贯膈，布胁肋。',
   ),
   GV: lesson(
     'spinal brain kidney',
@@ -384,4 +384,46 @@ for (const [i, name] of channelNames.entries()) {
     byTag(i, '原穴') + ' ' + byTag(paired, '络穴'),
     `比较${name}经原穴与${channelNames[paired]}经络穴的体表位置。`,
   ])
+}
+
+// Excerpts are for comparing the sequence in historical texts.
+export const literatureStart = sets.length
+sets.push(
+  [
+    '背部俞穴歌 · 上背',
+    'BL12 BL13 BL14 BL15 BL16',
+    '《针灸大成》卷四“风门、肺俞，厥阴、心、督”。依次对照上背内侧一线。',
+  ],
+  [
+    '腹部中穴歌 · 胸前',
+    'CV22 CV21 CV20 CV19 CV18 CV17',
+    '《针灸大成》卷四“天突、璇玑，华盖、紫宫，玉堂、膻中”。歌从上向下，今序从下向上。',
+  ],
+  [
+    '腹部中穴歌 · 上腹',
+    'CV14 CV13 CV12 CV11 CV10 CV9',
+    '《针灸大成》卷四“巨阙、上脘，中脘、建里，下脘、水分”。观察与脐的相对高度。',
+  ],
+  [
+    '八法交会八穴歌 · 上下肢',
+    'SP4 PC6 GB41 TE5 SI3 BL62 LU7 KI6',
+    '《针灸大成》卷五。按歌诀先后，交替观察上、下肢四组交会穴。仅作古籍配穴研习。',
+  ],
+)
+
+// Branches selected for the illustrated routes. Excerpts follow the wording
+// of the corresponding channel sections of Zhen Jiu Da Cheng.
+export const branchReadings = {
+  LU: '从腕后列缺穴，直出次指内廉出其端。',
+  LI: '从缺盆上颈贯颊，入下齿中，还出挟口，交人中。',
+  ST: '起胃下口，循腹里，下至气冲而合。',
+  SP: '复从胃别上膈，注心中。',
+  HT: '从心系，上侠咽，系目。',
+  SI: '从缺盆贯颈上颊，至目锐眦，却入耳中。',
+  BL: '从膊内左右别，下贯胛，侠脊内。',
+  KI: '从肺出络心，注胸中。',
+  PC: '从掌中循小指次指出其端。',
+  TE: '从膻中上出缺盆，上项，侠耳后直上。',
+  GB: '别跗上，入大指，循歧骨内出其端。',
+  LR: '复从肝，别贯膈，上注肺。',
 }

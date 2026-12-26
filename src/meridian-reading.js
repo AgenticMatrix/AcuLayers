@@ -1,3 +1,42 @@
+import songs from './meridian-songs.json' with { type: 'json' }
+// Single-character suggestions are derived from pypinyin 0.56.0 (MIT).
+// Point-level readings always take precedence over isolated characters.
+import sounds from './meridian-sounds.json' with { type: 'json' }
+import atlas from './meridians.json' with { type: 'json' }
+
+const changes = {
+  ST: '歌从头维、下关、颊车起，今序从承泣起，头维列 ST8。',
+  BL: '歌中附分至秩边列于承扶之前，今序先列承扶至委中，再列背部第二侧线。',
+  TE: '歌末先列丝竹，今序耳门在丝竹空之前。',
+  LR: '歌题十三穴，今序十四穴。歌中“羊矢”与今名急脉的关系可对读原书。',
+  GV: '歌题二十七穴，今序增列中枢。本图谱另列印堂 GV24+，不计入歌题。',
+  LI: '古歌“五里”“禾髎”在今序中称手五里、口禾髎。',
+  GB: '歌中两处“窍阴”按位置分别对照头窍阴、足窍阴。',
+  CV: '歌中“中上脘”连读，今序分列中脘、上脘。',
+}
+export function readingOf(word) {
+  const key = word.trim()
+  if (!key) return '输入穴名或单字，亦可点选歌诀中的字。'
+  const point = atlas.points.find((q) => q.name === key)
+  if (point) return point.name + ' · ' + point.pinyin + ' ' + point.code
+  return (
+    Array.from(key)
+      .filter((c) => /[一-鿿]/.test(c))
+      .map((c) => c + ' ' + (sounds[c] || '未收录'))
+      .join('　') || '请输入汉字'
+  )
+}
+
+function ancientSong(code) {
+  const song = songs[code]
+  const chars = [...song]
+    .map((c) => (sounds[c] ? `<button data-word="${c}" title="${sounds[c]}">${c}</button>` : c))
+    .join('')
+  return `<details class="acu-song"><summary>《针灸大成》穴歌 · 古今对读</summary>
+  <p>${chars}</p>
+  <small>据卷六、卷七及异本整理，补缺字、调整标点。${changes[code] || '歌中部分穴名有省称，今序见下方穴名表。'}</small>
+  ${bookLink(code)}</details>`
+}
 import { order } from './meridian-courses.js'
 
 export const period = (hour) => Math.floor(((hour + 21) % 24) / 2)
@@ -35,11 +74,13 @@ export function bookLink(channel) {
   return `<a class="acu-source-link" href="https://www.shidianguji.com/book/CADAL02093067/chapter/${second ? '1laxhtx0bftvt' : '1laxhtr82tr17'}" target="_blank" rel="noopener noreferrer">《针灸大成》卷${second ? '七' : '六'} · 查看原书 ↗</a>`
 }
 export function readingPanel(group, p, reading, classical) {
-  if (!cues[group.code]) return ''
+  const reader = `<div class="acu-pronounce"><input id="acu-word" aria-label="穴名或单字查音" maxlength="8" placeholder="查读音，如 郄、膻中"><output id="acu-sound">${readingOf('')}</output>
+  <small>多音字列常见读音，穴名以整词标音为准。</small></div>`
+  if (!cues[group.code]) return reader
   return `<div class="acu-reader"><h3>${group.name} · 穴序记忆</h3>
- <p>${cues[group.code]}<small>自编助记 · 全经起止</small></p>
+ ${ancientSong(group.code)}${reader}<p>${cues[group.code]}<small>自编助记 · 全经起止</small></p>
  <div class="acu-chips"><button data-act="recite" aria-pressed="${reading}">${reading ? '停止带读' : '逐穴带读'}</button><button data-act="say">读本穴</button></div>
  <small id="acu-speech">${classical ? '按本版收录的今名顺序' : '按现代穴序'} · 可点选定位</small>
  <div class="acu-verse">${group.entries.map((q) => `<button data-read-point="${q.code}" aria-pressed="${q === p}"><span>${q.pinyin}</span>${q.name}</button>`).join('')}</div>
- ${bookLink(group.code)}<small>古歌穴序和今名可能有异，以上为本图谱助记。</small></div>`
+ </div>`
 }

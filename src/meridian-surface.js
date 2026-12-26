@@ -63,6 +63,21 @@ const landmarks = {
   颏部: [0, 1498, 85],
   头顶: [0, 1720, -21],
   枕外隆凸: [0, 1570, -113],
+  前发际中点: [0, 1651, 69],
+  后发际中点: [0, 1500, -97],
+  眉弓: [34, 1611, 86],
+  颧弓: [66, 1575, 54],
+  第一二掌骨间: [292, 845, 11],
+  食指末节: [309, 752, 80],
+  拇指末节: [323, 817, 60],
+  小指末节: [196, 776, 68],
+  大趾末节: [86, 29, 151],
+  第五趾外侧: [141, 27, 117],
+  足背中部: [98, 49, 65],
+  胸背正中: [0, 1278, -140],
+  第七胸椎区: [0, 1225, -130],
+  第二腰椎区: [0, 1012, -104],
+  第四腰椎区: [0, 948, -121],
   后颈根部: [0, 1431, -110],
   胸骨上窝: [0, 1405, 66],
   锁骨中段: [83, 1399, 73],
@@ -220,6 +235,27 @@ export function fitSurface(registration, skin) {
   // Calibrate relative heights after fitting each subject. Reproject along
   // the local skin, preserving the landmark's transverse placement.
   const offsets = new Map()
+  // Corresponding midline and paired dorsal sites share a transverse
+  // level. Keep the lateral distance on each subject's own fitted surface.
+  const dorsal = new Map(
+    pins
+      .filter((p) => p.point.channel === 'GV' && p.position.y > 870)
+      .map((p) => [p.point.pos[1], p.position.y]),
+  )
+  function align(pin, side, y) {
+    const before = pin.position.clone()
+    for (let i = 0; i < 10 && Math.abs(pin.position.y - y) > 0.01; i++) {
+      const sample = pin.position.clone()
+      sample.y = y
+      Object.assign(pin, fit(attach(tree.closestPointToPoint(sample))))
+    }
+    offsets.set(pin.point.code + '/' + side, pin.position.clone().sub(before))
+  }
+  for (const pin of pins) {
+    if (pin.point.channel !== 'BL' || pin.point.region !== '背部') continue
+    const y = dorsal.get(pin.point.pos[1])
+    if (y !== undefined) align(pin, pin.side, y)
+  }
   for (const side of [1, -1]) {
     const anchors = new Map(pins.filter((p) => p.side === side && !p.site).map((p) => [p.point.code, p]))
     for (const { a, b, count, offsets: units } of scales) {
@@ -229,14 +265,7 @@ export function fitSurface(registration, skin) {
       for (const [code, unit] of Object.entries(units)) {
         const pin = anchors.get(code)
         if (!pin) continue
-        const before = pin.position.clone()
-        const y = T.MathUtils.lerp(start.position.y, end.position.y, unit / count)
-        for (let i = 0; i < 10 && Math.abs(pin.position.y - y) > 0.01; i++) {
-          const sample = pin.position.clone()
-          sample.y = y
-          Object.assign(pin, fit(attach(tree.closestPointToPoint(sample))))
-        }
-        offsets.set(code + '/' + side, pin.position.clone().sub(before))
+        align(pin, side, T.MathUtils.lerp(start.position.y, end.position.y, unit / count))
       }
     }
   }

@@ -457,6 +457,7 @@ export class Vasculature {
       mesh.material.uniforms.castMode.value = Number(body.cast)
       if (body.arterialFocus && !forward(type)) alpha *= 0.058
       if (!cycle) alpha *= layers.vascular / 100
+      if (body.pointFocus) alpha *= 0.032
       const feeds =
         (['iliac', 'leg', 'arm', 'neck', 'pelvic'].includes(main) || (type === 'H' && id === 'liver')) &&
         [...b.parents].some((parent) => selected.has(parent) || feeders.has(parent))

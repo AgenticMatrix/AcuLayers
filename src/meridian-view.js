@@ -24,7 +24,9 @@ function createModel(registration, body) {
   group.add(mask)
   model.routes = new Map()
   for (const c of [...channels, { code: 'wrist', color: '#ffcc70' }]) {
-    const positions = []
+    const positions = [],
+      phase = []
+    const distance = { 1: 0, '-1': 0 }
     for (const line of c.code === 'wrist' ? model.branches : model.lines) {
       if (line.channel && line.channel !== c.code) continue
       for (let i = 1; i < line.path.length; i++) {
@@ -32,18 +34,35 @@ function createModel(registration, body) {
           b = line.path[i]
         // Never bridge the air gap between a limb and the torso.
         if (a.distanceTo(b) > 12) continue
+        phase.push(distance[line.side] / 175)
+        distance[line.side] += a.distanceTo(b)
         positions.push(a.x, a.y, a.z, b.x, b.y, b.z)
       }
     }
     if (!positions.length) continue
     const geometry = new LineSegmentsGeometry().setPositions(positions)
+    geometry.setAttribute('acuPhase', new T.InstancedBufferAttribute(new Float32Array(phase), 1))
     const pair = [0x081c32, c.color].map((color, i) => {
       const line = new LineSegments2(
         geometry,
         new LineMaterial({ color, transparent: true, depthWrite: false }),
       )
+      line.material.customProgramCacheKey = () => 'meridian-line-' + i
       line.material.onBeforeCompile = (shader) => {
         shader.uniforms.chest = body.chest
+        if (i) {
+          shader.uniforms.acuTime = body.acuTime
+          shader.vertexShader =
+            'attribute float acuPhase; varying float pulseAt;\n' +
+            shader.vertexShader.replace('void main() {', 'void main() { pulseAt=acuPhase;')
+          shader.fragmentShader =
+            'uniform float acuTime; varying float pulseAt;\n' +
+            shader.fragmentShader.replace(
+              'vec4 diffuseColor = vec4( diffuse, alpha );',
+              `vec4 diffuseColor = vec4( diffuse, alpha );
+          if (acuTime>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.83,.36),smoothstep(.78,1.,fract(pulseAt-acuTime)));`,
+            )
+        }
         shader.vertexShader =
           chestVertex +
           shader.vertexShader
@@ -70,6 +89,7 @@ function createModel(registration, body) {
 export class MeridianLayer {
   constructor(body, overlay) {
     this.body = body
+    body.acuTime = { value: -1 }
     this.registration = registerSurface(body.models.male.geometry.skin, points)
     this.models = new Map()
     this.showLines = true
@@ -94,7 +114,33 @@ export class MeridianLayer {
     this.model?.group.removeFromParent()
     this.hits = []
     this.labels = []
+    this.animating = false
     this.replayStart = null
+  }
+  focusFrame(target, side) {
+    const body = this.body
+    if (target.layer) {
+      const [x, y, z] = target.center
+      return {
+        center: vector(...body.landmark([x * side, y, z])),
+        span: target.span,
+        width: target.span * 0.78,
+        height: target.span * 0.76,
+        yaw: target.yaw * side,
+      }
+    }
+    const box = new T.Box3()
+    for (const id of target.organs) box.union(body.bounds(id))
+    const bounds = new T.Box3().setFromPoints(
+      [box.min, box.max].map((v) => vector(...body.landmark(v.toArray()))),
+    )
+    const size = bounds.getSize(vector())
+    return {
+      center: bounds.getCenter(vector()),
+      span: Math.max(155, size.y * 1.55),
+      width: Math.max(155, size.x * 1.43),
+      height: Math.max(105, size.y * 1.19),
+    }
   }
   filter(
     channel,
@@ -109,18 +155,28 @@ export class MeridianLayer {
     this.active = this.model.pins.find(
       (p) => p.point === point && p.site === site && (!bilateral || p.side === side),
     )
+    const distance = (r) =>
+      r.position.distanceTo(this.active.position) + 60 * Math.max(0, -r.normal.dot(this.active.normal))
     this.nearby = this.model.references
       .filter((r) => !r.paired || r.side === side)
-      .sort(
-        (a, b) =>
-          a.position.distanceToSquared(this.active.position) -
-          b.position.distanceToSquared(this.active.position),
-      )
+      .sort((a, b) => distance(a) - distance(b))
       .slice(0, 3)
     this.reference =
       angle === 'anchor'
         ? this.model.references.find((r) => r.name === reference && (!r.paired || r.side === side))
         : null
+    const focus = this.body.pointFocus
+    this.model.group.visible = !focus && !this.unmarked
+    if (focus) {
+      this.body.courseFrame = this.focusFrame(focus, side)
+      this.pins = []
+      this.labels = []
+      this.hits = []
+      this.course = this.ruler = null
+      this.animating = this.measuring = this.surface = false
+      this.body.acuTime.value = -1
+      return
+    }
     const lesson = lessons[channel]
     const spec =
       route?.path || (angle === 'course' ? lesson?.path : angle === 'branch' ? lesson?.branch : null)
@@ -151,6 +207,11 @@ export class MeridianLayer {
     if (this.reference) this.pins = [this.active]
     this.course = this.showLines && course
     this.surface = angle === 'surface'
+    this.animating =
+      this.showLines &&
+      (this.surface || !!this.course || angle === 'wrist') &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.body.acuTime.value = this.animating ? 0 : -1
     this.measuring = angle === 'measure'
     this.ruler = ruler
     if (course || this.surface || selection) {
@@ -267,6 +328,31 @@ export class MeridianLayer {
     this.replayStart = performance.now()
     this.body.span = Math.max(this.body.span, this.body.desired * 1.7)
   }
+  // A surface pick, not a flat screen-distance check. Opposite sides of
+  // the same limb may project to the same pixel. Only score visible sites.
+  testSurface(x, y) {
+    const { camera, root } = this.body
+    const raycaster = new T.Raycaster()
+    raycaster.setFromCamera({ x: (2 * x) / this.width - 1, y: 1 - (2 * y) / this.height }, camera)
+    const ray = raycaster.ray.applyMatrix4(root.matrixWorld.clone().invert())
+    const hit = this.model.tree.raycastFirst(ray, T.DoubleSide)
+    if (!hit) return
+    const marker = { position: hit.point, normal: hit.face.normal }
+    const dir = ray.direction.clone().negate()
+    const distance = (pin) => pin.position.distanceTo(hit.point)
+    const goals = this.pins.filter((pin) => pin.point === this.active.point)
+    const goal = goals.sort((a, b) => distance(a) - distance(b))[0]
+    const offset = distance(goal)
+    // Tolerance is for this exercise only. A nearer pin on the same
+    // channel wins even when the finger or toe landmarks are very close.
+    const correct =
+      offset <= 12 &&
+      exposed(this.model.tree, goal, dir) &&
+      !this.pins.some(
+        (pin) => pin.point !== goal.point && distance(pin) < offset && exposed(this.model.tree, pin, dir),
+      )
+    return { correct, goal, marker }
+  }
   pick(x, y) {
     const label = this.labels.find((r) => Math.abs(r.x - x) < r.w / 2 && Math.abs(r.y - y) < 15)
     if (label) return label.pin
@@ -292,6 +378,7 @@ export class MeridianLayer {
     // Surface pins move with the torso even at a fixed camera angle.
     const { root, camera, chest } = this.body
     if (
+      !this.animating &&
       this.replayStart == null &&
       this.lastBreath === chest.value.x &&
       this.lastPins === this.pins &&
@@ -312,6 +399,7 @@ export class MeridianLayer {
     ctx.clearRect(0, 0, w, h)
     this.labels = []
     this.hits = []
+    if (this.body.pointFocus || this.unmarked) return
     const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
     const pixel = vector()
     for (const pin of this.pins) {
@@ -411,6 +499,37 @@ export class MeridianLayer {
         .project(camera)
       this.drawReference(ctx, ((1 + pixel.x) * w) / 2, ((1 - pixel.y) * h) / 2)
     }
+    if (this.marker && exposed(this.model.tree, this.marker, dir)) {
+      moveChestPoint(pixel.copy(this.marker.position), chest.value)
+        .applyMatrix4(root.matrixWorld)
+        .project(camera)
+      const x = ((pixel.x + 1) * w) / 2,
+        y = ((1 - pixel.y) * h) / 2
+      const goal = this.hits.find((h) => h.selected)
+      ctx.save()
+      ctx.strokeStyle = '#ff716c'
+      if (goal) {
+        ctx.setLineDash([5, 4])
+        ctx.lineWidth = 1.7
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(goal.x, goal.y)
+        ctx.stroke()
+        ctx.setLineDash([])
+      }
+      ctx.beginPath()
+      ctx.moveTo(x - 6, y - 6)
+      ctx.lineTo(x + 6, y + 6)
+      ctx.moveTo(x - 6, y + 6)
+      ctx.lineTo(x + 6, y - 6)
+      ctx.lineWidth = 5
+      ctx.strokeStyle = '#321621'
+      ctx.stroke()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = '#ff716c'
+      ctx.stroke()
+      ctx.restore()
+    }
     if (this.replayStart != null) this.drawGuide(ctx)
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const { x, y, selected, color, rank } = this.hits[i]
@@ -431,10 +550,9 @@ export class MeridianLayer {
       }
     }
   }
-  drawReference(ctx, x, y) {
+  drawReference(ctx, x, y, text = this.reference.name) {
     if (x < 0 || x > this.width || y < 0 || y > this.height) return
     ctx.save()
-    const text = this.reference.name
     ctx.font = '600 13px "PingFang SC", sans-serif'
     const half = ctx.measureText(text).width / 2 + 10
     const first = this.labels[0]
@@ -545,9 +663,25 @@ export class MeridianLayer {
     // Trace a neighboring point only if it is named in this guide and visible
     // on the same side. Other references remain in the source caption.
     const name = pin.point.locating.guideFormula.match(/^邻穴 · (.+?) ─/)?.[1]
-    const origin =
+    let origin =
       name &&
       this.hits.find((p) => p.pin.point.name === name && (!p.pin.point.bilateral || p.pin.side === pin.side))
+    if (!origin) {
+      const { root, chest, camera } = this.body
+      const dir = vector(0, 0, 1).applyQuaternion(root.quaternion.clone().invert())
+      for (const r of this.nearby) {
+        if (!exposed(this.model.tree, r, dir)) continue
+        const v = moveChestPoint(r.position.clone(), chest.value)
+          .applyMatrix4(root.matrixWorld)
+          .project(camera)
+        const a = ((1 + v.x) * this.width) / 2,
+          b = ((1 - v.y) * this.height) / 2
+        if (Math.abs(v.x) > 0.86 || Math.abs(v.y) > 0.72 || Math.hypot(a - x, b - y) < 21) continue
+        origin = { x: a, y: b }
+        this.drawReference(ctx, a, b, r.name)
+        break
+      }
+    }
     const f = Math.max(0, Math.min(1, (t - 0.45) / 1.15))
     ctx.save()
     ctx.lineWidth = 2

@@ -336,7 +336,11 @@ export const sets = [
   ['任脉与阴跷', 'LU7 KI6', '八脉交会 · 列缺与照海'],
   ['胸腹对照', 'CV12 PC6 ST36 SP4', '比较前臂、小腿及腹部标志'],
   ['背俞与募穴', 'BL13 LU1 BL15 CV14', '对照胸腹与背部的传统对应关系'],
+  ['头与四肢', 'HT7 PC6 SP6 GV24+', '观察腕部相邻两穴，并与小腿、眉间对照。'],
+  ['颈肩与手腕', 'GB20 GB21 SI3 LU7', '从枕后到肩部，再比较手腕两侧的分布。'],
+  ['腰背与下肢', 'GV4 BL23 BL40 BL60', '先对照腰部同一水平的穴位，再向下观察膝后与外踝。'],
 ]
+export const pairStart = sets.length
 export const categories = {}
 const tag = (code, name) => (categories[code] ??= []).push(name)
 for (const row of [
@@ -367,3 +371,17 @@ for (const [name, codes] of Object.entries({
 }))
   for (const code of codes.split(' ')) tag(code, name)
 export const order = ['LU', 'LI', 'ST', 'SP', 'HT', 'SI', 'BL', 'KI', 'PC', 'TE', 'GB', 'LR']
+
+// Generate both directions of each paired channel from the same point
+// classification used in the study filters. Preserve the original set URLs.
+const channelNames = ['肺', '大肠', '胃', '脾', '心', '小肠', '膀胱', '肾', '心包', '三焦', '胆', '肝']
+const byTag = (i, tag) =>
+  Object.keys(categories).find((code) => code.startsWith(order[i]) && categories[code].includes(tag))
+for (const [i, name] of channelNames.entries()) {
+  const paired = i ^ 1
+  sets.push([
+    name + '原 · ' + channelNames[paired] + '络',
+    byTag(i, '原穴') + ' ' + byTag(paired, '络穴'),
+    `比较${name}经原穴与${channelNames[paired]}经络穴的体表位置。`,
+  ])
+}

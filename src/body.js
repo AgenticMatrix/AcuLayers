@@ -234,7 +234,7 @@ export class Body {
       )
       this.target.copy(center)
       this.target.y -= (24 * this.desired) / this.height
-      if (back) this.targetRotation.x = Math.PI
+      this.targetRotation.x = back ? Math.PI : this.courseFrame.yaw || 0
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
@@ -314,6 +314,9 @@ export class Body {
   }
   get located() {
     return this.view === 'local' && !this.state.focus && this.state.mode === 0
+  }
+  get pointFocus() {
+    return this.meridianCourse ? this.acuFocus : null
   }
   get meridianCourse() {
     return this.view === 'meridian-course' && !this.state.focus && this.state.mode === 0
@@ -403,7 +406,12 @@ export class Body {
         let strength = layers[layer] / 100
         if (cycle || this.cast) strength = 0
         else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
-        else if (this.meridianCourse) {
+        else if (this.pointFocus) {
+          strength =
+            this.pointFocus.layer === layer
+              ? 1
+              : strength * (layer === 'shell' ? 0.1 : layer === 'bones' ? 0.052 : 0.025)
+        } else if (this.meridianCourse) {
           // Reveal the relevant structures only while reviewing the internal
           // course. Preserve the actual opacity, bronze and X-ray controls.
           strength *= layer === 'shell' ? 0.21 : layer === 'bones' ? 0.14 : 0.055
@@ -427,7 +435,10 @@ export class Body {
       // individual atlas meshes. Keep the originals for isolated fallbacks.
       const active = selected.includes(key)
       const fallback = focus && !this.study && !this.studyingHeart && active
-      const core = key === 'heart' && !focus && (cycle || (layers.organs > 0 && !hidden.has(key)))
+      const core =
+        key === 'heart' &&
+        !focus &&
+        (cycle || this.pointFocus?.organs.includes('heart') || (layers.organs > 0 && !hidden.has(key)))
       m.visible = Boolean(fallback || core)
       if (!m.visible) continue
       m.material.uniforms.alpha.value = core && !cycle ? layers.organs / 100 : 1
@@ -471,6 +482,7 @@ export class Body {
         if (this.arterialFocus) alpha = 0.96
         else if (this.cast) alpha = 0.83
         else alpha *= layers.organs / 100
+        if (this.pointFocus) alpha = this.courseOrgans.includes('heart') ? 1 : (0.038 * layers.organs) / 100
       }
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.depthTest = !pulmonary

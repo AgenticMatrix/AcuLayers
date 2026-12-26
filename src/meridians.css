@@ -1022,3 +1022,211 @@ main.acu-immersive
     padding-inline: 3px;
   }
 }
+
+/* Shared reading, clinical source and anatomical comparison controls */
+main:not(.inspecting-points) #acu-return {
+  display: none;
+}
+#acu-return {
+  position: absolute;
+  top: 65px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  white-space: nowrap;
+  color: var(--aqua);
+  font-size: 13px;
+  padding: 8px 14px;
+  border: 1px solid #37c6bd85;
+  background: #0c2439ed;
+  border-radius: 18px;
+}
+#acu-index [data-pane] {
+  padding-inline: clamp(4px, 0.48vw, 8px);
+  white-space: nowrap;
+}
+#acu-indications {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+#acu-indications h3,
+.acu-clock h3 {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #edf7ff;
+}
+#acu-indications p,
+.acu-reader p {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--gray);
+  margin: 5px 0 8px;
+}
+.acu-summary,
+.acu-targets button,
+.acu-back,
+.acu-current {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid #435c766b;
+  background: #10253b;
+  padding: 9px 11px;
+  color: var(--aqua);
+  border-radius: 9px;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.acu-summary {
+  margin: 8px 0;
+  padding: 7px 9px;
+  background: #133340;
+  border-color: #45e3d34d;
+}
+.acu-summary span,
+.acu-targets span {
+  color: #e3f0ff;
+  flex: 1;
+  text-align: left;
+}
+.acu-targets {
+  display: grid;
+  gap: 6px;
+}
+.acu-targets b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.acu-back {
+  justify-content: center;
+}
+.acu-current {
+  gap: 4px 10px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.acu-current strong {
+  font-size: 18px;
+}
+.acu-current small {
+  color: var(--gray);
+  font-size: 12px;
+}
+.acu-current span {
+  margin-left: auto;
+  color: #ffe0a3;
+}
+.acu-source-link {
+  color: #6cded4;
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 1.7;
+  display: inline-block;
+}
+.acu-source-link:hover {
+  text-decoration: underline;
+}
+.acu-clock {
+  padding: 0 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.acu-clock strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #ffda98;
+  font-size: 14px;
+}
+.acu-clock small,
+.acu-reader small {
+  font-size: 11px;
+  color: var(--gray);
+  font-weight: 400;
+}
+.acu-clock h3 small {
+  float: right;
+}
+#acu-time {
+  width: 100%;
+  accent-color: var(--aqua);
+  margin: 10px 0 6px;
+  cursor: pointer;
+}
+.acu-branches,
+.acu-verse {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+.acu-verse {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 190px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.acu-reader small {
+  display: block;
+  margin: 7px 0 4px;
+}
+.acu-branches button,
+#acu-study .acu-verse button {
+  display: block;
+  min-width: 0;
+  background: #10253b;
+  border: 1px solid #435c766b;
+  padding: 6px 1px;
+  color: #b9cde4;
+  text-align: center;
+  font-size: 13px;
+  border-radius: 7px;
+}
+#acu-study .acu-verse button span {
+  display: block;
+  color: inherit;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+.acu-branches button:is(:hover, [aria-pressed='true']),
+#acu-study .acu-verse button:is(:hover, [aria-pressed='true']),
+.acu-summary:hover,
+.acu-back:hover,
+#acu-indications button:is(:hover, [aria-pressed='true']),
+#acu-return:hover {
+  background: #143e47;
+  border-color: #36daceab;
+  color: var(--aqua);
+}
+#list [data-symptom] small {
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1120px) {
+  #acu-index [data-pane] {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  #acu-tour {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 850px) {
+  #acu-return {
+    top: 58px;
+  }
+  #acu-index [data-pane] {
+    padding-inline: 7px;
+  }
+}

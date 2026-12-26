@@ -22,17 +22,10 @@ export const scales = [
   scale('ST35', 'ST41', 16, '小腿前面', { ST36: 3, ST37: 6, ST38: 8, ST39: 9, ST40: 8 }),
   scale('EX-LE8', 'SP9', 13, '小腿内侧', { SP6: 3, SP7: 6, SP8: 10 }, ['SP5']),
 ]
-export function scaleFor(point) {
-  const i = scales.findIndex((s) => s.codes.includes(point.code))
-  if (i >= 0) return i
-  if (['下肢', '足部'].includes(point.region)) return ['KI', 'LR', 'SP'].includes(point.channel) ? 9 : 8
-  if (['上肢', '手部'].includes(point.region)) return point.pos[1] > 1110 ? 0 : 2
-  return point.pos[1] > 1240 ? 7 : point.pos[1] > 1010 ? 5 : 6
+export function scaleFor(point, includes = () => true) {
+  return scales.findIndex((s) => s.codes.includes(point.code) && includes(s.a) && includes(s.b))
 }
-export function sourceFor(p) {
-  if (p.clause === '补充') return '补充条目 · 传统名称及区域参照'
-  return (p.channel === 'EX' ? 'GB/T 40997—2021' : 'GB/T 12346—2021') + ' · ' + p.clause
-}
+export { standardLink as sourceFor } from './meridian-sources.js'
 export function passageFor(group, lesson, route) {
   const classic =
     route?.quote || (['GV', 'CV'].includes(group.code) && !route) ? '《难经·二十八难》' : '《灵枢·经脉》'

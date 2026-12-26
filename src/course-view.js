@@ -91,6 +91,13 @@ export function drawCourse(ctx, body, course, tags, pins) {
     ctx.stroke()
     ctx.restore()
   }
+  if (body.acuTime?.value >= 0) {
+    const v = screen[Math.floor(body.acuTime.value * screen.length)]
+    ctx.beginPath()
+    ctx.fillStyle = '#fff5b6'
+    ctx.arc(v.x, v.y, 5, 0, 2 * Math.PI)
+    ctx.fill()
+  }
   const small = w < 480
   ctx.font = '500 ' + (small ? 12 : 13) + 'px "PingFang SC", sans-serif'
   ctx.textBaseline = 'middle'

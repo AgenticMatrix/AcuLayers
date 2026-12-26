@@ -84,8 +84,8 @@ function updateDirectory() {
   $('#cat-title').textContent = inspect ? '经络目录' : ['器官目录', '循环路线', '血液成分'][mode]
   $('#cat-icon').innerHTML = ic(inspect ? 'Waypoints' : ['Layers3', 'HeartPulse', 'Microscope'][mode], 20)
   $('#find').hidden = mode !== 0
-  const hint = inspect ? '穴名、拼音或编号' : '搜索器官或系统'
-  $('#search').placeholder = hint
+  const hint = inspect ? '穴名、拼音、编号或主治' : '搜索器官或系统'
+  $('#search').placeholder = inspect ? '穴名或主治' : hint
   $('#search').setAttribute('aria-label', hint)
   if (changed) {
     $('#search').value = ''
@@ -955,12 +955,20 @@ function animate(now) {
     (Math.abs(body.desired - body.span) > 0.01 ||
       body.target.distanceToSquared(body.center) > 0.001 ||
       body.targetRotation.distanceToSquared(body.angles) > 0.000001)
-  if (!moving && !rotating && !settling && meridians?.view.replayStart == null && now > redrawUntil) {
+  if (
+    !moving &&
+    !rotating &&
+    !settling &&
+    !meridians?.view.animating &&
+    meridians?.view.replayStart == null &&
+    now > redrawUntil
+  ) {
     requestAnimationFrame(animate)
     return
   }
   if (moving) t += dt * speed
   if (rotating) engine.drag(dt * 40, 0, false)
+  if (meridians?.view.animating) body.acuTime.value = ((now * meridians.pace) / 1850) % 1
   engine.update(dt, t)
   supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
@@ -1177,7 +1185,7 @@ function bind() {
       const sex = b.dataset.sex
       if (body.state.sex === sex) return
       const specific = sexFor(chosen[0])
-      if (inspectingPoints() && ['local', 'wrist'].includes(meridians.angle)) {
+      if (inspectingPoints() && ['local', 'wrist', 'indication'].includes(meridians.angle)) {
         if (specific) chosen[0] = 'heart'
         body.state.sex = sex
         sync(false)
@@ -1265,7 +1273,11 @@ function bind() {
     const b = e.target.closest('button')
     if (!b) return
     if (inspectingPoints() && b.dataset.channel) return meridians.channel(b.dataset.channel)
-    if (inspectingPoints() && b.dataset.acuPoint) return meridians.choose(b.dataset.acuPoint)
+    if (inspectingPoints() && b.dataset.acuPoint) {
+      meridians.choose(b.dataset.acuPoint)
+      if (b.dataset.symptom) meridians.focusIndication(b.dataset.symptom)
+      return
+    }
     if (b.dataset.select) choose(b.dataset.select)
     if (b.id === 'clear') {
       $('#search').value = ''
@@ -1310,6 +1322,14 @@ function bind() {
   window.addEventListener('keydown', (e) => {
     if ($('#guide').open) return
     if (e.target.tagName === 'SELECT') return
+    if (
+      e.key === 'Escape' &&
+      inspectingPoints() &&
+      meridians.indication &&
+      !main.matches('.show-info,.show-list') &&
+      $('#layer-menu').hidden
+    )
+      return meridians.returnToPoint()
     if (e.key === 'Escape' && inspectingPoints() && meridians.immersive) return meridians.endStudy()
     if (e.key === 'Escape' && !$('#layer-menu').hidden) {
       showLayerMenu(false)

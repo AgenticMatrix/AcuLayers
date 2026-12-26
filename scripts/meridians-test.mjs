@@ -7,7 +7,11 @@ import { femaleGeometry, femaleLandmark } from '../src/female.js'
 import { lungCourse, makeCourse } from '../src/course-view.js'
 import { lessons, routes, categories, sets } from '../src/meridian-courses.js'
 import { lookup as anatomy } from '../src/data.js'
-import { scales, siteChoices, quizOrder } from '../src/meridian-study.js'
+import { indications, indicationMatch, indicationPanel } from '../src/meridian-indications.js'
+import { period } from '../src/meridian-reading.js'
+import { pages } from '../src/meridian-sources.js'
+import { pairStart } from '../src/meridian-courses.js'
+import { scales, scaleFor, siteChoices, quizOrder } from '../src/meridian-study.js'
 import { registerSurface, fitSurface, pointRotation, exposed } from '../src/meridian-surface.js'
 
 const { points, channels, cunReference } = JSON.parse(readFileSync('src/meridians.json'))
@@ -31,13 +35,47 @@ assert.equal(modeled.length, 419)
 assert.equal(new Set(points.map((p) => p.name)).size, 419)
 // The textual total includes repeats. Only a known modern correspondence can supply a pin.
 const classic = neijingIndex(points)
+assert.equal(pages.size, 413)
+assert.equal(pages.get('LU1'), 13)
+assert.equal(scaleFor({ code: 'PC2' }), -1)
+assert.equal(
+  scaleFor({ code: 'PC6' }, (k) => k !== 'PC7'),
+  -1,
+)
+assert.equal(scaleFor({ code: 'PC6' }), 2)
+assert.deepEqual([23, 0, 1, 2, 3, 4, 5].map(period), [10, 10, 11, 11, 0, 0, 1])
+assert.equal(sets.length - pairStart, 12)
+for (const [, codes] of sets.slice(pairStart)) {
+  const [primary, paired] = codes.split(' ')
+  assert(categories[primary].includes('原穴') && categories[paired].includes('络穴'))
+}
+for (const p of points) {
+  const items = indications(p, true)
+  assert.equal(items.length > 0, p.code !== 'ST17', p.code)
+  assert.match(indicationPanel(p, items, null), /<a .*href="https:/)
+  for (const t of items) {
+    assert(t.label && t.term && (t.organs.length || t.layer), p.code)
+    for (const organ of t.organs) assert(anatomy[organ], p.code + ' ' + organ)
+    if (t.key === 'uterus') assert.equal(indications(p, false).find((v) => v.key === t.key).layer, 'bones')
+  }
+}
+assert.equal(indicationMatch({ code: 'ST36' }, '胃痛').organs[0], 'stomach')
+assert.equal(indications({ code: 'PC6' })[0].organs[0], 'heart')
+assert.equal(indications({ code: 'LU1' })[0].organs[0], 'lung')
+assert.equal(indicationMatch({ code: 'LI4' }, '头痛').layer, 'bones')
 const [opening, ...body] = classic.passages
 assert.equal(new Set(classic.passages.map((g) => g.id)).size, 40)
 assert.equal(opening.count, 5)
-assert.equal(body.reduce((n, g) => n + g.count, 0), 360)
+assert.equal(
+  body.reduce((n, g) => n + g.count, 0),
+  360,
+)
 assert.equal(classic.entries.length, 161)
 assert.equal(classic.sites, 305)
-assert.deepEqual(classic.mentions.get('GV20').map((g) => g.id), ['heat', 'head'])
+assert.deepEqual(
+  classic.mentions.get('GV20').map((g) => g.id),
+  ['heat', 'head'],
+)
 assert(!classic.mentions.has('GV24+'))
 for (const code of Object.keys(historicalNames)) assert(classic.mentions.has(code), code)
 for (const g of classic.passages) {
@@ -155,6 +193,13 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
   assert.equal(new Set(lines.map((l) => l.channel)).size, 14)
   for (const pin of pins) {
     const { point: p, side, site } = pin
+    if (p.channel === 'BL' && p.region === '背部') {
+      const paired = pins.find(
+        (v) => v.point.channel === 'GV' && v.point.pos[1] === p.pos[1] && v.position.y > 870,
+      )
+      if (paired)
+        assert(Math.abs(pin.position.y - paired.position.y) < 0.12, p.code + ' vertical registration')
+    }
     const key = p.code + '/' + side + '/' + site
     const anchor = p.sites?.[site] || p.pos
     if (anchor[0]) assert(pin.position.x * side > 0, key)

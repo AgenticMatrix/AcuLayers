@@ -366,13 +366,16 @@ export class Assembly {
       if (useFull) for (const m of list) m.visible = false
       for (const m of group) {
         const name = m.name
+        const target = body.pointFocus?.organs.includes(name)
         const on = name === (body.meridianCourse ? body.courseOrgans[0] : id)
         const highlight = on || (gastroesophageal && (name === 'food' || name === 'stomach'))
         const gender = sexFor(name)
         m.visible =
           anatomy &&
           (!gender || gender === sex) &&
-          (cycle || (layers.organs > 0 && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name)))
+          (cycle ||
+            target ||
+            (layers.organs > 0 && !hidden.has({ ovary: 'ovary_l', lung: 'lungL' }[name] || name)))
         if (!m.visible) continue
         showModel(m, sex === 'female', true)
         if (m.geometry.userData.seams) showDigestiveEnds(m.geometry, cycle ? null : hidden)
@@ -399,6 +402,7 @@ export class Assembly {
           else if (name === 'lung') alpha = on ? (layers.vascular ? 0.32 : 1) : 0.71
           else if (!on && ['diaphragm', 'thymus'].includes(name)) alpha = 0.23
           alpha *= layers.organs / 100
+          if (body.pointFocus) alpha = target ? 1 : alpha * 0.65
         }
         const mat = m.material
         showSupply(

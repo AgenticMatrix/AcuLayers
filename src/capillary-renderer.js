@@ -7,7 +7,7 @@ import { sexFor } from './female.js'
 // slider is off (an open portrait can turn it back on).
 export function includesBed(body, organ) {
   const { mode, id, focus, hidden, sex } = body.state
-  if (focus || (sexFor(organ) && sexFor(organ) !== sex)) return false
+  if (body.pointFocus || focus || (sexFor(organ) && sexFor(organ) !== sex)) return false
   if (mode === 1) return organ === 'lung' ? id !== 'body' : id !== 'pulm'
   if (body.meridianCourse && organ !== body.courseOrgans[0]) return false
   const key = { lung: 'lungL', ovary: 'ovary_l' }[organ] || organ

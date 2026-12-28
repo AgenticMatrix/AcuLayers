@@ -1,5 +1,31 @@
+# 依赖与构建缓存
 node_modules/
+.vite/
+.vite-temp/
+.venv/
+__pycache__/
+*.py[cod]
+
+# 网站、离线版和模型处理的中间文件
 dist/
 work/
-.DS_Store
 /人体图谱.html
+
+# 教学视频、预览、校验报告和根目录的演示截图
+/output/
+/人体模型重叠校验.html
+/*.png
+
+# 测试与日志
+/coverage/
+/test-results/
+/playwright-report/
+*.log
+
+# 本地配置和系统文件
+.env
+.env.*
+!.env.example
+!.env.*.example
+.DS_Store
+Thumbs.db

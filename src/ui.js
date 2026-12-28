@@ -1,3 +1,4 @@
+import codeLicense from '../LICENSE?raw'
 import { nerveNames } from './nerves.js'
 import {
   createElement,
@@ -101,6 +102,8 @@ export function tool(id, icon, text, cls = '', size = 19) {
 }
 
 export function buildUI() {
+  // Bundle the license so the single-file atlas can display it offline.
+  const licenseUrl = URL.createObjectURL(new Blob([codeLicense], { type: 'text/plain;charset=utf-8' }))
   const bronzeButton =
     '<button data-bronze aria-label="铜人皮肤" aria-pressed="false" data-tip="切换铜人皮肤并显示经络穴位"><i></i>铜人</button>'
   $('#app').innerHTML = `
@@ -260,6 +263,7 @@ export function buildUI() {
   <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」会同时突出所列的器官和区域。勾选可组合查看，「单看」可放大一处。搜索病候可直达对应部位，点「返回」回到该穴。「参照」可查穴歌和读音、打开局部放大窗、使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。点击「分段循行」可暂停或逐段回看。金色虚线表示传统循行示意。器官的「关联穴位」按传统主治资料归类，不代表直接解剖连接。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表，距离为模型估计值。图层中的四肢神经为主要走向示意，省略脊神经根和末梢。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
+    <p>AcuLayers 的原创代码采用 <a href="${licenseUrl}" target="_blank" rel="noopener">GNU GPL 第 2 版（GPL-2.0-only）</a>。第三方代码、模型和资料保留各自的许可及署名。<a href="https://github.com/AgenticMatrix/AcuLayers" target="_blank" rel="noopener">查看项目源码</a></p>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>
     <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。搏动为示意动画，瓣膜保持展示姿态。</p>

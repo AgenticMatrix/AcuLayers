@@ -4,7 +4,7 @@
 
 AcuLayers is an interactive 3D atlas for exploring traditional Chinese meridians and acupoints alongside human anatomy and blood flow.
 
-[快速开始](#快速开始) · [课堂示例](#课堂示例) · [完整手册](docs/guide.md) · [参与开发](#参与开发) · [资料与许可](#资料与许可)
+[快速开始](#快速开始) · [课堂示例](#课堂示例) · [完整手册](docs/guide.md) · [参与开发](#参与开发) · [资料与许可](#资料与许可) · [GPL-2.0-only](LICENSE)
 
 ![脉镜 3D 中的手太阴肺经教学视图，金色虚线标记传统循行，青色线标记体表主干，右侧可切换到肺部解剖](docs/images/lung-meridian.jpg)
 
@@ -68,6 +68,6 @@ npm test
 
 ## 资料与许可
 
-解剖模型来自 BodyParts3D、HuBMAP Human Reference Atlas、open-anatomy-3d、MakeHuman 和 Grab3D 等。经络基础目录及部分定位资料改编自[观穴 GuanXue](https://github.com/aicuc/3d-acupoint-atlas)。各项素材的来源、改动及许可见[完整署名](public/models/ATTRIBUTION.md)与[模型许可](public/models/LICENSE-MODELS.md)。
+本项目的原创代码采用 [GNU 通用公共许可证第 2 版](LICENSE)（`GPL-2.0-only`，仅限第 2 版）。第三方代码、模型和资料保留各自的许可及署名。
 
-仓库目前未为本项目的原创代码指定开源许可证。上述第三方许可仅适用于相应素材和代码。
+解剖模型来自 BodyParts3D、HuBMAP Human Reference Atlas、open-anatomy-3d、MakeHuman 和 Grab3D 等。经络基础目录及部分定位资料改编自[观穴 GuanXue](https://github.com/aicuc/3d-acupoint-atlas)。各项素材的来源、改动及许可见[完整署名](public/models/ATTRIBUTION.md)与[模型许可](public/models/LICENSE-MODELS.md)。

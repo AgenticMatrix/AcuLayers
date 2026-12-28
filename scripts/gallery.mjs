@@ -25,7 +25,7 @@ article{height:337px;border-radius:20px;background:radial-gradient(ellipse at 50
 article img{width:254px;height:254px;object-fit:contain;filter:drop-shadow(0px 10px 15px #030d1a66)}
 div{display:flex;gap:15px;align-items:center;justify-content:center;margin-top:9px}
 strong{font-size:24px;letter-spacing:1px}small{color:#90b5d1;font-size:18px;border-left:1px solid #35516b;line-height:1;padding-left:14px}
-</style><header><img src="data:image/svg+xml;base64,${readFileSync('public/logo.svg').toString('base64')}"><h1>人体图谱 <span>3D</span></h1><b>器官精细观察</b></header><main>${catalogue.map(([name, cn, note]) => `<article><img src="${image(name)}"><div><strong>${cn}</strong><small>${note}</small></div></article>`).join('')}</main>`)
+</style><header><img src="data:image/svg+xml;base64,${readFileSync('public/logo.svg').toString('base64')}"><h1>脉镜 <span>3D</span></h1><b>器官精细观察</b></header><main>${catalogue.map(([name, cn, note]) => `<article><img src="${image(name)}"><div><strong>${cn}</strong><small>${note}</small></div></article>`).join('')}</main>`)
   await p.evaluate(() => Promise.all([...document.images].map((i) => i.decode())))
   await p.screenshot({ path: '器官精细观察.png' })
 } finally {

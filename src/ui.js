@@ -105,7 +105,7 @@ export function buildUI() {
     '<button data-bronze aria-label="铜人皮肤" aria-pressed="false" data-tip="切换铜人皮肤并显示经络穴位"><i></i>铜人</button>'
   $('#app').innerHTML = `
 <header>
-  <div class="brand"><img alt="" src="./logo.svg"><b>人体图谱</b><span>3D</span></div>
+  <div class="brand"><img alt="" src="./logo.svg"><b>脉镜</b><span>3D</span></div>
   <nav aria-label="教学视图">
     ${['人体解剖', '血液循环', '微观细胞'].map((name, i) => '<button data-view="' + i + '">' + ic(['PersonStanding', 'HeartPulse', 'Microscope'][i], 21) + name + '</button>').join('')}
   </nav>

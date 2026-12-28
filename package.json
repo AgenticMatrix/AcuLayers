@@ -1,5 +1,6 @@
 {
-  "name": "vita-anatomy",
+  "name": "aculayers",
+  "description": "在同一个 3D 人体上对照中医经络与西医解剖，查穴位、分层观察器官，追踪从心脏到毛细血管的血流。支持浏览器离线教学。",
   "private": true,
   "version": "1.0.0",
   "type": "module",

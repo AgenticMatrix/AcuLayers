@@ -113,20 +113,6 @@ export function placePoint(id, p, strength = 1) {
     p.z += strength * 2.5 * (1 - s(p.z, -81, -49))
     p.y -= strength * 3.5 * (1 - s(p.x, -100, -70)) * falloff(p.y - 1091, 44)
   }
-  if (id === 'lung') {
-    // Clear the chest wall over the anterior apex.
-    p.z -= 5 * strength * falloff(p.y - 1389, 35) * falloff(p.x - 76, 38) * s(p.z, 15, 55)
-    // The posterior left lower lobe can expand anteriorly behind the hilum.
-    // Keep the pleural boundary, the cardiac notch and the bronchus still.
-    const { x, y, z } = p
-    const lobe = s(x, 32, 54) * (1 - s(x, 76, 98)) * s(y, 1230, 1275) * (1 - s(y, 1330, 1385))
-    p.z += strength * 18 * lobe * s(z, -73, -46) * (1 - s(z, -43, -5))
-    // Let the medial margins slide over the pericardium during the beat.
-    p.x -= strength * 6 * s(x, 68, 83) * (1 - s(x, 87, 112)) * falloff(z - 16, 33) * lobe
-    const medial = s(y, 1260, 1290) * (1 - s(y, 1350, 1375))
-    p.z += strength * 3.25 * medial * (1 - s(Math.abs(x), 52, 81)) * s(z, 14, 42) * (1 - s(z, 50, 71))
-    p.x -= strength * 9 * medial * (1 - s(Math.abs(x + 26), 3, 32)) * (1 - s(Math.abs(z - 3), 2, 30))
-  }
   return p
 }
 

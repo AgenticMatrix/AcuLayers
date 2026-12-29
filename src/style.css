@@ -2153,3 +2153,11 @@ dialog summary {
   font-size: 13px;
   white-space: nowrap;
 }
+
+/* The scale and annotation layers must follow the rendered specimen. */
+#stage:has(#study-loading:not([hidden])) :is(#scale, #markers, #bone-labels, #cap-inset, #deeper) {
+  visibility: hidden;
+}
+#stage:has(#study-loading:not([hidden])) #main3d {
+  pointer-events: none;
+}

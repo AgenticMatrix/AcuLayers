@@ -31,6 +31,7 @@ import { buildUI, ic, $ } from './ui'
 buildUI()
 const stage = $('#stage'),
   canvas = $('#main3d'),
+  studyLoading = $('#study-loading'),
   main = $('main')
 const all = (s) => Array.from(document.querySelectorAll(s))
 const on = (id, fn) => $(id).addEventListener('click', fn)
@@ -43,11 +44,10 @@ let mode = 0,
   rotating = false,
   tags = true
 let engine, body, micro, pics, renderer, meridians, supply, capillaries
-let studyReady,
-  lab,
-  streaming,
-  awaitingCutaway = false,
-  pendingMark
+let studyReady, lab, streaming
+let displayedId,
+  displayedSex,
+  resizePending = false
 let pointDirectory = false
 let t = 0,
   last = performance.now(),
@@ -281,34 +281,48 @@ async function loadStudy() {
     return
   destroyStudy(body.study)
   body.study = null
-  const loading = $('#study-loading')
-  loading.hidden = !view
-  if (!view) return
-  loading.textContent = '正在载入精细模型'
+  const heart = body.hearts[body.heartView]
+  const waitForHeart = cardiacStudy() && (!heart || !!heart.refine)
+  studyLoading.hidden = !view && !waitForHeart
+  if (studyLoading.hidden) return
+  // Keep the last composited frame only when it belongs to this selection.
+  if (displayedId !== chosen[0] || displayedSex !== body.state.sex) canvas.hidden = true
+  studyLoading.textContent = '正在载入精细模型'
   try {
-    if (view.startsWith('muscle')) await streaming?.refineMuscle()
-    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest, specimen)
-    mesh.userData.specimen = specimen
-    mesh.userData.sex = body.state.sex
-    if (request !== sequence) {
-      destroyStudy(mesh)
-      return
+    if (waitForHeart) {
+      const loaded = await (body.heartView === 'open' ? streaming.cutaway() : streaming.refineHeart())
+      if (!loaded) throw new Error('Heart study unavailable')
+      if (request !== sequence) return
+    } else {
+      if (view.startsWith('muscle')) {
+        if ((await streaming.refineMuscle()) === false) throw new Error('Muscle study unavailable')
+        if (request !== sequence) return
+      }
+      const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest, specimen)
+      if (request !== sequence) {
+        destroyStudy(mesh)
+        return
+      }
+      mesh.userData.specimen = specimen
+      mesh.userData.sex = body.state.sex
+      body.bounds(chosen[0]).getCenter(mesh.position)
+      mesh.updateMatrix()
+      body.study = mesh
+      body.root.add(mesh)
     }
-    body.bounds(chosen[0]).getCenter(mesh.position)
-    mesh.updateMatrix()
-    body.study = mesh
-    body.root.add(mesh)
     body.configure()
     body.frame(false)
-    createPins()
+    if (waitForHeart) info()
+    else createPins()
     invalidate()
   } catch (error) {
     if (request === sequence) {
-      console.error(error)
-      toast('精细模型未能加载，当前显示基础模型')
+      console.warn('Study unavailable:', error)
+      observe()
+      toast('精细模型加载失败，已返回人体。请重试。')
     }
   } finally {
-    if (request === sequence) loading.hidden = true
+    if (request === sequence) studyLoading.hidden = true
   }
 }
 function lessonAddress(o, detail) {
@@ -377,9 +391,11 @@ function info(keepLayers = false) {
         .join('')
     : ''
   $('#heart-tabs').hidden = !heartMode
+  const unavailable = section && !body.hearts.open
   for (const btn of all('[data-heart]'))
-    btn.setAttribute('aria-pressed', String(btn.dataset.heart === body.heartView))
-  $('#organ-image').src = illustration(o, true, detail, section)
+    btn.setAttribute('aria-pressed', String(btn.dataset.heart === body.heartView && !unavailable))
+  $('#organ-image').hidden = $('#mobile-info img').hidden = unavailable
+  if (!unavailable) $('#organ-image').src = illustration(o, true, detail, section)
   $('#desc').textContent = o.desc
   $('#system').textContent = mode === 2 && o.note ? o.system + ' · ' + o.note : o.system
   if (detail) {
@@ -432,7 +448,7 @@ function info(keepLayers = false) {
   $('#related-points').hidden = mode !== 0 || !organEntries(o.id, body.female).length
   $('#observe').innerHTML = ic(focus ? 'ArrowLeft' : mode === 1 ? 'Microscope' : 'Scan', 18) + text
   $('#preview').setAttribute('aria-label', text)
-  $('#mobile-info img').src = illustration(o, false, detail)
+  if (!unavailable) $('#mobile-info img').src = illustration(o, false, detail, section)
   $('#mobile-info span').textContent = o.name
   $('#mobile-view').textContent = mode === 1 ? '进入微观' : text
   $('#back').hidden = !focus
@@ -463,13 +479,6 @@ function info(keepLayers = false) {
   if (inspectingPoints()) meridians.render(meridians.pane)
 }
 function sync(frame = true) {
-  pendingMark = null
-  awaitingCutaway = cardiacStudy() && body.heartView === 'open' && !body.hearts.open
-  if (awaitingCutaway) {
-    body.heartView = 'heart'
-    toast('正在载入心脏剖面')
-    streaming.cutaway()
-  }
   invalidate()
   if (body.state.xray === 'supply' && (!bodyMode() || body.view !== 'local' || !perfusion[chosen[0]]))
     setXray(null)
@@ -1030,10 +1039,12 @@ function invalidate() {
 function animate(now) {
   const dt = Math.min(0.08, (now - last) * 0.001)
   last = now
-  if (lab?.active) {
+  // Only draw after the complete study and its camera are ready.
+  if (lab?.active || !studyLoading.hidden) {
     requestAnimationFrame(animate)
     return
   }
+  if (resizePending) resize()
   const moving = playing && body.state.flow
   const settling =
     mode !== 2 &&
@@ -1063,6 +1074,9 @@ function animate(now) {
   if (inspectingPoints()) meridians.demo.update(dt)
   supply.update(t, body.state.flow)
   renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
+  displayedId = mode === 0 ? chosen[0] : null
+  displayedSex = body.state.sex
+  if (canvas.hidden) canvas.hidden = false
   capillaries.draw(t, body, tags && !inspectingPoints() && $('#layer-menu').hidden)
   const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
@@ -1146,6 +1160,9 @@ function pulse() {
   ctx.stroke()
 }
 function resize() {
+  // Resizing the WebGL buffer clears the held frame.
+  resizePending = !studyLoading.hidden
+  if (resizePending) return
   invalidate()
   const w = stage.clientWidth,
     h = stage.clientHeight
@@ -1727,11 +1744,9 @@ function openResult({
     $('#tags').classList.add('active')
     switchMode(0, view || { index: tab })
     const ticket = sequence
-    if (awaitingCutaway) pendingMark = mark
-    else
-      studyReady.then(() => {
-        if (ticket === sequence) selectMark(mark)
-      })
+    studyReady.then(() => {
+      if (ticket === sequence) selectMark(mark)
+    })
     return
   }
   switchMode(next)
@@ -1751,7 +1766,7 @@ function sceneState() {
     tab: tabIndex,
     bone: boneView.selected?.bone.name,
     specimen,
-    cut: awaitingCutaway || body.heartView === 'open',
+    cut: body.heartView === 'open',
     acu: inspectingPoints() ? location.hash.split('#body/meridians/')[1] : null,
     layers,
     hidden: [...hidden],
@@ -1896,13 +1911,6 @@ async function init() {
     queued = true
     requestAnimationFrame(() => {
       queued = false
-      if (awaitingCutaway && body.hearts.open && cardiacStudy()) {
-        body.heartView = 'open'
-        const mark = pendingMark
-        sync(false)
-        if (mark) selectMark(mark)
-        return
-      }
       if (mode !== 2) body.configure()
       updateCapillaries()
       invalidate()

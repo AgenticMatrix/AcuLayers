@@ -103,9 +103,9 @@
 
 ### 器官与结构
 
-31 个非心脏条目提供 55 个观察选项，包含 51 个不同的视图。其中肺和气管等相邻结构共用部分视图。脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图采用 [Grab3D 解剖模型](https://grab3d.com/models/anatomy/)（CC0）。其他结构采用经细化的图谱网格和程序建模，包括示意性组织分层、导管、血管分支和表面材质。每个模型的面数、材质和比例按结构独立设置。不同视图可能采用不同的参考个体或示意结构。
+31 个非心脏条目提供 58 个观察选项，包含 54 个不同的视图。其中肺和气管等相邻结构共用部分视图。脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图采用 [Grab3D 解剖模型](https://grab3d.com/models/anatomy/)（CC0）。其他结构采用经细化的图谱网格和程序建模，包括示意性组织分层、导管、血管分支和表面材质。每个模型的面数、材质和比例按结构独立设置。不同视图可能采用不同的参考个体或示意结构。
 
-全身图使用精细器官外观的轻量版本，定位时提高选中器官的精度。解剖和循环视图共用器官、心脏和血管路径。图谱中的器官来自不同个体，配准和连接均为教学近似。剖面和组织放大视图放在「单独观察」中。离线文件包含全部数据，大小约 312 MiB。可用 `#body/full`、`#body/prostate`、`#body/uterus` 或 `#body/kidney` 打开体内视图。网页版可直接访问 `#brain/brainSide`、`#kidney`、`#stomach`、`#bowel/villi` 或 `#skin` 等地址。
+全身图使用精细器官外观的轻量版本，定位时提高选中器官的精度。解剖和循环视图共用器官、心脏和血管路径。图谱中的器官来自不同个体，配准和连接均为教学近似。剖面和组织放大视图放在「单独观察」中。点击「单独观察」时，画面会停留在当前器官，直到所选精细模型准备好。切换器官或直接打开特写链接时只显示加载提示。离线文件包含全部数据，大小约 312 MiB。可用 `#body/full`、`#body/prostate`、`#body/uterus` 或 `#body/kidney` 打开体内视图。网页版可直接访问 `#brain/brainSide`、`#kidney`、`#stomach`、`#bowel/villi` 或 `#skin` 等地址。
 
 ### 微循环示意的范围
 
@@ -148,7 +148,9 @@
 
 ## 开发与验证
 
-网页版首屏先请求基础模型，再分批加载精细肌肉、心脏和各区域微循环。模型分片由 `scripts/model-chunks.mjs` 在开发和构建时生成，部署时保留 `dist/models/parts/`。可选分片失败时保留基础模型并显示重试按钮。单文件离线版继续包含完整数据。`npm run test:teaching` 使用已构建的网页版和离线文件检查分片重试、场景恢复、移动布局与全局搜索。
+网页版首屏先请求基础模型，再分批加载精细肌肉、心脏和各区域微循环。模型分片由 `scripts/model-chunks.mjs` 在开发和构建时生成，部署时保留 `dist/models/parts/`。人体总览中可选分片失败时保留基础模型并显示重试按钮。「单独观察」加载失败时会返回人体并提示重试。单文件离线版继续包含完整数据。`npm run test:teaching` 使用已构建的网页版和离线文件检查分片重试、场景恢复、移动布局与全局搜索。
+
+`node scripts/studies-test.mjs` 检查离线版特写链接和桌面、移动端标注。加上 `dev` 参数后，测试会在网页版逐项点击「单独观察」，延迟模型请求，并检查加载期间主画布是否出现清屏或绘制。开发服务使用其他端口时可通过 `STUDY_URL` 指定地址。
 
 以下命令在仓库根目录执行，使用 Node.js 22.14 或兼容版本。浏览器测试需要本机安装 Google Chrome。
 
@@ -166,6 +168,7 @@ npm run test:teaching
 npm run test:shape
 npm run audit:organs -- --rest --walls
 node scripts/studies-test.mjs
+node scripts/studies-test.mjs dev
 node scripts/assembly-test.mjs
 node scripts/layer-test.mjs
 node scripts/vascular-test.mjs

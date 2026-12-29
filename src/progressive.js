@@ -118,6 +118,7 @@ export function streamDetails(body, refresh) {
     }, 1800)
   return {
     select,
+    refineHeart,
     refineMuscle,
     cutaway: () =>
       request('open', async () => {

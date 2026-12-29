@@ -316,10 +316,12 @@ export class Assembly {
     this.placement = placement
     this.thorax = thoraxFit(parts)
     this.fit = (name, center, entry) => {
-      const start = center.clone()
-      this.thorax(name, center, true)
       const follow = T.MathUtils.smoothstep(entry, 3, 25)
-      if (name !== 'lung') center.lerp(start, 1 - follow)
+      if (name !== 'lung') {
+        const start = center.clone()
+        this.thorax(name, center, true)
+        center.lerp(start, 1 - follow)
+      }
       placePoint(name, center, follow)
     }
     for (const [key, meshes] of parts) this.prepare(key, meshes)
@@ -331,7 +333,9 @@ export class Assembly {
   }
   prepare(key, meshes) {
     for (const mesh of meshes) {
-      if (['lung', 'liver', 'diaphragm', 'stomach'].includes(mesh.name))
+      // Register lungs and their vessels directly from the isolated scan.
+      // Do not apply a second costal or diaphragm correction on top of it.
+      if (['liver', 'diaphragm', 'stomach'].includes(mesh.name))
         register(mesh, (p) => this.thorax(mesh.name, p))
       fitDigestiveJunctions(mesh)
       if (key !== 'tongueMuscles') this.placement(mesh)

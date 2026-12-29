@@ -24,34 +24,16 @@ function fitUpperAbdomen(p, key) {
 // Work in atlas millimetres, so the same smooth offsets apply to attached
 // structures and to the organ surface regardless of the specimen's pose.
 export function fitCostalMargin(mesh) {
-  if (!['lung', 'liver', 'stomach', 'diaphragm'].includes(mesh.name)) return
+  if (!['liver', 'stomach', 'diaphragm'].includes(mesh.name)) return
   const smooth = T.MathUtils.smoothstep
-  const bell = (d, width) => 1 - smooth(Math.abs(d), 0, width)
   register(mesh, (point) => {
     const { x, y, z } = point
     const side = Math.abs(x)
-    if (mesh.name === 'lung') {
-      const upper = smooth(y, 1340, 1380) * (1 - smooth(y, 1401, 1430))
-      const firstRib = smooth(side, 8, 35) * (1 - smooth(side, 58, 90))
-      point.z -= 13 * smooth(z, -10, 22) * upper * firstRib
-      // The upper mediastinum is asymmetric. Fit the medial surface
-      // around the caval trunk on the right and the arch over the left
-      // main bronchus. Keep the anterior margin over the pulmonary outlet.
-      point.x -= 10 * bell(x + 27, 25) * bell(y - 1371, 40) * bell(point.z - 21, 39)
-      point.y -= 13 * bell(x - 23, 27) * bell(y - 1355, 34) * bell(point.z, 32)
-      // Leave the posterior mediastinum clear of the spine and rib heads.
-      const back = smooth(-z, 12, 43) * smooth(y, 1190, 1250) * (1 - smooth(y, 1345, 1380))
-      point.x += (x < 0 ? -22 : 6) * back * (1 - smooth(side, 10, 59))
-      point.z += 10 * back * (1 - smooth(side, 23, 58)) * smooth(-z, 45, 75)
-      point.x += (4 * bell(x - 39, 18) - 3 * bell(x - 18, 14)) * bell(y - 1354, 29) * bell(point.z + 6, 29)
-      point.z += 8.5 * bell(x - 46, 26) * bell(y - 1368, 32) * smooth(point.z, 15, 38)
-    } else {
-      const arch = smooth(y, 1070, 1122) * (1 - smooth(y, 1204, 1250))
-      const flank = smooth(y, 1065, 1100) * (1 - smooth(y, 1198, 1240))
-      const depth = mesh.name === 'stomach' ? 9 : 14
-      point.z -= depth * smooth(z, 24, 72) * smooth(side, 24, 52) * arch
-      point.x -= Math.sign(x) * 10 * smooth(side, 78, 111) * smooth(z, -32, 8) * flank
-    }
+    const arch = smooth(y, 1070, 1122) * (1 - smooth(y, 1204, 1250))
+    const flank = smooth(y, 1065, 1100) * (1 - smooth(y, 1198, 1240))
+    const depth = mesh.name === 'stomach' ? 9 : 14
+    point.z -= depth * smooth(z, 24, 72) * smooth(side, 24, 52) * arch
+    point.x -= Math.sign(x) * 10 * smooth(side, 78, 111) * smooth(z, -32, 8) * flank
     fitUpperAbdomen(point, mesh.name)
   })
 }
@@ -181,6 +163,15 @@ function surface(m, sign, field) {
   const p = new T.Vector3()
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i).applyMatrix4(matrix)
+    // Keep the posterior diaphragm reference plane tied to the rib heads.
+    // This projection is only for the abdominal roof, never a lung deformation.
+    if (sign < 0) {
+      const smooth = T.MathUtils.smoothstep
+      const side = Math.abs(p.x)
+      const back = smooth(-p.z, 12, 43) * smooth(p.y, 1190, 1250) * (1 - smooth(p.y, 1345, 1380))
+      p.x += (p.x < 0 ? -22 : 6) * back * (1 - smooth(side, 10, 59))
+      p.z += 10 * back * (1 - smooth(side, 23, 58)) * smooth(-p.z, 45, 75)
+    }
     points[3 * i] = p.x / step + mid
     points[3 * i + 1] = sign * p.y
     points[3 * i + 2] = p.z / step + mid
@@ -236,8 +227,7 @@ export function thoraxFit(parts) {
       gap[i] = (4 * prev[i] + prev[i - 1] + prev[i + 1] + prev[i - n] + prev[i + n]) / 8
   }
   return (name, point, vessel = false) => {
-    const lung = name === 'lung'
-    if (!lung && vessel) fitUpperAbdomen(point, name)
+    if (vessel) fitUpperAbdomen(point, name)
     const u = point.x / step + mid,
       v = point.z / step + mid
     if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return
@@ -247,9 +237,6 @@ export function thoraxFit(parts) {
     const a = T.MathUtils.lerp(gap[j], gap[j + 1], u - x)
     const b = T.MathUtils.lerp(gap[j + n], gap[j + n + 1], u - x)
     const travel = T.MathUtils.lerp(a, b, v - z)
-    const weight = lung
-      ? 0.43 * (1 - T.MathUtils.smoothstep(point.y, 1245, 1340))
-      : -0.57 * T.MathUtils.smoothstep(point.y, 1090, 1210)
-    point.y += weight * travel
+    point.y -= 0.57 * T.MathUtils.smoothstep(point.y, 1090, 1210) * travel
   }
 }

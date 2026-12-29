@@ -122,13 +122,40 @@ function compare(mesh) {
   checked++
 }
 
-const { assembly } = await sources(compare)
+const { assembly, loadHeart } = await sources(compare)
+const scan = await loadHeart('lung')
+
+// Compare to the isolated scan, before *any* of the atlas fitting stages.
+// Whole-lung volume alone missed a bulge on one side of the sternum.
+function checkLungContour(lung, original) {
+  const source = original.attributes.position
+  const fitted = lung.geometry.attributes.position
+  assert.equal(fitted.count, source.count)
+  const a = new T.Vector3()
+  const b = new T.Vector3()
+  const advance = [0, 0]
+  const samples = [0, 0]
+  for (let i = 0; i < source.count; i++) {
+    a.fromBufferAttribute(source, i).applyMatrix4(lung.matrix)
+    if (a.y < 1270 || a.z < 38 || Math.abs(a.x) < 16) continue
+    b.fromBufferAttribute(fitted, i).applyMatrix4(lung.matrix)
+    const side = Number(a.x > 0)
+    samples[side]++
+    advance[side] = Math.max(advance[side], b.z - a.z)
+    assert(a.distanceTo(b) < 20, 'Anterior lung contour displaced at vertex ' + i)
+  }
+  // Regression limits in atlas mm for this pair of scans.
+  assert(samples.every((n) => n > 100))
+  assert(advance.every((d) => d < 6), 'Anterior lung bulge ' + advance)
+  console.log(level, 'maximum anterior lung advance (mm)', advance.map((d) => d.toFixed(2)))
+}
 // The atlas and detailed study need the same occlusion at partial opacity.
 // A second draw with a different pose would cause the same tearing during
 // respiration, even if the geometry itself were intact.
 const state = { id: 'lung', mode: 0, hidden: new Set(), layers: { organs: 90 } }
 const body = { located: true, state, nodes: new Proxy({}, { get: () => ({}) }) }
 function checkSelection(lung) {
+  checkLungContour(lung, level === 'detail' ? scan.high : scan.low)
   for (state.sex of ['male', 'female']) {
     state.layers.organs = 90
     assembly.show(body)

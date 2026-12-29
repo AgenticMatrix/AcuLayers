@@ -29,7 +29,7 @@ export async function sources(placement) {
       : [...assembly.parts]
           .filter(([key]) => key !== 'tongueMuscles')
           .flatMap(([, ms]) => ms.filter((m) => m.name === id))
-  return { assembly, vessels, meshes }
+  return { assembly, vessels, meshes, loadHeart }
 }
 
 // Anatomical material slots only. Ignore decorative vessels, fat and ducts.

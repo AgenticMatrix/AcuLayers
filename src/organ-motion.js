@@ -144,7 +144,7 @@ export function inspiration(key, p, assembled, out) {
   const free = (0.78 + 0.22 * smooth(side, 5, 36)) * (1 - 0.4 * smooth(side, 89, 126))
   // The fitted lungs have less free wall area than the isolated study.
   // Compensate only on mobile tissue, above the bases and away from the hilum.
-  const excursion = assembled && key === 'lung' ? 1 + 0.13 * smooth(y, 1225, 1270) : 1
+  const excursion = assembled && key === 'lung' ? 1 + 0.045 * smooth(y, 1225, 1270) : 1
   const expand = excursion * smooth(y, 1160, 1260) * (1 - smooth(y, 1345, 1410)) * smooth(side, 8, 54) * hilum
   out.set(
     x * 0.052 * expand,
@@ -157,7 +157,7 @@ export function inspiration(key, p, assembled, out) {
     const contact =
       smooth(x, 32, 53) *
       (1 - smooth(x, 77, 97)) *
-      smooth(y, 1248, 1277) *
+      smooth(y, 1225, 1252) *
       (1 - smooth(y, 1311, 1338)) *
       smooth(z, 8, 32)
     out.multiplyScalar(1 - contact)

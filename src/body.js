@@ -403,7 +403,6 @@ export class Body {
     const fadeOuter = xray && this.located
     const locatingOrgan = this.located && layers.organs > 0 && layerFor(id) === 'organs'
     const bed = this.locatedBed
-    const selected = lookup[id].parts
     const oral = this.located && id === 'tongue' && xray === 'organs' && layers.bones > 0
     this.hyoid.visible = oral
     let skull = this.geometry.skull
@@ -420,8 +419,7 @@ export class Body {
       if (mask) {
         const layer = key === 'skull' ? 'bones' : outerLayers[key]
         let strength = layers[layer] / 100
-        if (cycle || this.cast) strength = 0
-        else if (focus) strength = selected.includes(key) && !this.study ? 1 : 0
+        if (cycle || this.cast || focus) strength = 0
         else if (this.pointFocus) {
           strength *=
             layer === 'shell'
@@ -451,17 +449,14 @@ export class Body {
         m.material.uniforms.context.value = fadeOuter ? 0 : 1
         continue
       }
-      // The assembled studies and the registered vessel tree replace the
-      // individual atlas meshes. Keep the originals for isolated fallbacks.
-      const active = selected.includes(key)
-      const fallback = focus && !this.study && !this.studyingHeart && active
+      // An isolated view only displays its final study, never an atlas proxy.
       const core =
         key === 'heart' &&
         !focus &&
         (cycle || this.pointFocus?.organs.includes('heart') || (layers.organs > 0 && !hidden.has(key)))
-      m.visible = Boolean(fallback || core)
+      m.visible = Boolean(core)
       if (!m.visible) continue
-      m.material.uniforms.alpha.value = core && !cycle ? layers.organs / 100 : 1
+      m.material.uniforms.alpha.value = !cycle ? layers.organs / 100 : 1
       m.material.uniforms.glow.value = 0
       m.material.uniforms.expand.value = 0
       m.renderOrder = 1
@@ -480,9 +475,9 @@ export class Body {
     mesh.material.uniforms.castRoot.value = Number(this.cast)
     mesh.material.uniforms.pulmonaryRoot.value = Number(pulmonary)
     mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed
-    mesh.visible = detailed || inBody
+    const model = this.hearts[detailed ? this.heartView : 'heart']
+    mesh.visible = detailed ? !!model && !model.refine : inBody
     if (mesh.visible) {
-      const model = this.hearts[detailed ? this.heartView : 'heart']
       if (mesh.userData.source !== model.name) {
         mesh.userData.source = model.name
         for (const key of ['albedo', 'normalMap', 'roughness']) mesh.material.uniforms[key].value = model[key]
@@ -518,9 +513,6 @@ export class Body {
       mesh.renderOrder = pulmonary ? 18 : overview ? 6 : !cycle && id === 'heart' ? 19 : 3
       for (const key of [...lookup.heart.parts, 'topA', 'topV', 'pBase']) this.nodes[key].visible = false
     }
-    if (this.study && focus && !cycle) {
-      for (const m of Object.values(this.nodes)) m.visible = false
-    }
     this.assembly.detail(this.meridianCourse ? this.courseOrgans[0] : this.located ? id : null, () => {
       this.assembly.show(this)
       this.redraw()
@@ -536,7 +528,7 @@ export class Body {
       (!this.coveringLayer || id === this.coveringLayer) &&
       (this.assembly.visible.has(id) ||
         (this.network.visible.has(id) && ['aorta', 'cava'].includes(id)) ||
-        selected.some((k) => this.nodes[k].visible) ||
+        lookup[id].parts.some((k) => this.nodes[k].visible) ||
         (id === 'heart' && mesh.visible))
     if (this.halo.visible) {
       this.halo.position.fromArray(this.anchor(id))

@@ -78,8 +78,9 @@ export const chestVertex = `
 uniform vec2 chest;
 vec3 chestPosition(vec3 p) {
   float x=abs(p.x)/(1.-.1*chest.y);
-  float y=p.y+chest.y*43.;
+  float y=p.y+chest.y*mix(43.,86.,smoothstep(1250.,1350.,p.y));
   float trunk=(1.-smoothstep(124.,168.,x))*smoothstep(935.,1140.,y)*(1.-smoothstep(1325.,1430.,y));
+  trunk*=max(smoothstep(7.,22.,x),smoothstep(-32.,-14.,p.z));
   float front=smoothstep(-85.,55.,p.z);
   float rib=smoothstep(1085.,1225.,y);
   float side=smoothstep(18.,110.,x)*smoothstep(-88.,-14.,p.z);
@@ -89,12 +90,12 @@ vec3 chestPosition(vec3 p) {
 // Same projection for the interactive point labels as the line shader.
 export function moveChestPoint(p, chest) {
   const x = Math.abs(p.x) / (1 - 0.1 * chest.y),
-    y = p.y + chest.y * 43
+    y = p.y + chest.y * (43 + 43 * smooth(p.y, 1250, 1350))
   const trunk = (1 - smooth(x, 124, 168)) * smooth(y, 935, 1140) * (1 - smooth(y, 1325, 1430))
   const front = smooth(p.z, -85, 55),
     rib = smooth(y, 1085, 1225)
   const side = smooth(x, 18, 110) * smooth(p.z, -88, -14)
-  const a = chest.x * trunk
+  const a = chest.x * trunk * Math.max(smooth(x, 7, 22), smooth(p.z, -32, -14))
   return p.set(
     p.x + a * Math.sign(p.x) * side * 4.4,
     p.y + a * 3.8 * front * rib,
@@ -142,12 +143,42 @@ export function inspiration(key, p, assembled, out) {
   const hilum = 1 - smooth(y, 1260, 1320) * (1 - smooth(side, 41, 69))
   const dome = smooth(y, 1090, 1190) * (1 - smooth(y, 1250, 1360))
   const free = (0.78 + 0.22 * smooth(side, 5, 36)) * (1 - 0.4 * smooth(side, 89, 126))
-  const expand = smooth(y, 1160, 1260) * (1 - smooth(y, 1345, 1410)) * smooth(side, 8, 54) * hilum
-  return out.set(
+  // The shared cardiac border slides less than the free chest wall.
+  // Match the diaphragm at the base and taper to the fixed mediastinum.
+  const lung = assembled && key === 'lung'
+  const notch = lung
+    ? smooth(x, 20, 49) *
+      (1 - smooth(x, 75, 105)) *
+      smooth(z, 1, 26) *
+      smooth(y, 1225, 1246) *
+      (1 - smooth(y, 1273, 1310))
+    : 0
+  const wall = lung ? 1 + 0.89 * smooth(y, 1218, 1251) : 1
+  const expand =
+    wall *
+    (1 - 0.85 * notch) *
+    smooth(y, 1160, 1260) *
+    (1 - smooth(y, 1345, 1410)) *
+    smooth(side, 8, 54) *
+    hilum
+  out.set(
     x * 0.052 * expand,
-    -16 * dome * free * smooth(z, -94, -39) * hilum,
+    -16 * dome * (1 - 0.65 * notch) * free * smooth(z, -94, -39) * hilum,
     z * (z > 0 ? 0.096 : 0.056) * expand,
   )
+  // The costal margins follow the ribs. Only the dome descends freely.
+  if (key === 'diaphragm' && assembled) {
+    const posterior = (1 - smooth(y, 1153, 1203)) * (1 - smooth(z, -18, 32))
+    const anterior = smooth(z, 60, 88) * (1 - smooth(y, 1184, 1222))
+    const attached = Math.max(
+      posterior,
+      anterior,
+      smooth(z, 80, 91),
+      smooth(side, 87, 110) * (1 - smooth(y, 1145, 1180)),
+    )
+    if (attached > 0) out.lerp(moveChestPoint(p.clone(), { x: 1, y: 0 }).sub(p), attached)
+  }
+  return out
 }
 
 // Use polar coordinates around the lesser curvature. The external specimen

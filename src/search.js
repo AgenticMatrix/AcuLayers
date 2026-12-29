@@ -1,3 +1,4 @@
+import { bones, byBone } from './bones'
 import { groups, lookup } from './data'
 import atlas from './meridians.json' with { type: 'json' }
 import { neijingIndex, historicalNames } from './neijing'
@@ -47,13 +48,23 @@ function makeIndex(female) {
       for (const [name] of annotations[female && key === 'muscle' ? 'femaleMuscle' : key] ||
         annotations[key] ||
         []) {
-        if (seen.has(name)) continue
+        if (seen.has(name) || (id === 'skeleton' && byBone.has(name))) continue
         seen.add(name)
         const kind =
           id === 'skeleton' ? '骨骼' : id === 'muscle' ? '肌肉' : /动脉|静脉/.test(name) ? '血管' : '结构'
         add(kind, name, lookup[id].name + ' · ' + side, { id, tab, mark: name })
       }
     })
+  }
+  for (const bone of bones) {
+    const label = bone.part === 'ear' ? '中耳示意' : bone.group
+    add(
+      bone.standard || bone.group === '足部籽骨' ? '骨骼' : '结构',
+      bone.name,
+      '骨骼 · ' + label + (bone.level ? ' · ' + bone.level : ''),
+      { bone },
+      ...bone.aliases,
+    )
   }
   for (const [view, marks] of Object.entries(cardiacPins))
     for (const [name] of marks)

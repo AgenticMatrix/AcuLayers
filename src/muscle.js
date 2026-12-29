@@ -18,6 +18,56 @@ function registered(original, bytes, count) {
       normal[i * 3 + j] = packed[i * 12 + 6 + j]
     }
   }
+  // Fold the finger webs inward and lift the deltoid off the clavicle.
+  // A few triangles in the simplified hand and ankle bridge narrow folds.
+  const coarse = count < 150000
+  const smooth = T.MathUtils.smoothstep
+  for (let i = 0; i < position.length; i += 3) {
+    const side = Math.abs(position[i]),
+      y = position[i + 1]
+    if (y > 750 && y < 804 && side > 228 && side < 272) {
+      const gap = side - 259.8 + 0.15 * (y - 773)
+      const neck = 1 - smooth(Math.abs(gap), 1.9, 5.5)
+      const web = 20 * neck * smooth(y, 751, 763) * (1 - smooth(y, 764, 803))
+      const dx =
+        4 *
+        (1 - smooth(Math.abs(side - 237 - 0.09 * (y - 790)), 1, 5)) *
+        smooth(y, 780, 787) *
+        (1 - smooth(y, 788, 804))
+      position[i] -= Math.sign(position[i]) * (web * 0.124 - dx * 0.09)
+      position[i + 1] += web + dx
+      position[i + 2] -= 0.48 * web + 0.52 * dx
+    }
+    if (coarse) {
+      const z = position[i + 2],
+        sign = Math.sign(position[i])
+      const local = (a, b, c, r) => 1 - smooth(Math.hypot(side - a, y - b, z - c), r * 0.42, r)
+      if (y > 740 && y < 870 && side > 213) {
+        const thumb = local(298, 831, 52, 20)
+        const outer = local(284, 790, 57, 15)
+        const ring = local(237, 784, 57, 12)
+        const web = local(261, 776, 60, 23)
+        position[i] += sign * (2 * thumb + 1.5 * outer + 1.1 * ring)
+        position[i + 1] += 2.5 * thumb + 9 * web + 2 * ring
+        position[i + 2] -= 2 * thumb + 1.5 * outer + 6 * web + 2 * ring
+      }
+      if (side < 22 && z > 75) position[i + 2] -= 2 * local(2, 1033, 96, 18) + 0.8 * local(5, 1274, 112, 14)
+      if (y < 110 && side > 78) {
+        const ankle = local(99, 85, 5, 19)
+        position[i] -= sign * 2 * ankle
+        position[i + 1] -= 2 * ankle
+      }
+    }
+    if (y > 1374 && y < 1465 && side < 137) {
+      const upper =
+        smooth(y, 1374, 1404) *
+        (1 - smooth(y, 1436, 1465)) *
+        smooth(side, 30, 58) *
+        (1 - smooth(side, 109, 137))
+      position[i + 1] += 5 * upper * smooth(position[i + 2], -52, -26)
+      position[i + 2] += 2 * upper * smooth(position[i + 2], -5, 25)
+    }
+  }
   const g = new T.BufferGeometry()
   g.setIndex(original.index)
   g.setAttribute('position', new T.BufferAttribute(position, 3))

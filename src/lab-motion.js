@@ -1,3 +1,4 @@
+import { archFit, heartScale } from './circulation'
 import { bindBones } from './joint-rig'
 import * as T from 'three'
 import { animateHeart, heartMesh } from './heart'
@@ -119,6 +120,7 @@ export function physiology(lab, scene, meshes) {
       const heart = heartMesh(body.hearts.heart, false)
       mesh.material.dispose()
       mesh.material = heart.material
+      mesh.material.uniforms.archFit.value.set(archFit.start, archFit.end, archFit.depth / heartScale)
       mesh.material.transparent = false
       lab.effects.push((t) => {
         animateHeart(mesh, t, true)

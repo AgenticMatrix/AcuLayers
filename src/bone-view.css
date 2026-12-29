@@ -1,0 +1,176 @@
+#bone-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+#bone-tools,
+#bone-selected,
+#bone-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#bone-tools {
+  top: calc(var(--gap) + 49px);
+  right: 6px;
+}
+#bone-tools button,
+#bone-selected,
+#bone-tip {
+  border: 1px solid #39727d;
+  border-radius: 10px;
+  background: #0b2237f5;
+  color: var(--aqua);
+  font-size: 13px;
+  box-shadow: 0 3px 10px #0002;
+}
+#bone-tools button,
+#bone-tip {
+  padding: 6px 10px;
+  gap: 5px;
+}
+#bone-tools #bone-specimen {
+  color: #c7d7ec;
+  border-color: var(--border);
+}
+#bone-tools button:hover,
+#bone-selected button:hover {
+  background: #19445a;
+}
+#bone-selected {
+  bottom: calc(var(--gap) + 62px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 6px 4px 12px;
+  max-width: 98%;
+  white-space: nowrap;
+  font-weight: 650;
+  font-size: 15px;
+}
+#bone-selected button {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: #d6e7fc;
+}
+#bone-tip {
+  pointer-events: none;
+  z-index: 5;
+  color: #e2fffa;
+}
+#bone-directory[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(670px, 94vw);
+}
+#bone-directory small {
+  color: #86b6c6;
+  font-weight: 450;
+  font-size: 12px;
+}
+.bone-query {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bone-query .search-line {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.bone-query input {
+  min-width: 0;
+  width: 100%;
+}
+.bone-query select {
+  background: #112841;
+  border: 1px solid var(--border);
+  color: inherit;
+  border-radius: 9px;
+  padding: 6px;
+}
+.bone-results {
+  overflow: auto;
+  height: 54dvh;
+  overscroll-behavior: contain;
+}
+.bone-results section {
+  display: block;
+  margin: 0 6px 18px 0;
+}
+.bone-results h3 {
+  margin: 7px 0;
+  font-size: 14px;
+  color: var(--aqua);
+}
+.bone-results section div {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.bone-results button {
+  border: 1px solid var(--border);
+  background: #132b43;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.bone-results button:hover,
+.bone-results button[aria-pressed='true'] {
+  border-color: var(--aqua);
+  color: var(--aqua);
+}
+#bone-directory p {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+@media (max-width: 850px) {
+  #bone-selected {
+    bottom: calc(var(--gap) + 61px);
+    font-size: 13px;
+  }
+  #bone-tools {
+    top: 57px;
+  }
+  #bone-tools button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  #bone-labels .marker button {
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+  .bone-results section div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+#bone-labels .marker button {
+  white-space: nowrap;
+}
+#list .bone-result {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 11px 8px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 14px;
+}
+.bone-result svg {
+  color: var(--aqua);
+}
+.bone-result small {
+  margin-left: auto;
+  color: var(--gray);
+}
+.bone-result:hover {
+  background: #19445a;
+}

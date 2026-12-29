@@ -52,6 +52,8 @@ export function decodeScene(url) {
       detail: v.detail === true,
       tab: Number.isInteger(v.tab) ? v.tab : 0,
       cut: v.cut === true,
+      bone: v.id === 'skeleton' && typeof v.bone === 'string' ? v.bone : null,
+      specimen: v.id === 'skeleton' && v.specimen === true,
       acu:
         typeof v.acu === 'string' && /^[\w.,+%\/-]{1,2000}$/.test(v.acu) && !/%(?![0-9A-Fa-f]{2})/.test(v.acu)
           ? v.acu

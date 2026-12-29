@@ -21,3 +21,4 @@ uv venv work/venv --python 3.12 --allow-existing
 uv pip install --python work/venv/bin/python numpy scipy trimesh==5.2.5 fast-simplification embreex scikit-image shapely libigl
 work/venv/bin/python scripts/atlas.py
 node scripts/pack.mjs
+work/venv/bin/python scripts/bone-index.py

@@ -27,13 +27,13 @@ try {
     assert(await page.isHidden('#perfusion'))
     assert.equal(await page.locator('[data-opacity]:enabled').count(), Object.keys(layerNames).length)
   }
-  const preset = async (id) => {
+  const preset = async (id, meridians = defaultLayers().meridians) => {
     await manualLayers()
     await pressed('[data-preset=' + id + ']')
     const values = await page
       .locator('[data-opacity]')
       .evaluateAll((nodes) => Object.fromEntries(nodes.map((el) => [el.dataset.opacity, Number(el.value)])))
-    assert.deepEqual(values, defaultLayers(id))
+    assert.deepEqual(values, { ...defaultLayers(id), meridians })
     for (const key of Object.keys(layerNames)) await pressed('[data-layer=' + key + ']', values[key] > 0)
   }
   const checkPelvis = async () => {
@@ -48,9 +48,11 @@ try {
   assert(await capSwitch.isVisible())
   assert.equal(await page.locator('#stage > #cap-switch').count(), 0)
   const original = page.url()
+  assert.equal(await capSwitch.getAttribute('aria-checked'), 'false')
+  assert(await page.isHidden('#cap-inset'))
   await capSwitch.click()
   await pressed('#xray-view', false)
-  assert.equal(await capSwitch.getAttribute('aria-checked'), 'false')
+  assert.equal(await capSwitch.getAttribute('aria-checked'), 'true')
   assert.equal(page.url(), original)
   await capSwitch.click()
   const vesselPreset = async () => {
@@ -59,6 +61,9 @@ try {
     await click('#close-layers')
   }
   await vesselPreset()
+  assert.equal(await capSwitch.getAttribute('aria-checked'), 'false')
+  assert(await page.isHidden('#cap-inset'))
+  await capSwitch.click()
   const fullURL = page.url()
   await click('#body-cast')
   await pressed('#body-cast')
@@ -155,10 +160,10 @@ try {
     bones: 70,
     organs: 100,
     vascular: 100,
-    meridians: 0,
+    meridians: 100,
     nerves: 0,
     lymph: 0,
-    capillaries: 100,
+    capillaries: 0,
   })
   // Drag from the default position without enabling X-ray.
   for (const key of Object.keys(layerNames)) {
@@ -285,6 +290,8 @@ try {
   await click('#layers')
   assert.equal(await page.inputValue('[data-opacity=capillaries]'), '45')
   await click('#all-visible')
+  assert.equal(await page.inputValue('[data-opacity=capillaries]'), '0')
+  assert.equal(await capSwitch.getAttribute('aria-checked'), 'false')
   assert(await page.isHidden('#capillary'))
   await click('#close-layers')
   await click('[data-sex=male]')
@@ -302,11 +309,29 @@ try {
       )
     await pressed('[data-view="0"]')
   }
-  await enabled(0)
+  await enabled(100)
+  assert.equal(await page.textContent('#cat-title'), '器官目录')
   await click('[data-layer=meridians]')
+  await enabled(0)
+  await click('#change-catalogue')
+  assert.equal(await page.textContent('#cat-title'), '经络目录')
   await enabled(100)
   await pressed('[data-body-view=full]')
+  if (await page.isHidden('#layer-menu')) await click('#layers')
   await page.fill(overlay, '48')
+  await enabled(48)
+  const track = await page.locator(overlay).boundingBox()
+  await page.mouse.move(track.x + track.width * 0.48, track.y + track.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(track.x, track.y + track.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await enabled(0)
+  await click('#close-layers')
+  assert.equal(await page.textContent('#cat-title'), '器官目录')
+  assert(await page.isVisible('[data-select=heart]'))
+  await click('#change-catalogue')
+  assert.equal(await page.textContent('#cat-title'), '经络目录')
+  await click('#layers')
   await enabled(48)
   await click('[data-layer=meridians]')
   await enabled(0)
@@ -328,7 +353,8 @@ try {
   await click('#layers')
   await enabled(66)
   await click('#all-visible')
-  await enabled(0)
+  await enabled(100)
+  assert.equal(await page.textContent('#cat-title'), '器官目录')
   await preset('combined')
   const bronze = '#layer-menu [data-bronze]'
   await page.fill('[data-opacity=shell]', '43')
@@ -346,6 +372,7 @@ try {
   await pressed(bronze, false)
   assert.equal(await page.inputValue('[data-opacity=shell]'), '43')
   await click('#all-visible')
+  await click('[data-layer=meridians]')
   // The muscle preset and the first layer under the skin should both show
   // the same face, including after disposing the separate back-view study.
   const muscleFace = async () => {
@@ -415,7 +442,7 @@ try {
   await click('#layers')
   for (const id of Object.keys(presets)) {
     await click('[data-preset=' + id + ']')
-    await preset(id)
+    await preset(id, 0)
     await pressed('[data-body-view=full]')
     await checkPelvis()
   }
@@ -487,6 +514,8 @@ try {
   await pressed('[data-body-view=full]')
   await click('#close-layers')
   await click('[data-select=lung]')
+  assert(await page.isHidden('#cap-inset'))
+  await capSwitch.click()
   await page.waitForSelector('#cap-sample')
   await click('[data-view="2"]')
   await page.waitForSelector('#cap-inset', { state: 'hidden' })

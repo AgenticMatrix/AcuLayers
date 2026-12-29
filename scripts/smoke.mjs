@@ -52,6 +52,12 @@ function changed(a, b) {
 try {
   await page.goto(pathToFileURL('人体图谱.html').href)
   await page.waitForSelector('#loading', { state: 'detached' })
+  assert.equal(await page.textContent('#cat-title'), '器官目录')
+  assert(await visible('#change-catalogue'))
+  assert(await visible('#acu-overlay'))
+  assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), 'false')
+  assert(!(await visible('#cap-inset')))
+  assert(await visible('[data-select=heart]'))
   const catalogue = () => page.locator('#list .row').evaluateAll((rows) => rows.map((r) => r.dataset.key))
   const male = await catalogue()
   assert.equal(male.length, 30)
@@ -87,8 +93,13 @@ try {
   assert(changed(paused, solid) > 10000, 'the default skin lets the inner layers show through')
   await click('#play')
   await page.mouse.move(0, 0)
-  await page.waitForTimeout(410)
-  assert(changed(solid, await snap()) > 80, 'the chest wall moves under opaque skin')
+  // Frames on opposite sides of the same breath peak can look identical.
+  let chestMotion = 0
+  for (let sample = 0; sample < 3 && chestMotion <= 80; sample++) {
+    await page.waitForTimeout(410)
+    chestMotion = changed(solid, await snap())
+  }
+  assert(chestMotion > 80, 'the chest wall moves under opaque skin')
   // Compare the same respiratory phase when testing layer occlusion.
   await click('#flow')
   await page.mouse.move(0, 0)
@@ -134,6 +145,7 @@ try {
   await click('#inspect-landmark')
   await click('#back')
   assert(!(await visible('#heart-tabs')))
+  await click('#cap-switch')
   for (const [id, title] of [
     ['lung', '呼吸模拟'],
     ['stomach', '胃蠕动'],
@@ -266,6 +278,7 @@ try {
   assert(parseInt(await page.textContent('#percent')) < 65)
   await click('#reset')
   await click('[data-view="1"]')
+  assert(!(await visible('#change-catalogue')))
   await click('[data-select="pulm"]')
   assert.equal(await active(), '肺循环')
   await checkZoomLimit()
@@ -288,11 +301,14 @@ try {
   await click('#acu-return')
   assert.equal(await page.getAttribute('[data-relation=ST]', 'aria-pressed'), 'true')
   await click('#acu-return')
-  assert(!(await visible('#acu-overlay')))
+  assert(await visible('#acu-overlay'))
   assert.equal(await page.textContent('#title-cn'), '胃')
   await click('#layers')
   await click('[data-layer=meridians]')
   await click('#close-layers')
+  assert(!(await visible('#acu-overlay')))
+  assert.equal(await page.getAttribute('#change-catalogue', 'aria-label'), '切换到经络目录')
+  await click('#change-catalogue')
   assert.equal(await page.locator('nav [data-view]').count(), 3)
   assert.equal(await page.getAttribute('[data-view="0"]', 'aria-pressed'), 'true')
   assert(await visible('#acu-overlay'))
@@ -625,10 +641,10 @@ try {
   assert(await visible('#guide'))
   await click('#close')
   await page.setViewportSize({ width: 390, height: 844 })
-  await click('#layers')
-  await click('[data-layer=meridians]')
-  await click('#close-layers')
   await click('#open-list')
+  assert.equal(await page.textContent('#cat-title'), '器官目录')
+  await click('#change-catalogue')
+  assert(await visible('#acu-overlay'))
   await click('[data-edition="365"]')
   assert.deepEqual(await sectionNames(), ['经脉', '气穴论', '研习'])
   assert(await visible('#list [data-channel=LU]'))

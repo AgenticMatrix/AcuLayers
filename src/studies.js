@@ -7,6 +7,7 @@ import { loadGeometry, material } from './atlas'
 import scans from '../scripts/models.json'
 import { bindMotion } from './organ-motion'
 import { annotations } from './landmarks'
+import { bones, subset } from './bones'
 
 // Each key is a distinct study, with front-facing annotations in its own view.
 export const catalogue = {
@@ -175,7 +176,10 @@ export function destroyStudy(m) {
   m.removeFromParent()
   if (m.isGroup) {
     // The skeleton study borrows the two buffers used by the body layers.
-    for (const child of m.children) child.material.dispose()
+    for (const child of m.children) {
+      child.material.dispose()
+      if (m.name === 'ribs') child.geometry.dispose()
+    }
     return
   }
   m.geometry.dispose()
@@ -200,7 +204,9 @@ function landmarks(key, bounds, geometries) {
     const hit = new T.Vector3()
     for (const g of geometries) {
       const pos = g.attributes.position.array
-      for (let i = 0; i < pos.length; i += 3) {
+      const indices = key === 'ribs' && g.attributes.surface ? g.index.array : null
+      for (let j = 0; j < (indices ? indices.length : pos.length / 3); j++) {
+        const i = 3 * (indices ? indices[j] : j)
         if (tissue != null && g.attributes.kind.getX(i / 3) !== tissue) continue
         const d = (x - pos[i]) ** 2 + (y - pos[i + 1]) ** 2 - pos[i + 2] * 0.034
         if (d < best) {
@@ -216,7 +222,15 @@ function landmarks(key, bounds, geometries) {
 function skeletonStudy(atlas, female, view, chest) {
   const group = new T.Group()
   group.name = view
-  const parts = view === 'skull' ? ['skull'] : ['skeleton', 'skull']
+  const parts = view === 'skull' ? ['skull'] : view === 'ribs' ? ['skeleton'] : ['skeleton', 'skull']
+  if (view === 'ribs') {
+    atlas = {
+      skeleton: subset(
+        atlas.skeleton,
+        bones.filter((b) => b.tab === 2),
+      ),
+    }
+  }
   const bounds = new T.Box3()
   for (const key of parts) bounds.union(atlas[key].boundingBox)
   const center = bounds.getCenter(new T.Vector3())
@@ -239,8 +253,8 @@ function skeletonStudy(atlas, female, view, chest) {
   group.userData.bounds = bounds.translate(center.negate())
   return group
 }
-export async function buildStudy(view, muscle, atlas, female = false, chest) {
-  if (view === 'skeleton' || (female && view === 'skull'))
+export async function buildStudy(view, muscle, atlas, female = false, chest, specimen = false) {
+  if (view === 'skeleton' || (!specimen && ['skull', 'ribs'].includes(view)) || (female && view === 'skull'))
     return skeletonStudy(atlas || (await loadGeometry()), female, view, chest)
   const [key, angle, pitch] = orientations[view] || [view, 0]
   const scan = scans[key]

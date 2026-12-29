@@ -18,6 +18,8 @@ import { loadMuscle } from './muscle'
 import { buildStudy, destroyStudy, catalogue, thumb } from './studies'
 import { loadAssembly } from './assembled'
 import { motions, breathing, gastricStrength, contractionAt } from './organ-motion'
+import { bones, byBone, matchesBone } from './bones'
+import { BoneView } from './bone-view'
 import { Body } from './body'
 import { sexFor } from './female'
 import { Meridians } from './meridians'
@@ -92,14 +94,16 @@ function updateDirectory() {
       meridians.wide(false)
     }
     meridians.attach()
-    const swap = $('#change-catalogue')
-    swap.innerHTML = ic(inspect ? 'Heart' : 'Waypoints', 14) + (inspect ? '器官' : '经络')
-    swap.setAttribute('aria-label', inspect ? '切换到器官目录' : '切换到经络目录')
   } else meridians?.detach()
+  // The catalogue switch also opens the layer when its opacity is zero.
+  const swap = $('#change-catalogue')
+  swap.hidden = !bodyMode()
+  swap.innerHTML = ic(inspect ? 'Heart' : 'Waypoints', 14) + (inspect ? '器官' : '经络')
+  swap.setAttribute('aria-label', inspect ? '切换到器官目录' : '切换到经络目录')
   $('#cat-title').textContent = inspect ? '经络目录' : ['器官目录', '循环路线', '血液成分'][mode]
   $('#cat-icon').innerHTML = ic(inspect ? 'Waypoints' : ['Layers3', 'HeartPulse', 'Microscope'][mode], 20)
   $('#find').hidden = mode !== 0
-  const hint = inspect ? '穴名、拼音、编号或主治' : '搜索器官或系统'
+  const hint = inspect ? '穴名、拼音、编号或主治' : '搜索器官、骨骼或系统'
   $('#search').placeholder = inspect ? '穴名或主治' : hint
   $('#search').setAttribute('aria-label', hint)
   if (changed) {
@@ -167,6 +171,17 @@ function list() {
     </div>`
       })
       .join('') || '<p class="empty">没有匹配的器官<br><button id="clear">清除搜索</button></p>'
+  if (mode === 0 && term) {
+    const hits = bones.filter((bone) => matchesBone(bone, term))
+    if (hits.length && !rows.length) root.replaceChildren()
+    for (const bone of hits) {
+      const result = document.createElement('button')
+      result.className = 'bone-result'
+      result.dataset.bone = bone.name
+      result.innerHTML = ic('Bone', 16) + bone.name + '<small>' + (bone.level || bone.group) + '</small>'
+      root.append(result)
+    }
+  }
   for (const o of rows) {
     const img = $('#thumb-' + o.id)
     img.src = illustration(o, false)
@@ -239,7 +254,8 @@ let tabIndex = 0,
   sequence = 0
 const isStudy = () => mode === 0 && focus
 const studyView = () => (isStudy() ? catalogue[chosen[0]]?.[tabIndex] : null)
-let motion
+let motion, boneView
+let specimen = false
 function route() {
   const [id, view] = location.hash.slice(1).split('/')
   if (id === 'cutaway' || id === 'heart') return ['heart', id === 'cutaway' ? 'open' : 'heart']
@@ -254,8 +270,15 @@ function route() {
 }
 async function loadStudy() {
   const view = studyView()?.[0]
+  if (view !== 'ribs' && (view !== 'skull' || body.female)) specimen = false
   const request = ++sequence
-  if (view && body.study?.name === view && body.study.userData.sex === body.state.sex) return
+  if (
+    view &&
+    body.study?.name === view &&
+    body.study.userData.sex === body.state.sex &&
+    body.study.userData.specimen === specimen
+  )
+    return
   destroyStudy(body.study)
   body.study = null
   const loading = $('#study-loading')
@@ -264,7 +287,8 @@ async function loadStudy() {
   loading.textContent = '正在载入精细模型'
   try {
     if (view.startsWith('muscle')) await streaming?.refineMuscle()
-    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest)
+    const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest, specimen)
+    mesh.userData.specimen = specimen
     mesh.userData.sex = body.state.sex
     if (request !== sequence) {
       destroyStudy(mesh)
@@ -365,10 +389,15 @@ function info(keepLayers = false) {
   if (detail?.[0] === 'tongueMuscles')
     $('#desc').textContent =
       '近侧下颌骨已部分切开。沿颏舌骨肌从下颌内侧找到舌骨体，转动模型可看见向后延伸的左右大角。'
-  if (!mode && o.id === 'skeleton' && (!detail || !tabIndex)) {
-    $('#desc').textContent = body.female
-      ? '这具骨架的骨盆较宽、较浅，耻骨弓角度较大。切换到男性模型，比较骨盆与肩部的宽度。'
-      : '这具骨架的肩部较宽，骨盆较窄、较深。切换到女性模型，比较骨盆入口和耻骨弓的形状。'
+  if (!mode && o.id === 'skeleton' && !specimen) {
+    const comparison = tabIndex
+      ? ''
+      : body.female
+        ? '这具骨架的骨盆较宽、较浅。'
+        : '这具骨架的肩部较宽、骨盆较窄。'
+    $('#desc').textContent =
+      comparison +
+      '点选骨头或名称可放大定位。打开骨名目录可按部位、骨名或椎骨编号查找。左右按人体自身方向标注。'
   }
   if (body.female && o.id === 'muscle' && !tabIndex) {
     $('#desc').textContent =
@@ -544,6 +573,7 @@ function observe() {
   sync()
 }
 function reset() {
+  if (boneView?.selected) boneView.clear()
   invalidate()
   stopSpin()
   if (inspectingPoints()) return meridians.setAngle('front')
@@ -551,6 +581,12 @@ function reset() {
 }
 let pinNodes = []
 function createPins() {
+  const viewingBones =
+    mode === 0 &&
+    chosen[0] === 'skeleton' &&
+    !inspectingPoints() &&
+    (focus || (body.nodes.skeleton.visible && !body.coveringLayer))
+  boneView.sync(viewingBones, focus ? tabIndex : 0, specimen)
   $('#markers').innerHTML = ''
   pinNodes = (mode === 2 ? groups[2] : body.pins()).map((o) => {
     const selected = o.id === current().id
@@ -586,6 +622,11 @@ function createPins() {
   })
 }
 function drawPins() {
+  if (boneView.active) {
+    $('#markers').hidden = true
+    boneView.draw(tags)
+    return
+  }
   const inStudy = isStudy()
   const hideOnTurn =
     inStudy && (Math.cos(body.angles.x) * Math.cos(body.angles.y) < 0.69 || body.span > body.start * 1.6)
@@ -892,14 +933,14 @@ function applyPreset(id, reset = false) {
   sync(reframe)
   showLayerMenu(true)
 }
-function setStrength(key, value) {
+function setStrength(key, value, restore) {
   const state = body.state
   const wasOverview = body.canStyleVessels
   const stopSupply = !value && body.tracingSupply && ['organs', 'vascular'].includes(key)
   if (stopSupply) setXray(null)
   const old = state.layers[key]
   if (old === value && !stopSupply) return
-  if (!value && old) previous[key] = old
+  if (!value && old) previous[key] = restore ?? old
   state.layers[key] = value
   if (key === 'meridians' || key === 'capillaries') {
     if (beforeXray) {
@@ -1026,6 +1067,7 @@ function animate(now) {
   const zoomRatio = mode === 2 ? micro.zoom : body.start / body.span
   $('#percent').textContent = Math.round(zoomRatio * 100) + '%'
   $('#deeper').hidden =
+    boneView.active ||
     inspectingPoints() ||
     mode === 2 ||
     (bodyMode() && body.view === 'face') ||
@@ -1128,7 +1170,7 @@ function bind() {
     }
     if (body.state.xray === 'supply') setXray(null)
     pointDirectory = true
-    setStrength('meridians', previous.meridians || 100)
+    if (!wasOn) setStrength('meridians', previous.meridians)
     updateDirectory()
     meridians.returnOrgan = () => {
       pointDirectory = false
@@ -1159,6 +1201,7 @@ function bind() {
   on('#study-tabs', (e) => {
     const btn = e.target.closest('[data-study]')
     if (!btn || !studyView()) return
+    specimen = false
     tabIndex = Number(btn.dataset.study)
     rotating = false
     $('#spin').classList.remove('active')
@@ -1275,6 +1318,7 @@ function bind() {
       const leaveLocal = specific && body.located
       if (leaveLocal) body.view = 'full'
       if (specific) chosen[0] = 'heart'
+      const selectedBone = boneView.selected?.bone.name
       // Compare both subjects from the same direction and at the same zoom.
       const rotation = body.targetRotation.clone()
       const manual = body.manual && !leaveLocal
@@ -1292,6 +1336,10 @@ function bind() {
         body.manual = true
         body.target.add(offset.multiplyScalar(body.modelHeight / height))
         body.desired = body.start * zoom
+      }
+      if (selectedBone) {
+        boneView.select(selectedBone)
+        body.targetRotation.copy(rotation)
       }
       // Change framing in the same frame as the mesh, even when paused.
       body.center.copy(body.target)
@@ -1313,6 +1361,7 @@ function bind() {
   on('#close-layers', () => showLayerMenu(false))
   on('#all-visible', () => applyPreset('combined', true))
   on('#change-catalogue', () => {
+    if (!hasMeridians()) return setStrength('meridians', previous.meridians)
     pointDirectory = !pointDirectory
     meridians.stop()
     if (!pointDirectory && meridians.inLesson) meridians.releaseCamera()
@@ -1332,8 +1381,17 @@ function bind() {
     const key = e.target.closest('[data-layer]')?.dataset.layer
     if (key) setStrength(key, body.state.layers[key] ? 0 : previous[key])
   })
+  // A drag to zero emits many intermediate values. Reopen at the starting
+  // opacity, not the last nearly invisible step of the drag.
+  let meridianStart
+  $('[data-opacity=meridians]').onchange = () => {
+    meridianStart = undefined
+  }
   $('#layer-controls').addEventListener('input', (e) => {
-    if (e.target.dataset.opacity) setStrength(e.target.dataset.opacity, Number(e.target.value))
+    const key = e.target.dataset.opacity
+    if (!key) return
+    if (key === 'meridians') meridianStart ??= body.state.layers.meridians || previous.meridians
+    setStrength(key, Number(e.target.value), key === 'meridians' ? meridianStart : undefined)
   })
   on('#collapse', () => {
     if (mobile()) hideDrawers()
@@ -1362,6 +1420,7 @@ function bind() {
       if (b.dataset.symptom) meridians.focusIndication(b.dataset.symptom, true)
       return
     }
+    if (b.dataset.bone) return locateBone(byBone.get(b.dataset.bone))
     if (b.dataset.select) choose(b.dataset.select)
     if (b.id === 'clear') {
       $('#search').value = ''
@@ -1448,6 +1507,14 @@ function bind() {
         $('#search').value = ''
         list()
         e.target.blur()
+      } else if (
+        e.target.id === 'search' &&
+        !inspectingPoints() &&
+        e.key === 'Enter' &&
+        !e.isComposing &&
+        !$('#list [data-select]')
+      ) {
+        $('#list [data-bone]')?.click()
       } else if (inspectingPoints() && e.key === 'Enter' && !e.isComposing) {
         $('#list [data-acu-point]')?.click()
         e.target.blur()
@@ -1462,6 +1529,7 @@ function bind() {
     }
     if (e.key === 'Escape') {
       if (main.matches('.show-info,.show-list') || !$('#layer-menu').hidden) hideDrawers()
+      else if (boneView.selected) boneView.clear(true)
       else if (focus) observe()
       else if (mode) switchMode(0)
       else reset()
@@ -1485,7 +1553,9 @@ function bind() {
     const { x, y } = local(e)
     zoom(Math.exp(-T.MathUtils.clamp(e.deltaY * (e.ctrlKey ? 0.012 : 0.002), -0.26, 0.26)), x, y)
   }
+  canvas.onpointerleave = () => (boneView.tip.hidden = true)
   canvas.onpointerdown = (e) => {
+    boneView.tip.hidden = true
     if (inspectingPoints()) meridians.interrupt()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, local(e))
@@ -1500,6 +1570,12 @@ function bind() {
   }
   canvas.onpointermove = (e) => {
     if (!pointers.has(e.pointerId)) {
+      if (boneView.active && e.pointerType !== 'touch' && tags) {
+        const { x, y } = local(e)
+        boneView.hover(x, y)
+        canvas.style.cursor = boneView.tip.hidden ? '' : 'pointer'
+        return
+      }
       if (hasMeridians()) {
         const { x, y } = local(e)
         canvas.style.cursor = meridians.view.pick(x, y) ? 'pointer' : ''
@@ -1533,6 +1609,12 @@ function bind() {
   }
   canvas.onpointerup = (e) => {
     releasePointer(e)
+    if (!moved && boneView.active) {
+      const { x, y } = local(e)
+      const hit = boneView.hit(x, y)
+      if (hit) return boneView.select(hit.name)
+      if (boneView.selected) return boneView.clear(true)
+    }
     if (!moved && !focus && mode !== 1) {
       const { x, y } = local(e)
       if (inspectingPoints() && meridians.interceptPick(x, y)) return
@@ -1592,7 +1674,26 @@ function selectMark(name) {
     ?.el.querySelector('button')
     ?.click()
 }
+function locateBone(bone) {
+  hideDrawers()
+  stopSpin()
+  if (boneView.active && boneView.items.some((item) => item.bone === bone)) {
+    $('#search').value = ''
+    list()
+    return boneView.select(bone.name)
+  }
+  specimen = false
+  pointDirectory = false
+  chosen[0] = 'skeleton'
+  setPreset('skeleton')
+  switchMode(0, { index: bone.tab })
+  const ticket = sequence
+  studyReady.then(() => {
+    if (ticket === sequence) boneView.select(bone.name)
+  })
+}
 function openResult({
+  bone,
   lab: chapter,
   state: params,
   channel,
@@ -1608,6 +1709,7 @@ function openResult({
   hideDrawers()
   if (chapter) return lab.open(chapter, params)
   if (lab.active) lab.dialog.close()
+  if (bone) return locateBone(bone)
   setPreset('combined', true)
   if (channel || code) {
     body.state.layers.meridians = 100
@@ -1647,6 +1749,8 @@ function sceneState() {
     view: body.view,
     detail: focus,
     tab: tabIndex,
+    bone: boneView.selected?.bone.name,
+    specimen,
     cut: awaitingCutaway || body.heartView === 'open',
     acu: inspectingPoints() ? location.hash.split('#body/meridians/')[1] : null,
     layers,
@@ -1676,6 +1780,7 @@ function restoreScene(v) {
   state.layers = v.before
   state.hidden = v.beforeHidden
   const detail = v.mode === 0 && v.detail
+  specimen = v.specimen
   const which =
     detail && v.id === 'heart'
       ? v.cut
@@ -1731,7 +1836,10 @@ function restoreScene(v) {
     restoreCamera()
     const ticket = sequence
     studyReady.then(() => {
-      if (sequence === ticket) restoreCamera()
+      if (sequence === ticket) {
+        if (v.bone) boneView.select(v.bone, false)
+        restoreCamera()
+      }
     })
   }
   if (v.lab) lab.open(v.lab.id, v.lab.state, v.lab.pose)
@@ -1766,6 +1874,10 @@ async function init() {
   )
   geo.muscle = muscle.high
   body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
+  boneView = new BoneView(body, invalidate, locateBone, () => {
+    specimen = !specimen
+    sync()
+  })
   supply = new SupplyPanel(
     body.network,
     () => {

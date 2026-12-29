@@ -37,6 +37,31 @@ export async function loadGeometry(source = meshBytes('atlas')) {
       extra[j * 2] = pts[j * 12 + 9] / 255
       extra[j * 2 + 1] = (xyz[j * 6 + 5] & 65535) / surfaceScale
     }
+    if (key === 'skin') {
+      const s = T.MathUtils.smoothstep
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = Math.abs(pos[i]),
+          y = pos[i + 1]
+        if (y > 1370 && y < 1470) {
+          const w =
+            s(y, 1370, 1404) *
+            (1 - s(y, 1438, 1470)) *
+            s(x, 30, 54) *
+            (1 - s(x, 124, 153)) *
+            s(pos[i + 2], -56, -24)
+          pos[i + 1] += 5.5 * w
+          pos[i + 2] += 2 * w * s(pos[i + 2], -8, 23)
+        }
+        if (y < 760 || y > 825 || x < 225 || x > 304) continue
+        const gap = x - 259.8 + 0.15 * (y - 773)
+        const w = 13 * (1 - s(Math.abs(gap), 1.6, 6.4)) * s(y, 762, 787) * (1 - s(y, 789, 820))
+        const u =
+          9 * (1 - s(Math.abs(x - 237 - 0.09 * (y - 790)), 1.8, 6)) * s(y, 781, 794) * (1 - s(y, 796, 814))
+        pos[i] += Math.sign(pos[i]) * (0.13 * w - 0.09 * u)
+        pos[i + 1] -= w + u
+        pos[i + 2] += 0.59 * w + 0.67 * u
+      }
+    }
     if (key === 'skeleton') {
       // Leave space under the fitted pectoral surface. The lower sternum
       // originally extended a fraction of a millimetre beyond the skin.
@@ -115,12 +140,12 @@ export async function loadGeometry(source = meshBytes('atlas')) {
 export function oralBones(skull, reference) {
   const p = reference.attributes.position
   const src = skull.index.array
-  const body = [], rest = new Uint32Array(src.length)
+  const body = [],
+    rest = new Uint32Array(src.length)
   let count = 0
   for (let i = 0; i < src.length; i += 3) {
     const a = src[i]
-    if (Math.abs(p.getX(a)) < 20 && p.getY(a) < 1520 && p.getZ(a) < 29)
-      body.push(a, src[i + 1], src[i + 2])
+    if (Math.abs(p.getX(a)) < 20 && p.getY(a) < 1520 && p.getZ(a) < 29) body.push(a, src[i + 1], src[i + 2])
     else {
       rest[count++] = a
       rest[count++] = src[i + 1]

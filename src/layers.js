@@ -10,7 +10,15 @@ export const layerNames = {
   meridians: '经络穴位',
 }
 export const presets = {
-  combined: { name: '综合', shell: 70, muscle: 70, bones: 70, organs: 100, vascular: 100, capillaries: 100 },
+  combined: {
+    name: '综合',
+    shell: 70,
+    muscle: 70,
+    bones: 70,
+    organs: 100,
+    vascular: 100,
+    meridians: 100,
+  },
   skin: { name: '皮肤', shell: 100, muscle: 0, bones: 0, organs: 0, vascular: 0 },
   muscle: { name: '肌肉', shell: 0, muscle: 100, bones: 0, organs: 0, vascular: 0 },
   skeleton: { name: '骨骼', shell: 0, muscle: 0, bones: 100, organs: 0, vascular: 0 },
@@ -25,7 +33,7 @@ export const presets = {
     vascular: 0,
     nerves: 100,
   },
-  vascular: { name: '血管', shell: 0, muscle: 0, bones: 0, organs: 12, vascular: 100, capillaries: 100 },
+  vascular: { name: '血管', shell: 0, muscle: 0, bones: 0, organs: 12, vascular: 100 },
 }
 export const xrayLayers = { shell: 58, muscle: 48, bones: 36, organs: 100, vascular: 100 }
 export const outerLayers = { skin: 'shell', muscle: 'muscle', skeleton: 'bones' }

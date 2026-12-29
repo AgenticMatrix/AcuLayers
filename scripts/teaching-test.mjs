@@ -52,6 +52,10 @@ try {
   let requests = 0
   await page.route('**/pulmonary.bin', (r) => (++requests === 1 ? r.fulfill({ status: 503 }) : r.continue()))
   await start(url + '#body/lung')
+  assert.equal(await loc('#cap-switch').getAttribute('aria-checked'), 'false')
+  assert.equal(requests, 0)
+  await click('#cap-switch')
+  await loc('#part-retry').waitFor()
   const retried = page.waitForResponse('**/pulmonary.bin')
   await click('#part-retry')
   assert.equal((await retried).status(), 200)

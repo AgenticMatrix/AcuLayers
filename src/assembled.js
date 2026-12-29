@@ -1,3 +1,4 @@
+import { fitContacts } from './organ-fit'
 import * as T from 'three'
 import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
@@ -267,7 +268,11 @@ async function instantiate(key, raw) {
   source.name = organIds[key] || key
   alignPath(key, source.geometry)
   const group = partition(key, source)
-  if (key === 'eyes') group.push(source.clone())
+  if (key === 'eyes') {
+    const right = source.clone()
+    right.geometry = source.geometry.clone()
+    group.push(right)
+  }
   for (const [i, m] of group.entries()) {
     m.position.fromArray(center)
     if (key === 'eyes' && i) m.position.x *= -1
@@ -301,7 +306,11 @@ export async function loadAssembly() {
 }
 export class Assembly {
   constructor(parts) {
-    this.fit = thoraxFit(parts)
+    const thorax = thoraxFit(parts)
+    this.fit = (mesh) => {
+      thorax(mesh)
+      if (mesh.name === 'lung' && mesh.geometry.attributes.route) fitContacts(mesh)
+    }
     for (const [key, meshes] of parts) this.prepare(key, meshes)
     this.parts = parts
     this.animated = new Map()
@@ -312,6 +321,7 @@ export class Assembly {
     for (const mesh of meshes) {
       this.fit(mesh)
       fitDigestiveJunctions(mesh)
+      fitContacts(mesh, key)
       bindMotion(mesh, key, true)
     }
   }

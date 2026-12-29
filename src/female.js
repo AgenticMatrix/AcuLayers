@@ -100,6 +100,8 @@ export function femalePoint(p, skin = false) {
     p.z += back * relief
     if (skin) p.z -= 7 * back * bell((Math.abs(p.x) - 81) / 51) * bell((p.y - 830) / 91)
   }
+  if (skin && arm && p.y < 815)
+    p.z -= 1.25 * (1 - smooth(Math.hypot(Math.abs(p.x) - 299, p.y - 791, p.z - 19), 5, 16))
   if (skin && p.y > 1090 && p.y < 1350 && p.z > 0) fitChest(p)
   return p
 }
@@ -218,6 +220,7 @@ function fitIlium(point) {
 export function femaleGeometry(g, { matrix, skin, skeleton } = {}) {
   const result = new T.BufferGeometry()
   result.setIndex(g.index)
+  result.setDrawRange(g.drawRange.start, g.drawRange.count)
   for (const [key, attr] of Object.entries(g.attributes)) result.setAttribute(key, attr)
   result.userData = { ...g.userData }
   const p = g.attributes.position

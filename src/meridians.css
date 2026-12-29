@@ -1,4 +1,4 @@
-main:not(.has-meridians) :is(#acu-overlay, #change-catalogue),
+main:not(.has-meridians) #acu-overlay,
 main:not(.inspecting-points) :is(#acu-edition, #acu-views, #acu-info, #acu-index, #acu-summary, #acu-caption),
 main.inspecting-points :is(#lesson, #detail, #sim, #mobile-play, #mobile-info img, #markers) {
   display: none;
@@ -13,10 +13,10 @@ main.inspecting-points :is(#lesson, #detail, #sim, #mobile-play, #mobile-info im
   padding: 3px 6px;
   border-radius: 7px;
 }
-main.has-meridians #catalogue > .heading {
+main[data-mode='0']:where(:not(.focus)) #catalogue > .heading {
   margin-inline: 14px 10px;
 }
-main.has-meridians #catalogue h2 {
+main[data-mode='0']:where(:not(.focus)) #catalogue h2 {
   font-size: 15px;
   gap: 5px;
 }
@@ -929,17 +929,17 @@ main.acu-immersive
 }
 
 @media (min-width: 851px) and (max-width: 1230px) {
-  main.has-meridians #catalogue > .heading {
+  main[data-mode='0']:where(:not(.focus)) #catalogue > .heading {
     margin-inline: 9px 6px;
   }
-  main.has-meridians #catalogue h2 {
+  main[data-mode='0']:where(:not(.focus)) #catalogue h2 {
     font-size: 14px;
     white-space: nowrap;
   }
-  main.has-meridians #cat-icon {
+  main[data-mode='0']:where(:not(.focus)) #cat-icon {
     display: none;
   }
-  main.has-meridians #change-catalogue {
+  main[data-mode='0']:where(:not(.focus)) #change-catalogue {
     padding-inline: 4px;
     margin-right: 2px;
   }

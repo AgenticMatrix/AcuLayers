@@ -253,7 +253,7 @@ export function wallGroup(id, group, envelope) {
     // The local normal also changes on the inner radius of a coil.
     // Keep a safe retreat point within the same wall at its mid-depth.
     a.center = a.p.clone().addScaledVector(a.normal, -0.48 * a.wall)
-    const free = envelope.clearance(a.center)
+    const free = id === 'food' ? envelope.wallClearance(a.center) : envelope.clearance(a.center)
     a.patch = Math.min(span * 0.55, Math.max(1.2, width * 1.52), 4.5 * free)
     a.usable = free > Math.min(0.18, width * 0.16) && a.wall > 0.24
     for (const b of a.neighbors) {
@@ -288,7 +288,13 @@ export function envelope(groups, fitted = false) {
   }
   const intersects = (a, b) => !!segment(tree, a, b)
   const clearance = (p) => tree.closestPointToPoint(p).distance
-  return { clear, clearance, intersects }
+  // A narrow oesophageal fold may collapse to one quantization step
+  // in the second subject. Check its wall before choosing a network site.
+  const wallClearance = (p) =>
+    posed
+      ? Math.min(clearance(p), posed.closestPointToPoint(femalePoint(storedPoint(p))).distance)
+      : clearance(p)
+  return { clear, clearance, intersects, wallClearance }
 }
 
 // Anterior chest wall between the skin and the rib cage. Exclude the

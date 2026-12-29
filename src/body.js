@@ -779,6 +779,7 @@ export class Body {
     }
   }
   get minSpan() {
+    if (this.state.id === 'skeleton') return this.boneFocus ? 12 : 45
     return this.studyingHeart || this.study
       ? this.start / 8
       : this.located
@@ -797,6 +798,10 @@ export class Body {
     )
     this.target.add(p.applyQuaternion(this.root.quaternion.clone().invert()))
     if (this.state.focus) {
+      if (this.boneFocus) {
+        this.desired = next
+        return
+      }
       const focusCenter = this.bounds(this.state.id).getCenter(vec())
       this.target
         .sub(focusCenter)

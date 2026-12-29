@@ -152,12 +152,12 @@ export function register(mesh, transform) {
     point.fromBufferAttribute(p, i)
     if (contraction) {
       end.fromBufferAttribute(contraction, i).add(point).applyMatrix4(matrix)
-      transform(end)
+      transform(end, i)
       end.applyMatrix4(inv)
     }
     point.applyMatrix4(matrix)
     if (route) start.copy(point)
-    transform(point)
+    transform(point, i)
     if (route && mesh.name !== 'lung') point.lerp(start, 1 - T.MathUtils.smoothstep(route.getZ(i), 3, 25))
     point.applyMatrix4(inv)
     if (contraction) {

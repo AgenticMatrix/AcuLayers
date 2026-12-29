@@ -135,10 +135,21 @@ function checkLungContour(lung, original) {
   const b = new T.Vector3()
   const advance = [0, 0]
   const samples = [0, 0]
+  let rightRimOffset = 0
+  let rightRimSamples = 0
   for (let i = 0; i < source.count; i++) {
     a.fromBufferAttribute(source, i).applyMatrix4(lung.matrix)
-    if (a.y < 1270 || a.z < 38 || Math.abs(a.x) < 16) continue
+    // The upper medial margin can kink laterally even without moving forward.
+    // Atlas -X is the subject's right, on the left in the anterior view.
+    const rightRim = a.x > -42 && a.x < -17 && a.y >= 1340 && a.y <= 1390 && a.z > 34
+    const anterior = a.y >= 1270 && a.z >= 38 && Math.abs(a.x) >= 16
+    if (!rightRim && !anterior) continue
     b.fromBufferAttribute(fitted, i).applyMatrix4(lung.matrix)
+    if (rightRim) {
+      rightRimOffset += Math.abs(b.x - a.x)
+      rightRimSamples++
+    }
+    if (!anterior) continue
     const side = Number(a.x > 0)
     samples[side]++
     advance[side] = Math.max(advance[side], b.z - a.z)
@@ -146,7 +157,11 @@ function checkLungContour(lung, original) {
   }
   // Regression limits in atlas mm for this pair of scans.
   assert(samples.every((n) => n > 100))
-  assert(advance.every((d) => d < 6), 'Anterior lung bulge ' + advance)
+  assert(advance[0] < 1 && advance[1] < 6, 'Anterior lung bulge ' + advance)
+  assert(rightRimSamples > 100)
+  const meanOffset = rightRimOffset / rightRimSamples
+  assert(meanOffset < 1, 'Right upper lung margin shifted laterally by ' + meanOffset)
+  console.log(level, 'mean right upper lung margin offset (mm)', meanOffset.toFixed(2))
   console.log(level, 'maximum anterior lung advance (mm)', advance.map((d) => d.toFixed(2)))
 }
 // The atlas and detailed study need the same occlusion at partial opacity.

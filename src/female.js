@@ -346,13 +346,16 @@ export function registerFemaleModel(mesh, geometry) {
   pairs.set(mesh, [mesh.geometry, geometry])
 }
 
-export function showModel(mesh, female, local = false) {
+export function modelGeometry(mesh, female, local = false) {
   let pair = pairs.get(mesh)
   if (!pair && female) {
     pair = [mesh.geometry, femaleGeometry(mesh.geometry, { matrix: local ? mesh.matrix : null })]
     pairs.set(mesh, pair)
   }
-  if (pair) mesh.geometry = pair[Number(female)]
+  return pair ? pair[Number(female)] : mesh.geometry
+}
+export function showModel(mesh, female, local = false) {
+  mesh.geometry = modelGeometry(mesh, female, local)
 }
 
 export function releaseModel(mesh) {

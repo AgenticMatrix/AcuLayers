@@ -1,3 +1,4 @@
+import { surfaceGuides } from './surface-guides.js'
 import { pairedGuides, dorsalForearm, thigh } from './meridian-landmarks.js'
 import { Vector3, Ray, DoubleSide } from 'three'
 import { moveChestPoint } from './organ-motion.js'
@@ -42,6 +43,8 @@ const levels = [
   'S4',
 ]
 export function axisSpec(p) {
+  const pair = surfaceGuides.get(p.code)
+  if (pair) return { pair, title: pair[2], regional: true }
   const n = Number(p.code.slice(2))
   if (spans[p.code]) return { pair: spans[p.code], title: spans[p.code][2] }
   if (p.channel === 'BL' && ((n >= 11 && n <= 30) || (n >= 41 && n <= 54))) {

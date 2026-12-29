@@ -24,8 +24,9 @@ export function previews(geo, micro, hearts, network) {
   }
   Object.assign(sources, micro.sample)
   sources.exterior = heartMesh(hearts.heart, false)
-  sources.interior = heartMesh(hearts.open, false)
+
   const render = (item, large, section = false) => {
+    if (section && !sources.interior) sources.interior = heartMesh(hearts.open, false)
     const key = item.id + large + section
     if (cache.has(key)) return cache.get(key)
     const sz = large ? 416 : 112

@@ -114,7 +114,7 @@ function move(mesh, t, enabled) {
 
 export class OrganBeds {
   constructor(buffer) {
-    this.data = readBeds(buffer)
+    this.data = buffer ? readBeds(buffer) : {}
     this.meshes = new Map()
   }
   get(body, organ) {

@@ -1,3 +1,4 @@
+import { axialNames, axialTracks } from './axial-nerves.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { femalePoint } from './female.js'
@@ -221,6 +222,7 @@ export function nerveGeometry(path) {
 }
 
 export const nerveNames = [...new Set(pathways.map((row) => row[0]))]
+export const allNerves = [...new Set([...nerveNames, ...axialNames])]
 export class NerveLayer {
   constructor(parent) {
     this.group = new T.Group()
@@ -231,10 +233,10 @@ export class NerveLayer {
   }
   geometries(female) {
     if (!this.cache.has(female)) {
-      const tracks = nerveTracks(female)
+      const tracks = [...nerveTracks(female), ...axialTracks(female)]
       this.cache.set(
         female,
-        nerveNames.map((name) => {
+        allNerves.map((name) => {
           const geometry = mergeGeometries(
             tracks.filter((t) => t.name === name).map((t) => nerveGeometry(t.path)),
           )

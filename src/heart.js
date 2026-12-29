@@ -5,8 +5,11 @@ import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
 // Preserve the source scale in the close-up. Local units are millimetres.
-export async function loadHeart(name, overview) {
-  const [buffer] = await Promise.all([overview || meshBytes(name), MeshoptDecoder.ready])
+export async function loadHeart(name, overview, progressive = false) {
+  let [buffer] = await Promise.all([
+    overview || meshBytes(progressive ? 'parts/' + name + '-base' : name),
+    MeshoptDecoder.ready,
+  ])
   const meta = new Uint32Array(buffer, 0, 11)
   let offset = meta.byteLength
   function read(n) {
@@ -49,7 +52,7 @@ export async function loadHeart(name, overview) {
     geom.center()
     return geom
   }
-  const high = overview ? null : unpack(0),
+  const high = overview || progressive ? null : unpack(0),
     low = unpack(4)
   const texture = async (size, width) => {
     if (overview) width /= 4
@@ -71,7 +74,17 @@ export async function loadHeart(name, overview) {
     texture(meta[9], 2048),
     texture(meta[10], 1024),
   ])
-  return { name, high, low, albedo, normalMap, roughness }
+  const study = { name, high: high || low, low, albedo, normalMap, roughness }
+  if (progressive)
+    study.refine = async () => {
+      buffer = await meshBytes('parts/' + name + '-detail')
+      offset = 0
+      study.high = unpack(0)
+      buffer = null
+      delete study.refine
+    }
+  buffer = null
+  return study
 }
 
 // The apex rotates a few degrees as the ventricles shorten. The great vessels

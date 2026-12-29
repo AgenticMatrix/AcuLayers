@@ -27,9 +27,26 @@ function registered(original, bytes, count) {
   return g
 }
 
-export async function loadMuscle() {
-  const [study, fit] = await Promise.all([loadHeart('muscle'), meshBytes('muscle-fit')])
+export async function loadMuscle(progressive = false) {
+  const [study, fit] = await Promise.all([
+    loadHeart('muscle', null, progressive),
+    meshBytes(progressive ? 'parts/fit-base' : 'muscle-fit'),
+  ])
   const [high, low, size] = new Uint32Array(fit, 0, 3)
+  if (progressive) {
+    const base = registered(study.low, new Uint8Array(fit, 12), low)
+    return {
+      study,
+      low: base,
+      high: base,
+      async refine() {
+        const bytes = await meshBytes('parts/fit-detail')
+        await study.refine?.()
+        this.high = registered(study.high, new Uint8Array(bytes), high)
+        delete this.refine
+      },
+    }
+  }
   return {
     study,
     high: registered(study.high, new Uint8Array(fit, 12, size), high),

@@ -157,6 +157,7 @@ try {
     vascular: 100,
     meridians: 0,
     nerves: 0,
+    lymph: 0,
     capillaries: 100,
   })
   // Drag from the default position without enabling X-ray.
@@ -523,7 +524,7 @@ try {
   await checkPelvis()
   assert.deepEqual(errors, [])
   console.log(
-    'Verified all eight layers, seven presets, catalogue sync, pelvic views, mobile layout and reset.',
+    'Verified all nine layers, eight presets, catalogue sync, pelvic views, mobile layout and reset.',
   )
 } finally {
   await browser.close()

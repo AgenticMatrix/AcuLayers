@@ -156,6 +156,8 @@ for (const song of Object.values(songs))
   for (const c of song) if (/[一-鿿]/.test(c)) assert(!readingOf(c).includes('未收录'), c)
 const calibrated = points.filter((p) => axisSpec(p) || scaleFor(p) >= 0)
 const initial = points.filter((p) => p.locating?.renji)
+assert.equal(calibrated.length, 419)
+assert.equal(points.filter((p) => axisSpec(p)?.regional).length, 182)
 assert.equal(initial.length, 152)
 for (const point of initial) assert(calibrated.includes(point), point.code)
 assert(points.every((p) => sourceGroup(p) && indicationSource(p).includes('https://')))
@@ -351,7 +353,10 @@ for (const mesh of [skin, femaleGeometry(skin, { skin: true })]) {
         const oblique = new Vector3(side * Math.sin(1.2), 0, Math.cos(1.2))
         const edge = visibleSamples(hand, oblique)
         assert(edge.some(Boolean), 'visible portion along the thumb')
-        assert(hand.samples.some((p, i) => !edge[i] && p.normal.dot(oblique) > 0.025), 'hand occlusion')
+        assert(
+          hand.samples.some((p, i) => !edge[i] && p.normal.dot(oblique) > 0.025),
+          'hand occlusion',
+        )
       }
     }
     const lung = lungCourse(body, pin(1))

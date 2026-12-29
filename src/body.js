@@ -1,3 +1,4 @@
+import { LymphLayer } from './lymph.js'
 import { NerveLayer } from './nerves.js'
 import { showRegions } from './indication-regions.js'
 import * as T from 'three'
@@ -67,6 +68,7 @@ export class Body {
       const parent = k === 'skin' ? this.root : k === 'muscle' ? this.interior : this.deep
       parent.add(m)
     }
+    this.lymph = new LymphLayer(this.deep)
     this.nerves = new NerveLayer(this.deep)
     this.network = new Vasculature(this.deep, assembly.fit)
     this.assembly = assembly
@@ -147,8 +149,7 @@ export class Body {
   get modelHeight() {
     return this.female ? femaleHeight : 1720
   }
-  selectModel(sex) {
-    if (sex === this.activeModel) return
+  ensureModel(sex) {
     if (!this.models[sex]) {
       const { geometry, muscle } = this.models.male
       const skin = femaleGeometry(geometry.skin, { skin: true })
@@ -164,6 +165,11 @@ export class Body {
         muscle: { ...muscle, high, low: femaleMuscle(muscle.low, skin, 68) },
       }
     }
+    return this.models[sex]
+  }
+  selectModel(sex) {
+    if (sex === this.activeModel) return
+    this.ensureModel(sex)
     this.activeModel = sex
     this.geometry = this.models[sex].geometry
     this.muscle = this.models[sex].muscle
@@ -172,6 +178,12 @@ export class Body {
       mesh.geometry = this.depthPasses[key].geometry = this.geometry[key]
       mesh.material.uniforms.female.value = this.female ? 1 : 0
     }
+  }
+  refineMuscle() {
+    const { male, female } = this.models
+    male.geometry.muscle = male.muscle.high
+    if (female)
+      female.geometry.muscle = female.muscle.high = femaleMuscle(male.muscle.high, female.geometry.skin, 144)
   }
   landmark(point) {
     return this.female ? femaleLandmark(point) : point
@@ -458,6 +470,7 @@ export class Body {
     this.deep.visible = this.nodes.muscle.material.uniforms.alpha.value < 1
     showRegions(this)
     this.nerves.show(this)
+    this.lymph.show(this)
     this.network.show(this)
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible

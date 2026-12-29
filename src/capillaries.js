@@ -90,7 +90,9 @@ export class Capillaries {
     if (body.located && perfusion[context]) this.choice = context
     const choices =
       available && bedOverview(body)
-        ? ['lung', ...Object.keys(body.network.beds.data)].filter((key) => includesBed(body, key))
+        ? [...(body.network.plexus ? ['lung'] : []), ...Object.keys(body.network.beds.data)].filter((key) =>
+            includesBed(body, key),
+          )
         : []
     this.overview = choices.length > 0
     $('#cap-picker').hidden = choices.length < 2
@@ -105,6 +107,7 @@ export class Capillaries {
   show(context, available) {
     this.context = context
     const id = this.selectSubject(context, available)
+    if (id === 'lung' && !this.body.network.plexus) available = false
     const kind = sampleFor(id)
     const beds = this.body.network.beds
     const organ = beds.data[id] && (this.overview || this.body.located || this.body.state.focus)

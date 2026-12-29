@@ -1,7 +1,8 @@
 import codeLicense from '../LICENSE?raw'
-import { nerveNames } from './nerves.js'
+import { allNerves as nerveNames } from './nerves.js'
 import {
   createElement,
+  Share2,
   PersonStanding,
   HeartPulse,
   Microscope,
@@ -42,6 +43,7 @@ import {
   ZoomIn,
 } from 'lucide'
 const icons = {
+  Share2,
   PersonStanding,
   HeartPulse,
   Microscope,
@@ -112,7 +114,7 @@ export function buildUI() {
   <nav aria-label="教学视图">
     ${['人体解剖', '血液循环', '微观细胞'].map((name, i) => '<button data-view="' + i + '">' + ic(['PersonStanding', 'HeartPulse', 'Microscope'][i], 21) + name + '</button>').join('')}
   </nav>
-  <div class="actions"><button id="help">${ic('CircleHelp')}<span>使用指南</span></button><i></i>${tool('fullscreen', 'Maximize', '全屏显示')}</div>
+  <div class="actions"><button id="lab-open">${ic('BookOpen', 17)}教学</button>${tool('global-search', 'Search', '全局搜索')}${tool('scene-share', 'Share2', '分享教学场景')}<button id="help" aria-label="使用指南">${ic('CircleHelp')}<span>使用指南</span></button><i></i>${tool('fullscreen', 'Maximize', '全屏显示')}</div>
 </header>
 <main>
   <div class="surround"></div>
@@ -206,7 +208,7 @@ export function buildUI() {
     <div id="layer-presets" role="group" aria-label="展示状态"></div>
     <div class="layer-caption"><span>图层</span><span>不透明度</span></div>
     <div id="layer-controls"></div>
-    <label id="nerve-selector" hidden>四肢神经示意<select id="nerve-choice"><option value="">全部主干</option>${nerveNames.map((k) => `<option>${k}</option>`).join('')}</select></label>
+    <label id="nerve-selector" hidden>神经走行示意<select id="nerve-choice"><option value="">全部主干</option>${nerveNames.map((k) => `<option>${k}</option>`).join('')}</select></label>
     <button id="all-visible">${ic('RotateCcw', 14)}恢复默认图层</button>
   </section>
   <aside id="catalogue" class="panel">
@@ -216,7 +218,7 @@ export function buildUI() {
         <button data-edition="419" title="现代完整目录" aria-label="419 完整目录">419</button>
       </div>
       <button id="change-catalogue"></button>${tool('collapse', 'PanelLeftClose', '收起目录', 'muted', 18)}</div>
-    <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"><kbd>/</kbd></label></div>
+    <div id="find"><label>${ic('Search', 17)}<input type="search" id="search" aria-label="搜索器官或系统" placeholder="搜索器官或系统" autocomplete="off"></label></div>
       <div id="acu-views" role="group" aria-label="经络观察角度"><button data-acu-view="front">正面</button><button data-acu-view="back">背面</button><button data-acu-view="local">定位</button>${bronzeButton}</div>
     <div role="group" id="acu-nav" aria-label="经络学习"><button data-section="main">经脉</button><button data-section="classic" hidden>气穴论</button><button data-section="extra">奇经</button><button data-section="luo">络脉</button><button data-section="study">研习</button></div>
     <div id="list"></div>
@@ -255,12 +257,13 @@ export function buildUI() {
 <dialog id="guide">
   <div class="heading"><h2>${ic('BookOpen', 21)}使用指南</h2>${tool('close', 'X', '关闭')}</div>
   <section>${ic('Move', 22)}<div><b>转动与缩放</b><p>拖动旋转，滚轮或双指缩放。按住 Shift 或鼠标右键拖动平移。点击底部人形按钮查看全身。</p></div></section>
-  <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部选择「男性」或「女性」切换整个人体，可在全身、躯干、面部和定位视图中比较。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 搜索。</p></div></section>
+  <section>${ic('BookOpen', 22)}<div><b>三维教学与分享</b><p>点击顶栏「教学」切换三向动态切面、穴位剖面、局部透视、系统演示与男女对照。拖动旋转，滚轮或双指缩放。点击分享图标复制教学链接，离线版可复制场景码并在另一台设备上粘贴载入。全局搜索可按穴名、拼音、器官或病候跨目录定位。</p></div></section>
+  <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部选择「男性」或「女性」切换整个人体，可在全身、躯干、面部和定位视图中比较。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 打开全局搜索。</p></div></section>
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。局部交换阶段突出显示毛细血管网，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。主干血管用红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
   <section>${ic('ZoomIn', 22)}<div><b>放大毛细血管</b><p>选择器官，用顶部「透视」旁的「毛细血管」开关对照末梢分支，或在「图层」里调整不透明度。点击「微循环特写」查看器官网络，部分器官可切换到「微观」。在「全身」视图中选择「图层 → 血管」，点右肺连线旁的「肺泡毛细血管网」放大观察。点击「肺部特写」查看同一双肺的血管网，打开「血管铸型」隐藏肺表面。拖动旋转，滚轮或双指缩放。点击缩小观察窗可与人体对照。切换到「肺泡网」或「气体交换」，观察红细胞和血气屏障。血流和气体扩散为慢放示意，跟随主播放键暂停。关闭后保留原视角。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
-  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」会同时突出所列的器官和区域。勾选可组合查看，「单看」可放大一处。搜索病候可直达对应部位，点「返回」回到该穴。「参照」可查穴歌和读音、打开局部放大窗、使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。点击「分段循行」可暂停或逐段回看。金色虚线表示传统循行示意。器官的「关联穴位」按传统主治资料归类，不代表直接解剖连接。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表，距离为模型估计值。图层中的四肢神经为主要走向示意，省略脊神经根和末梢。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
+  <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>在「人体解剖」中打开「图层」，点击「经络穴位」前的眼睛，或拖动滑块。图层可与皮肤、肌肉、骨骼等叠加。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。点击目录标题旁的按钮，可切换器官与经络目录。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」会同时突出所列的器官和区域。勾选可组合查看，「单看」可放大一处。搜索病候可直达对应部位，点「返回」回到该穴。「参照」可查穴歌和读音、打开局部放大窗、使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。点击「分段循行」可暂停或逐段回看。金色虚线表示传统循行示意。器官的「关联穴位」按传统主治资料归类，不代表直接解剖连接。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表，距离为模型估计值。图层中的脑神经、脊神经分节、神经丛、四肢主干和淋巴回流均为教学示意，省略细小分支。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
   <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>AcuLayers 的原创代码采用 <a href="${licenseUrl}" target="_blank" rel="noopener">GNU GPL 第 2 版（GPL-2.0-only）</a>。第三方代码、模型和资料保留各自的许可及署名。<a href="https://github.com/AgenticMatrix/AcuLayers" target="_blank" rel="noopener">查看项目源码</a></p>

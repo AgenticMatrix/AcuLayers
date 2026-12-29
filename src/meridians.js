@@ -843,7 +843,7 @@ export class Meridians {
       ${lesson ? `<h3>循行相关区域</h3><div class="acu-chips">${lesson.organs.map((key) => `<button data-organ="${key}">${lookup[key].name}</button>`).join('')}</div>` : ''}
       ${this.reading ? '' : readingPanel(this.group, p, false, this.classical)}
       ${passageFor(this.group, lesson, this.route)}
-      <h3>定位依据</h3><p>${p.projection ? '体表投影 · 内部位置未显示' : axisSpec(p) ? '专属体表标线 · 教学示意' : scaleFor(p) >= 0 ? '已检查区段参照 · 示意位置' : '体表拟合 · 局部解剖待校准'}。标准条款供查阅，模型存在个体差异。</p><h3>定位出处 · ${locationGroup(p)}</h3><p>${sourceFor(p)}${p.code.startsWith('EXT-') ? ' · EXT 为本图谱索引' : ''}</p>
+      <h3>定位依据</h3><p>${p.projection ? '体表投影 · 内部位置未显示' : axisSpec(p)?.regional ? '邻近体表参照 · 不表示比例与深度' : axisSpec(p) ? '专属体表标线 · 教学示意' : scaleFor(p) >= 0 ? '已检查区段参照 · 示意位置' : '体表拟合 · 局部解剖待校准'}。标准条款供查阅，模型存在个体差异。</p><h3>定位出处 · ${locationGroup(p)}</h3><p>${sourceFor(p)}${p.code.startsWith('EXT-') ? ' · EXT 为本图谱索引' : ''}</p>
       <h3>主治出处</h3><p>${indicationSource(p)}</p>
     </div>`
   }
@@ -1667,7 +1667,7 @@ export class Meridians {
       <button data-pane="directory" aria-controls="acu-directory">目录</button>
       <button data-pane="study" aria-controls="acu-study">参照</button></div>
       <button id="acu-tour">${this.timer ? ic('Pause', 13) + '暂停' : ic('Play', 13) + '巡览'}</button></div>
-      <div id="acu-guide" tabindex="0" aria-label="${p.name}定位资料"><div class="acu-chips lens-launch"><button data-act="lens">${ic('ZoomIn', 14)} 局部放大</button>${axisSpec(p) ? '<button data-act="axis">体表标线</button>' : ''}</div>${guideContent(this.directory, p)}
+      <div id="acu-guide" tabindex="0" aria-label="${p.name}定位资料"><div class="acu-chips lens-launch"><button data-lab-point>局部剖面</button><button data-act="lens">${ic('ZoomIn', 14)} 局部放大</button>${axisSpec(p) ? '<button data-act="axis">体表标线</button>' : ''}</div>${guideContent(this.directory, p)}
       ${meta.length ? `<p>别名与分类 · ${meta.join(' · ')}</p>` : ''}<p>${sourceFor(p)}</p></div>
       ${indicationPanel(p, options, target)}
       <div id="acu-directory"><h2>${title}</h2>

@@ -2079,11 +2079,18 @@ dialog summary {
     padding: 10px;
   }
 }
+#layer-presets [data-preset='lymph'],
 #layer-presets [data-preset='nerves'] {
-  grid-column: 1/-1;
+  grid-column: span 3;
   order: 1;
   color: #ffd280;
   height: 32px;
+}
+#layer-presets [data-preset='lymph'] {
+  color: #4ee1af;
+}
+.layer-row[data-row='lymph'] {
+  --tone: #4ee1af;
 }
 .layer-row[data-row='nerves'] {
   --tone: #f1c055;
@@ -2106,7 +2113,11 @@ dialog summary {
 
 @media (max-width: 850px) {
   #layer-presets {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  #layer-presets [data-preset='lymph'] {
+    grid-column: auto;
+    height: auto;
   }
   #layer-presets [data-preset='nerves'] {
     grid-column: auto;
@@ -2126,4 +2137,19 @@ dialog summary {
   #layer-menu {
     max-height: calc(100% - 16px);
   }
+}
+
+#part-retry {
+  position: absolute;
+  z-index: 15;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  padding: 9px 14px;
+  border: 1px solid #b69963;
+  color: #ffdc96;
+  background: #14283d;
+  border-radius: 16px;
+  font-size: 13px;
+  white-space: nowrap;
 }

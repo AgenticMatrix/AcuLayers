@@ -1,5 +1,9 @@
+import { searchDialog } from './search'
+import { decodeScene, sceneDialog } from './scenes'
+import { TeachingLab } from './lab'
 import { organEntries } from './meridians'
 import './style.css'
+import { streamDetails, standalone } from './progressive'
 import { meshBytes } from './asset'
 import { PulmonaryPlexus } from './pulmonary'
 import { OrganBeds } from './organ-beds'
@@ -37,6 +41,11 @@ let mode = 0,
   rotating = false,
   tags = true
 let engine, body, micro, pics, renderer, meridians, supply, capillaries
+let studyReady,
+  lab,
+  streaming,
+  awaitingCutaway = false,
+  pendingMark
 let pointDirectory = false
 let t = 0,
   last = performance.now(),
@@ -254,6 +263,7 @@ async function loadStudy() {
   if (!view) return
   loading.textContent = '正在载入精细模型'
   try {
+    if (view.startsWith('muscle')) await streaming?.refineMuscle()
     const mesh = await buildStudy(view, body.muscle.study, body.geometry, body.female, body.chest)
     mesh.userData.sex = body.state.sex
     if (request !== sequence) {
@@ -424,6 +434,13 @@ function info(keepLayers = false) {
   if (inspectingPoints()) meridians.render(meridians.pane)
 }
 function sync(frame = true) {
+  pendingMark = null
+  awaitingCutaway = cardiacStudy() && body.heartView === 'open' && !body.hearts.open
+  if (awaitingCutaway) {
+    body.heartView = 'heart'
+    toast('正在载入心脏剖面')
+    streaming.cutaway()
+  }
   invalidate()
   if (body.state.xray === 'supply' && (!bodyMode() || body.view !== 'local' || !perfusion[chosen[0]]))
     setXray(null)
@@ -434,7 +451,7 @@ function sync(frame = true) {
   const updated = body.activeModel !== body.state.sex
   body.selectModel(body.state.sex)
   if (updated) list()
-  loadStudy()
+  studyReady = loadStudy()
   if (!cardiacStudy()) body.heartView = 'heart'
   if (mode === 2) {
     body.assembly.detail(null)
@@ -681,7 +698,7 @@ function drawPins() {
   }
 }
 // Single source of truth for the catalogue, presets and individual sliders.
-const previous = { ...defaultLayers(), meridians: 100, capillaries: 100, nerves: 100 }
+const previous = { ...defaultLayers(), meridians: 100, capillaries: 100, nerves: 100, lymph: 100 }
 function updateCapillaries() {
   const { layers } = body.state
   const available = mode !== 2 && !inspectingPoints()
@@ -699,6 +716,7 @@ function updateCapillaries() {
   button.disabled = mode === 0 && !layers.vascular
   button.title = button.disabled ? '请先在图层中开启血管' : '显示或隐藏毛细血管网'
   for (const toggle of all('.cap-toggle')) toggle.setAttribute('aria-checked', String(layers.capillaries > 0))
+  streaming?.select()
   capillaries.show(current().id, available)
 }
 let beforeXray
@@ -717,6 +735,7 @@ function setXray(next) {
       state.layers = {
         ...defaultLayers(),
         nerves: state.layers.nerves,
+        lymph: state.layers.lymph,
         meridians: state.layers.meridians,
         capillaries: state.layers.capillaries,
       }
@@ -786,6 +805,7 @@ function setPreset(id, reset = false) {
     previous,
     {
       ...defaultLayers(),
+      lymph: reset ? 100 : previous.lymph,
       nerves: reset ? 100 : previous.nerves,
       meridians: reset ? 100 : previous.meridians,
       capillaries: reset ? 100 : previous.capillaries,
@@ -808,6 +828,7 @@ function initLayers() {
     organs: 'Heart',
     vascular: 'Activity',
     nerves: 'Waypoints',
+    lymph: 'Waypoints',
   }
   $('#layer-presets').innerHTML = Object.entries(presets)
     .map(([id, p]) => '<button data-preset="' + id + '">' + ic(icon[id], 17) + p.name + '</button>')
@@ -866,8 +887,8 @@ function applyPreset(id, reset = false) {
   if (isOuter) chosen[0] = id
   else if (id === 'vascular') chosen[0] = 'aorta'
   else if (wasWhole || layerFor(chosen[0]) === 'vascular') chosen[0] = 'heart'
-  const reframe = body.view === 'local' || body.view === 'face' || id === 'nerves'
-  if (reframe) body.view = isOuter || id === 'vascular' || id === 'nerves' ? 'full' : 'torso'
+  const reframe = body.view === 'local' || body.view === 'face' || ['nerves', 'lymph'].includes(id)
+  if (reframe) body.view = isOuter || id === 'vascular' || ['nerves', 'lymph'].includes(id) ? 'full' : 'torso'
   sync(reframe)
   showLayerMenu(true)
 }
@@ -968,6 +989,10 @@ function invalidate() {
 function animate(now) {
   const dt = Math.min(0.08, (now - last) * 0.001)
   last = now
+  if (lab?.active) {
+    requestAnimationFrame(animate)
+    return
+  }
   const moving = playing && body.state.flow
   const settling =
     mode !== 2 &&
@@ -1379,7 +1404,16 @@ function bind() {
     if (!e.target.closest('#layers,#layer-menu,#main3d')) showLayerMenu(false)
   })
   window.addEventListener('keydown', (e) => {
-    if ($('#guide').open) return
+    if ($('dialog[open]:not(#atlas-lab)') || e.isComposing) return
+    const shortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'
+    if (
+      shortcut ||
+      (e.key === '/' && !e.target.matches('input[type=text],input[type=search],input:not([type]),textarea'))
+    ) {
+      e.preventDefault()
+      return $('#global-search').click()
+    }
+    if (lab.active) return
     if (e.key === 'Escape' && meridians?.lens.pin) return meridians.lens.close()
     if (
       e.key === 'Escape' &&
@@ -1419,11 +1453,6 @@ function bind() {
         e.target.blur()
       }
       return
-    }
-    if (e.key === '/' && !mode) {
-      e.preventDefault()
-      $('#open-list').click()
-      $('#search').focus()
     }
     if (e.code === 'Space' && (e.target.tagName !== 'BUTTON' || !e.target.matches(':focus-visible'))) {
       e.preventDefault()
@@ -1557,6 +1586,157 @@ document.addEventListener('pointerover', (e) => {
   el.style.top = (box.y < 50 ? box.bottom + 8 : box.top - 38) + 'px'
 })
 document.addEventListener('pointerdown', () => ($('#tooltip').hidden = true))
+function selectMark(name) {
+  pinNodes
+    .find((p) => p.o.name === name)
+    ?.el.querySelector('button')
+    ?.click()
+}
+function openResult({
+  lab: chapter,
+  state: params,
+  channel,
+  code,
+  options = [],
+  id,
+  mode: next = 0,
+  mark,
+  tab,
+  view,
+  supply: trace,
+}) {
+  hideDrawers()
+  if (chapter) return lab.open(chapter, params)
+  if (lab.active) lab.dialog.close()
+  setPreset('combined', true)
+  if (channel || code) {
+    body.state.layers.meridians = 100
+    pointDirectory = true
+    switchMode(0)
+    meridians.open(code || 'all', options)
+    if (channel) meridians.channel(channel)
+    return
+  }
+  if (!lookup[id]) return
+  body.state.sex = sexFor(id) || body.state.sex
+  chosen[next] = id
+  if (mark) {
+    tags = true
+    $('#tags').classList.add('active')
+    switchMode(0, view || { index: tab })
+    const ticket = sequence
+    if (awaitingCutaway) pendingMark = mark
+    else
+      studyReady.then(() => {
+        if (ticket === sequence) selectMark(mark)
+      })
+    return
+  }
+  switchMode(next)
+  if (trace && perfusion[id]) setXray('supply')
+  choose(id)
+}
+function sceneState() {
+  const { layers, sex, hidden, flow, bronze, xray, vesselStyle } = body.state
+  const before = { ...(beforeXray?.layers || layers) }
+  if (beforeBronze) before.shell = beforeBronze.shell
+  return {
+    mode,
+    id: chosen[mode],
+    sex,
+    view: body.view,
+    detail: focus,
+    tab: tabIndex,
+    cut: awaitingCutaway || body.heartView === 'open',
+    acu: inspectingPoints() ? location.hash.split('#body/meridians/')[1] : null,
+    layers,
+    hidden: [...hidden],
+    nerve: body.nerves.selected,
+    xray,
+    bronze,
+    vesselStyle,
+    before,
+    beforeHidden: [...(beforeXray?.hidden || hidden)],
+    playing,
+    speed,
+    t,
+    flow,
+    tags,
+    pose: [...body.target.toArray(), ...body.targetRotation.toArray(), body.desired],
+    micro: mode === 2 ? [micro.zoom, micro.yaw, micro.pitch] : null,
+    lab: lab.snapshot(),
+  }
+}
+function restoreScene(v) {
+  if (lab.active) lab.dialog.close()
+  setPreset('combined', true)
+  const state = body.state
+  state.sex = v.sex
+  chosen[v.mode] = v.id
+  state.layers = v.before
+  state.hidden = v.beforeHidden
+  const detail = v.mode === 0 && v.detail
+  const which =
+    detail && v.id === 'heart'
+      ? v.cut
+        ? 'open'
+        : 'heart'
+      : detail
+        ? { index: catalogue[v.id]?.[v.tab] ? v.tab : 0 }
+        : null
+  switchMode(v.mode, which)
+  if (v.mode === 2) {
+    if (v.detail) {
+      focus = true
+      sync()
+    }
+    if (v.micro) {
+      micro.zoom = T.MathUtils.clamp(v.micro[0], 0.7, 3.4)
+      micro.yaw = v.micro[1]
+      micro.pitch = v.micro[2]
+    }
+  } else if (v.mode === 0) {
+    body.view = v.view
+    if (v.bronze) setBronze(true)
+    if (v.xray) setXray(v.xray)
+  }
+  state.layers = v.layers
+  state.hidden = v.hidden
+  body.nerves.selected = v.nerve
+  state.vesselStyle = v.vesselStyle
+  pointDirectory = !!v.acu && bodyMode() && !!state.layers.meridians
+  if (pointDirectory) {
+    updateDirectory()
+    const [code, ...options] = v.acu.split('/')
+    meridians.open(code, options)
+  }
+  if (which === 'open') body.heartView = 'open'
+  if (v.mode !== 2) sync()
+  playing = v.playing
+  state.flow = v.flow
+  speed = v.speed
+  tags = v.tags
+  t = v.t
+  $('#tags').classList.toggle('active', tags)
+  setPlay()
+  if (v.mode !== 2) {
+    const restoreCamera = () => {
+      body.center.fromArray(v.pose)
+      body.target.copy(body.center)
+      body.angles.fromArray(v.pose, 3)
+      body.targetRotation.copy(body.angles)
+      body.desired = body.span = v.pose[5]
+      invalidate()
+    }
+    restoreCamera()
+    const ticket = sequence
+    studyReady.then(() => {
+      if (sequence === ticket) restoreCamera()
+    })
+  }
+  if (v.lab) lab.open(v.lab.id, v.lab.state, v.lab.pose)
+}
+
 async function init() {
   renderer = new T.WebGLRenderer({
     canvas,
@@ -1564,15 +1744,26 @@ async function init() {
     alpha: true,
     powerPreference: 'high-performance',
   })
-  const [geo, heart, open, assembly, muscle, pulmonary, beds] = await Promise.all([
+  let count = 0
+  const jobs = [
     loadGeometry(),
-    loadHeart('heart'),
-    loadHeart('open'),
+    loadHeart('heart', null, !standalone),
+    standalone ? loadHeart('open') : null,
     loadAssembly(),
-    loadMuscle(),
-    meshBytes('pulmonary'),
-    meshBytes('organ-beds'),
-  ])
+    loadMuscle(!standalone),
+    standalone ? meshBytes('pulmonary') : null,
+    standalone ? meshBytes('organ-beds') : null,
+  ]
+  const total = jobs.filter(Boolean).length
+  const [geo, heart, open, assembly, muscle, pulmonary, beds] = await Promise.all(
+    jobs.map(async (job) => {
+      if (!job) return null
+      const result = await job
+      if (!$('#loading button'))
+        $('#loading').lastChild.textContent = '正在载入人体模型 ' + ++count + ' / ' + total
+      return result
+    }),
+  )
   geo.muscle = muscle.high
   body = new Body(geo, { heart, open }, assembly, muscle, invalidate)
   supply = new SupplyPanel(
@@ -1584,19 +1775,59 @@ async function init() {
       if (!playing || !body.state.flow) togglePlay()
     },
   )
-  body.network.plexus = new PulmonaryPlexus(body, pulmonary)
+  if (pulmonary) body.network.plexus = new PulmonaryPlexus(body, pulmonary)
   body.network.beds = new OrganBeds(beds)
   capillaries = new Capillaries(body, hideDrawers, invalidate)
+  let queued = false
+  streaming = streamDetails(body, () => {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      if (awaitingCutaway && body.hearts.open && cardiacStudy()) {
+        body.heartView = 'open'
+        const mark = pendingMark
+        sync(false)
+        if (mark) selectMark(mark)
+        return
+      }
+      if (mode !== 2) body.configure()
+      updateCapillaries()
+      invalidate()
+    })
+  })
   for (const toggle of all('.cap-toggle')) {
     toggle.onclick = () =>
       setStrength('capillaries', body.state.layers.capillaries ? 0 : previous.capillaries)
   }
   micro = new Micro()
-  pics = previews(geo, micro, { heart, open }, body.network)
+  pics = previews(geo, micro, body.hearts, body.network)
   resize()
   ready = true
   bind()
+  lab = new TeachingLab(
+    body,
+    () => meridians?.view,
+    () => $('#scene-share').click(),
+    invalidate,
+  )
+  on('#lab-open', () => lab.open(inspectingPoints() ? 'point' : 'section'))
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-lab-point]')) lab.open('point')
+  })
+  on('#global-search', searchDialog(body, openResult))
+  const share = sceneDialog(restoreScene)
+  on('#scene-share', () => share(sceneState()))
   function openLesson() {
+    if (location.hash.startsWith('#scene/')) {
+      const scene = decodeScene(location.hash)
+      if (scene) return restoreScene(scene)
+      toast('无法识别教学场景，已返回人体视图')
+      return switchMode(0)
+    }
+    if (lab.active) lab.dialog.close()
+    if (location.hash.startsWith('#body/') && !location.hash.startsWith('#body/meridians/'))
+      setPreset('combined', true)
     const [section, key, ...options] = location.hash.slice(1).split('/')
     const female = key === 'female' || options.includes('female')
     body.state.sex = sexFor(section === 'body' ? key : section) || (female ? 'female' : 'male')
@@ -1664,6 +1895,12 @@ async function init() {
 }
 init().catch((err) => {
   console.error(err)
-  $('#loading').innerHTML =
-    '模型载入失败，请使用支持 WebGL 2 的浏览器。<button onclick="location.reload()">重新载入</button>'
+  const el = $('#loading')
+  el.textContent = /WebGL/i.test(err.message)
+    ? '浏览器未能启动 WebGL 2，请检查图形加速设置。'
+    : '基础模型载入失败，请检查网络或资源文件。'
+  const retry = document.createElement('button')
+  retry.textContent = '重新载入'
+  retry.onclick = () => location.reload()
+  el.append(retry)
 })

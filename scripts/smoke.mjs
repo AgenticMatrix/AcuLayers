@@ -622,7 +622,7 @@ try {
   assert(!(await visible('#acu-overlay')))
   assert(await visible('#layers'))
   await click('#help')
-  assert(await visible('dialog'))
+  assert(await visible('#guide'))
   await click('#close')
   await page.setViewportSize({ width: 390, height: 844 })
   await click('#layers')

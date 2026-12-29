@@ -1,4 +1,5 @@
-import { seatBranches } from './organ-fit.js'
+import { MathUtils, Vector3 } from 'three'
+import { placePoint } from './registration.js'
 import { alignBranches } from './branch-fit.js'
 // Atlas mm, +X is the subject's left, +Z anterior. Every path runs from its
 // central attachment to the periphery. Venous flow follows it in reverse.
@@ -39,7 +40,49 @@ function socket(name) {
   })
 }
 
+// Move only the distal supply. Keep shared trunks, forks and labelled knots
+// coincident. Pulmonary, hepatic and gastric meshes follow assembly.fit.
+const terminals = new Set([
+  'kidney',
+  'adrenal',
+  'eyes',
+  'pituitary',
+  'thyroid',
+  'thymus',
+  'food',
+  'spleen',
+  'gall',
+  'pancreas',
+  'bowel',
+  'colon',
+  'bladder',
+  'prostate',
+  'ovary',
+  'uterus',
+  'ureter',
+])
 let registeredPins
+function placeTerminals(paths) {
+  const p = new Vector3()
+  registeredPins = new Map()
+  for (const { region, points, from } of paths) {
+    if (!from) continue
+    points[0].splice(0, 3, ...from.slice(0, 3))
+    if (!terminals.has(region)) continue
+    for (let i = 1; i < points.length; i++) {
+      const knot = points[i]
+      p.fromArray(knot)
+      let follow = from.path.region === region ? 1 : MathUtils.smoothstep(i / (points.length - 1), 0.2, 1)
+      if (region === 'kidney') follow = MathUtils.smoothstep(Math.abs(p.x), 24, 52)
+      if (region === 'ovary') follow *= 1 - MathUtils.smoothstep(p.y, 913, 968)
+      const key = region === 'eyes' ? (p.x < 0 ? 'eyeR' : 'eyeL') : region
+      placePoint(key, p, follow)
+      registeredPins.set(knot.slice(0, 3).join(), p.toArray())
+      p.toArray(knot)
+    }
+  }
+}
+
 export function vascularTree() {
   const paths = []
   // A fork references an actual control point of the parent. Both use
@@ -64,17 +107,17 @@ export function vascularTree() {
     'aorta',
     'A',
     [...archStart, 8.3],
-    [22, 1369, -8, 9.8],
-    [24, 1354, -24, 11.15],
-    [25, 1331, -34, 11.85],
-    [27, 1283, -30, 11.35],
+    [17, 1369, 10, 9.8],
+    [27.4, 1350, -2.15, 11.15],
+    [35, 1331, -22, 11.85],
+    [34, 1283, -30, 11.35],
     [20, 1222, -14, 9.58],
     [10.5, 1176, 6.15, 9.38],
     [12, 1150, 13, 9.32],
-    [11, 1131, 19, 9.26],
-    [10, 1120, 21, 9.22],
-    [9, 1111, 22, 9.12],
-    [8, 1083, 25, 8.62],
+    [16, 1131, 12, 9.26],
+    [17, 1120, 13, 9.22],
+    [16, 1111, 14, 9.12],
+    [10, 1083, 24, 8.62],
     [7, 1054, 24, 8.42],
     [5, 1025, 23, 8.12],
   )
@@ -86,16 +129,16 @@ export function vascularTree() {
     [-7, 1227, 10, 9.8],
     [-13, 1204, 5, 10.7],
     [-16, 1178, 12, 10.4],
-    [-16, 1144, 21, 10],
-    [-15, 1112, 29, 9.7],
-    [-15, 1101, 29, 9.4],
-    [-14, 1084, 27, 9],
+    [-16, 1144, 14, 10],
+    [-13, 1112, 13, 9.7],
+    [-14, 1101, 14, 9.4],
+    [-13, 1084, 17, 9],
     [-15, 1043, 20, 8.5],
     [-14, 1027, 14, 8.35],
     [-9, 1002, 6, 8.1],
   )
   const svc = draw('cava', 'V', ...socket('superior'), [...cavalBend, 7.5], [-28, 1401, 17, 7.4])
-  const inn = draw('aorta', 'A', ...socket('brachiocephalic'), [-13.5, 1397, 7, 4.8], [-24, 1417, 0, 4.96])
+  const inn = draw('aorta', 'A', ...socket('brachiocephalic'), [-13.5, 1397, 7, 4.8], [-23, 1417, 2, 4.96])
   pulmonary(draw)
   // The pulmonary segments turn around the cardiac notch and the domes
   // of the diaphragm. Keep their side twigs local to the parent segment.
@@ -132,7 +175,7 @@ export function vascularTree() {
         ? draw(
             'cava',
             [svc.at(-1), 6.8],
-            [-16, 1407, 19, 6.1],
+            [-16, 1408, 17, 6.1],
             [-4, 1413, 24.5, 5.9],
             [10, 1417, 24.5, 5.85],
             [24, 1415.5, 18, 5.95],
@@ -145,15 +188,8 @@ export function vascularTree() {
         : draw('aorta', [inn.at(-1), 4.2], [-40, 1428, 0, 4])
     const ca =
       s > 0
-        ? draw(
-            'aorta',
-            'A',
-            ...socket('carotid'),
-            [17, 1404, 12.5, 3.6],
-            [21, 1415, 2.5, 3.6],
-            [25, 1429, -0.8, 3.6],
-          )
-        : draw('aorta', [inn.at(-1), 3.7], [-24, 1432, -2, 3.6])
+        ? draw('aorta', 'A', ...socket('carotid'), [17, 1405, 12.5, 3.6], [21, 1429, 3, 3.6])
+        : draw('aorta', [inn.at(-1), 3.7], [-21, 1432, 5, 3.6])
     vertebral.push(head(draw, s, ca.at(-1), bv.at(-1), sc.at(-1)))
     arms(draw, s, sc.at(-1), bv.at(-1))
     pelvis(draw, s, a, v, renal.left)
@@ -164,32 +200,27 @@ export function vascularTree() {
     const right = s < 0
     intercostal(
       a[3],
-      ...(right ? [[0, 1329, -33, 1.38]] : []),
+      ...(right ? [[0, 1329, -32, 1.38]] : []),
       [19, 1325, -40, 1.3],
       [21, 1324, -60, 1.21],
       [31, 1323, -73, 1.16],
-      [57, 1320, -75, 1.05],
-      [83, 1313, -63, 0.93],
-      [106, 1308, -42, 0.77],
+      [57, 1320, -79, 1.05],
+      [83, 1313, -69, 0.93],
+      [106, 1308, -47, 0.77],
       [120, 1300, -28, 0.59],
       [128, 1299, -13, 0.38],
     )
     intercostal(
       a[4],
-      ...(right
-        ? [
-            [-3, 1277, -29, 1.38],
-            [10, 1281, -29, 1.33],
-          ]
-        : []),
-      [right ? 19 : 17.5, 1285, right ? -35 : -42, 1.3],
+      ...(right ? [[0, 1284, -25, 1.38]] : []),
+      [17.5, 1285, -42, 1.3],
       [18.5, 1291, -60, 1.21],
       [18, 1290, -69, 1.17],
       [24, 1282, -78, 1.16],
       [46, 1278, -84, 1.06],
-      [75, 1269, -72, 0.91],
-      [101, 1264, -51, 0.77],
-      [120, 1260, -27, 0.61],
+      [75, 1269, -77, 0.91],
+      [101, 1264, -55, 0.77],
+      [120, 1260, -30, 0.61],
       [132, 1253, -10, 0.38],
     )
     intercostal(
@@ -198,8 +229,8 @@ export function vascularTree() {
         ? [
             [0, 1233, -14, 1.36],
             [22, 1232, -28, 1.3],
-            [40, 1219, -48, 1.21],
-            [44, 1214, -60, 1.18],
+            [32, 1219, -48, 1.21],
+            [39, 1214, -60, 1.18],
           ]
         : [
             [25, 1233, -32, 1.3],
@@ -224,14 +255,14 @@ export function vascularTree() {
       [114, 1163, -34, 0.38],
     )
   }
-  draw('food', [a[4], 1.4], [16, 1289, -32, 1], [7.7, 1318, -23.5, 0.36])
+  draw('food', [a[4], 1.4], [16, 1289, -32, 1], [7, 1318, -21.8, 0.36])
   draw(
     'thymus',
     [vertebral[0].sc, 1.23],
     [-29, 1411, 4, 1.18],
     [-16, 1399, 9, 1.05],
-    [-11, 1386, 26, 0.93],
-    [-6, 1366, 41, 0.48],
+    [-11, 1386, 22, 0.93],
+    [-6, 1359, 41, 0.48],
   )
   draw('thymus', [vertebral[1].bv, 1.45], [21, 1400, 18, 1.27], [5, 1380, 25, 1.1], [-9, 1357, 41, 0.52])
   draw('trachea', [a[3], 1.65], [15, 1344, -21, 1.3], [6, 1362, -14, 0.58])
@@ -289,9 +320,9 @@ export function vascularTree() {
     draw(
       'trachea',
       [thyroid[1], 1.04],
-      [s * 15, 1422, 17, 0.85],
-      [s * 2, 1414, 12, 0.69],
-      [s * 2, 1418, 4, 0.38],
+      [s * 13, 1428, 14, 0.85],
+      [s * 5, 1428, 11, 0.69],
+      [s * 2, 1434, 1, 0.38],
     )
     draw(
       'diaphragm',
@@ -317,7 +348,7 @@ export function vascularTree() {
   // Upper ureteric tributaries accompany branches from the renal pedicle.
   draw('ureter', [renal.right, 1.08], [-26, 1081, 4, 0.82], [-29, 1063, -2, 0.46])
   draw('ureter', [renal.left, 1.1], [35, 1092, 9, 0.89], [32, 1078, -5, 0.48])
-  draw('trachea', [azygos[4], 0.94], [-12, 1364, -25, 0.7], [-12, 1361, -21, 0.38])
+  draw('trachea', [azygos[4], 0.94], [-9, 1373, -24, 0.7], [-6, 1375, -19, 0.38])
   for (const { thyroidArtery } of vertebral) {
     const s = Math.sign(thyroidArtery[2][0])
     draw(
@@ -325,11 +356,11 @@ export function vascularTree() {
       [thyroidArtery[1], 0.84],
       [s * 21, 1438, -8, 0.71],
       [s * 13, 1435, -6, 0.57],
-      [s < 0 ? -8 : 5, 1436, 8, 0.33],
+      [s < 0 ? -9 : 3, 1434, -4, 0.33],
     )
   }
   alignBranches(paths)
-  registeredPins = seatBranches(paths)
+  placeTerminals(paths)
   return paths
 }
 
@@ -339,8 +370,8 @@ function renalBed(draw, a, v) {
   const ra = draw(
     'kidney',
     [a[10], 3.75],
-    [-9, 1110, 16, 3.4],
-    [-24, 1105, 12, 3.2],
+    [-11, 1110, -1, 3.4],
+    [-24, 1105, -4, 3.2],
     [-39, 1103, -8, 3],
     [-55, 1105, -14, 2.2],
     [-69, 1110, -10, 0.8],
@@ -348,7 +379,7 @@ function renalBed(draw, a, v) {
   const la = draw(
     'kidney',
     [a[9], 3.65],
-    [25, 1121, 14, 3.3],
+    [27, 1121, 6, 3.3],
     [36, 1119, -6, 3.1],
     [48, 1118, -16, 2.7],
     [64, 1126, -19, 1.4],
@@ -357,7 +388,7 @@ function renalBed(draw, a, v) {
   const rv = draw(
     'kidney',
     [v[9], 5.7],
-    [-30, 1099, 16, 5.1],
+    [-30, 1099, 9, 5.1],
     [-41, 1097, 3, 4.5],
     [-55, 1098, -4, 3.5],
     [-69, 1096, -12, 1],
@@ -365,8 +396,8 @@ function renalBed(draw, a, v) {
   const lv = draw(
     'kidney',
     [v[8], 5.9],
-    [-2, 1111, 37, 5.7],
-    [13, 1109, 38, 5.5],
+    [-2, 1105, 32, 5.7],
+    [13, 1104, 34, 5.5],
     [29, 1110, 26, 5.1],
     [46, 1112, 3, 4.3],
     [61, 1113, -8, 3.5],
@@ -469,7 +500,7 @@ function abdomen(draw, a, v) {
   )
   draw('liver', [ha[3], 1.88], [-5, 1195, 45, 1.6], [17, 1198, 50, 1.2], [47, 1206, 40, 0.32])
   draw('liver', [ha[4], 1.75], [-54, 1186, 42, 1.25], [-70, 1164, 49, 0.4])
-  draw('gall', [ha[2], 1.25], [-36, 1162, 42, 1], [-38, 1153, 52, 0.48])
+  draw('gall', [ha[2], 1.25], [-29, 1160, 46, 1], [-38, 1153, 52, 0.48])
   const ga = draw(
     'stomach',
     [c[2], 2.2],
@@ -593,7 +624,7 @@ function abdomen(draw, a, v) {
     'colon',
     [sv[1], 3.3],
     [30, 1115, 42, 3.2],
-    [50, 1061, 13, 2.94],
+    [42, 1061, 30, 2.94],
     [52, 1029, 17, 2.7],
     [59, 991, 9, 2.55],
     [67, 953, -7, 2.26],
@@ -608,7 +639,6 @@ function abdomen(draw, a, v) {
           dy = vein ? -8 : 3
         // Fan out anterior to the neighbouring return branch at the root.
         const venousDepth = s < 0 ? [53, 37, 37, 37] : [33, 57, 57, 57]
-        const descent = s > 0 && i === 0 ? 28 : 0
         const b = draw(
           'bowel',
           [parent, vein ? 2.45 : 1.78],
@@ -617,8 +647,8 @@ function abdomen(draw, a, v) {
             : []),
           [parent[0] + s * 20, y + dy - 2, vein ? venousDepth[i] : 61, 1.52],
           [s * (28 + i * 4), y + dy, vein ? (i === 0 ? 37 : 34) : 51, 1.2],
-          [s * 59, y + dy + 9 - 0.6 * descent, vein ? (i === 0 ? 39 : 33) : 54, 0.77],
-          [s * 63, y + dy + 12 - descent, vein ? 40 : 53, 0.39],
+          [s * 59, y + dy + 9, vein ? (i === 0 ? 39 : 33) : 54, 0.77],
+          [s * 63, y + dy + 12, vein ? 40 : 53, 0.39],
         )
         draw(
           'bowel',
@@ -636,7 +666,7 @@ function abdomen(draw, a, v) {
         'colon',
         [trunk[idx], offset ? 2.15 : 2],
         ...(s < 0 && !offset ? [[-13, 1064, 56, 2]] : []),
-        ...(s < 0 && offset ? [[-38, 1062, 32, 2.04]] : []),
+        ...(s < 0 && offset ? [[-34, 1058, 38, 2.04]] : []),
         [s * 66, 1055 + offset, offset ? 12 : 41, 1.88],
         [s * 89, 1065 + offset, offset ? 15 : 26, 1.62],
         [s * 98, 1087 + offset, 43, 1.32],
@@ -695,11 +725,13 @@ function pulmonary(draw) {
       [s * (left ? 73 : 69), 1369, 8, 2.5],
       [s * (left ? 61 : 54), 1386, 4, 0.82],
     )
+    // Continue from the left atrial rim into the hilum, then turn
+    // inferiorly. Both basal fans branch at the same level below it.
     const lower = draw(
       'lung',
       'R',
       ...(left
-        ? [...socket('leftLower'), [69, 1332, 19, 5.15]]
+        ? [...socket('leftLower').slice(0, 2), [72, 1332, 19, 5.15]]
         : [
             [1, 1321, -1, 3.8],
             [-20, 1316, 1, 4.73],
@@ -760,7 +792,7 @@ function pulmonary(draw) {
     // concave base. A straight medial shortcut would leave the lower lobe.
     for (const [trunk, k, vein] of [
       [pa, 8, false],
-      [lower, 5, true],
+      [lower, left ? 4 : 5, true],
     ]) {
       const twig = (parent, radius, ...points) =>
         draw('lung', [parent, radius], ...points.map(([x, y, z, r]) => [s * x, y, z, r]))
@@ -1048,8 +1080,8 @@ function arms(draw, s, sc, bv) {
     [63, 1416, 8, 5.3],
     [70, 1416.2, 2.5, 4.35],
     [76, 1410, 0.2, 4.15],
-    [81, 1405, 4, 4.35],
-    [97, 1398, 9, 5.2],
+    [81, s > 0 ? 1408 : 1405, 4, 4.35],
+    [97, s > 0 ? 1401 : 1398, 9, 5.2],
     [138, 1380, 1, 5.9],
     [156, 1347, -4, 5.55],
     [161, 1305, -8, 5.14],
@@ -1096,12 +1128,12 @@ function arms(draw, s, sc, bv) {
     [29, 1405, 20, 1.65],
     [23, 1394, 26, 1.6],
     [20, 1376, 32, 1.54],
-    [18, 1367, 41, 1.51],
-    [19, 1358, 54, 1.45],
-    [18, 1344, 61, 1.4],
-    [23, 1328, 69, 1.33],
-    [29, 1293, 74, 1.18],
-    [37, 1242, 65, 0.71],
+    [s < 0 ? 12 : 18, 1367, 41, 1.51],
+    [s < 0 ? 11 : 19, 1358, s < 0 ? 51 : 54, 1.45],
+    [s < 0 ? 6 : 18, 1344, s < 0 ? 58 : 61, 1.4],
+    [s < 0 ? 6 : 23, 1328, s < 0 ? 66 : 69, 1.33],
+    [s < 0 ? 12 : 29, 1293, s < 0 ? 77 : 74, 1.18],
+    [s < 0 ? 26 : 37, 1242, s < 0 ? 67 : 65, 0.71],
   )
   lateral(
     'chestWall',
@@ -1112,12 +1144,12 @@ function arms(draw, s, sc, bv) {
     [36, 1400, 24.8, 1.55],
     [26, 1391, 30.5, 1.5],
     [24, 1375, 31, 1.5],
-    [22, 1367, 40, 1.48],
-    [23, 1358, 55, 1.45],
-    [22, 1344, 61, 1.4],
-    [27, 1328, 69, 1.31],
-    [33, 1293, 74, 1.17],
-    [41, 1242, 65, 0.61],
+    [s < 0 ? 16 : 22, 1367, 40, 1.48],
+    [s < 0 ? 15 : 23, 1358, s < 0 ? 52 : 55, 1.45],
+    [s < 0 ? 10 : 22, 1344, s < 0 ? 58 : 61, 1.4],
+    [s < 0 ? 10 : 27, 1328, s < 0 ? 66 : 69, 1.31],
+    [s < 0 ? 16 : 33, 1293, s < 0 ? 77 : 74, 1.17],
+    [s < 0 ? 30 : 41, 1242, s < 0 ? 67 : 65, 0.61],
   )
   for (const [root, off] of [
     [a.at(-1), 0],
@@ -1203,10 +1235,10 @@ function pelvis(draw, s, a, v, leftRenal) {
     'iliac',
     [v.at(-1), 6.6],
     [s > 0 ? 11 : 22, 989, -1, 6.72],
-    [28, 962, -23, 6.54],
-    [32, 946, -26, 6.26],
-    [39, 921, -7, 6.12],
-    [40, 899, 22, 5.92],
+    [34, 962, -22, 6.54],
+    [36, 946, -22, 6.26],
+    [37, 921, -7, 6.12],
+    [38, 899, 22, 5.92],
     [38, 869, 45, 5.45],
   )
   // Gonadal drainage is asymmetric. Left into the renal vein, right into IVC.
@@ -1440,12 +1472,12 @@ const mainPins = [
 ]
 const lungPins = [
   ['肺动脉', [-50, 1345, -9], -1, -0.07, 'blue'],
-  ['肺静脉', [69, 1332, 19], 1, 0.07, 'red'],
+  ['肺静脉', [72, 1332, 19], 1, 0.07, 'red'],
 ]
 const renalPins = [
   ['肾动脉', [36, 1119, -6], 1, -0.085, 'red'],
   ['左肾静脉', [29, 1110, 26], 1, 0.075, 'blue'],
-  ['下腔静脉', [-15, 1101, 29], -1, 0.15, 'blue'],
+  ['下腔静脉', [-14, 1101, 14], -1, 0.15, 'blue'],
   ['腹主动脉', [12, 1150, 13], -1, -0.095, 'red'],
 ]
 const portal = ['肝门静脉', [-21, 1162, 35], -1, 0.09, 'blue']
@@ -1470,7 +1502,7 @@ const supply = {
     ['膀胱静脉', [-28, 894, -13], -1, 0.08, 'blue'],
   ],
   gall: [
-    ['胆囊动脉', [-36, 1162, 42], 1, -0.061, 'red'],
+    ['胆囊动脉', [-29, 1160, 46], 1, -0.061, 'red'],
     ['胆囊静脉', [-35, 1171, 28], -1, -0.08, 'blue'],
   ],
   adrenal: [
@@ -1516,7 +1548,7 @@ const supply = {
     ['垂体静脉', [-10.5, 1601, 0], -1, 0.09, 'blue'],
   ],
   thymus: [
-    ['胸腺动脉支', [-11, 1386, 26], -1, -0.07, 'red'],
+    ['胸腺动脉支', [-11, 1386, 22], -1, -0.07, 'red'],
     ['胸腺静脉', [5, 1380, 25], 1, 0.08, 'blue'],
   ],
   prostate: [

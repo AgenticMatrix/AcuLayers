@@ -42,6 +42,11 @@ const rows = [],
   tests = new Map()
 const folds = []
 const pair = (a, b) => [a, b].sort().join('+')
+// --only expands to all neighbours. --pair isolates a single interface
+// through both poses, every animation phase and all applicable LOD swaps.
+const requested = process.argv.find((v) => v.startsWith('--pair='))?.slice(7).split(',')
+if (requested) assert(requested.length === 2 && !filter, 'Use --pair=heart,lung without --only')
+const interfaceKey = requested && pair(...requested)
 // Expected entries still go in contacts.csv. Limit them to the measured
 // corridors of the two subjects so a new intersection elsewhere fails.
 const entrance = new Map([
@@ -342,7 +347,7 @@ for (const sex of ['male', 'female']) {
       }
   const scenarios = []
   const add = (a, b) => {
-    if (a.name !== b.name) scenarios.push([a, b])
+    if (a.name !== b.name && (!interfaceKey || pair(a.name, b.name) === interfaceKey)) scenarios.push([a, b])
   }
   for (const [i, a] of base.entries()) for (const b of base.slice(i + 1)) add(a, b)
   const instances = [...base]
@@ -373,9 +378,10 @@ for (const sex of ['male', 'female']) {
       instances.push(...group)
     }
   }
+  const active = requested && !process.argv.includes('--walls') ? new Set(scenarios.flat()) : instances
   const excursions = new Set()
   for (const t of frames) {
-    for (const item of instances) item.at(t)
+    for (const item of active) item.at(t)
     if (t === null && process.argv.includes('--walls')) for (const item of base) checkWall(item, sex)
     // The same respiratory displacement gives identical shell geometry.
     const phase = t === null ? 0 : chestExcursion(t)
@@ -411,3 +417,5 @@ for (const sex of ['male', 'female']) {
   console.log(sex, pairs.size, 'unresolved pairs', ...pairs)
   if (pairs.size && process.argv.includes('--strict')) process.exitCode = 1
 }
+
+if (requested) assert(tests.get('male') || tests.get('female'), 'No matching pair ' + interfaceKey)

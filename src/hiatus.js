@@ -10,7 +10,7 @@ export function fitHiatus(mesh) {
   const d = new Array(position.count)
   const p = new T.Vector3()
   function field(p) {
-    const z = p.z - 10
+    const z = p.z - 12
     return Math.max(Math.hypot((p.x - 22.7 - 0.3 * z) / 14.5, z / 13.8) - 1, 1210 - p.y)
   }
   for (let i = 0; i < position.count; i++)

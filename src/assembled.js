@@ -1,10 +1,10 @@
-import { fitContacts } from './organ-fit'
 import * as T from 'three'
+import { placeOrgan, placePoint } from './registration.js'
 import { meshBytes } from './asset'
 import { heartMesh, loadHeart } from './heart'
 import { loadTissue, tonguePose } from './tissue'
 import { releaseModel, sexFor, showModel } from './female.js'
-import { thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
+import { register, thoraxFit, fitCostalMargin, fitVascularRelations } from './thorax-fit'
 import { fitDigestiveJunctions, showDigestiveEnds } from './digestive-fit'
 import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
@@ -171,7 +171,12 @@ function partition(key, mesh) {
   const src = g.index.array
   if (key === 'tongueMuscles') {
     // The skull already includes the hyoid, mandible and lower teeth.
-    g.setIndex(new T.BufferAttribute(src.filter((i) => ![5, 26].includes(kind.getX(i))), 1))
+    g.setIndex(
+      new T.BufferAttribute(
+        src.filter((i) => ![5, 26].includes(kind.getX(i))),
+        1,
+      ),
+    )
     return [mesh]
   }
   const main = [],
@@ -277,6 +282,8 @@ async function instantiate(key, raw) {
     m.position.fromArray(center)
     if (key === 'eyes' && i) m.position.x *= -1
     m.scale.fromArray(scale)
+    // The optic nerve on the shared eye study exits medially on the right.
+    if (key === 'eyes' && !i) m.scale.x *= -1
     m.rotation.set(...rotation.map(radians), 'ZYX')
     m.material.transparent = true
     m.material.forceSinglePass = true
@@ -287,7 +294,7 @@ async function instantiate(key, raw) {
   }
   return group
 }
-export async function loadAssembly() {
+export async function loadAssembly(placement = placeOrgan) {
   const buf = await meshBytes('assembled')
   const size = new DataView(buf).getUint32(0, true)
   const index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, size)))
@@ -302,26 +309,32 @@ export async function loadAssembly() {
       parts.set(key, await instantiate(key, chunk))
     }),
   ])
-  return new Assembly(parts)
+  return new Assembly(parts, placement)
 }
 export class Assembly {
-  constructor(parts) {
-    const thorax = thoraxFit(parts)
-    this.fit = (mesh) => {
-      thorax(mesh)
-      if (mesh.name === 'lung' && mesh.geometry.attributes.route) fitContacts(mesh)
+  constructor(parts, placement = placeOrgan) {
+    this.placement = placement
+    this.thorax = thoraxFit(parts)
+    this.fit = (name, center, entry) => {
+      const start = center.clone()
+      this.thorax(name, center, true)
+      const follow = T.MathUtils.smoothstep(entry, 3, 25)
+      if (name !== 'lung') center.lerp(start, 1 - follow)
+      placePoint(name, center, follow)
     }
     for (const [key, meshes] of parts) this.prepare(key, meshes)
     this.parts = parts
     this.animated = new Map()
+    this.surfaces = new Map()
     this.full = []
     this.request = 0
   }
   prepare(key, meshes) {
     for (const mesh of meshes) {
-      this.fit(mesh)
+      if (['lung', 'liver', 'diaphragm', 'stomach'].includes(mesh.name))
+        register(mesh, (p) => this.thorax(mesh.name, p))
       fitDigestiveJunctions(mesh)
-      fitContacts(mesh, key)
+      if (key !== 'tongueMuscles') this.placement(mesh)
       bindMotion(mesh, key, true)
     }
   }
@@ -366,6 +379,41 @@ export class Assembly {
       console.warn('保留人体概览网格', key, err)
     }
   }
+  // Triangle order in the packed studies is optimised for the vertex cache.
+  // Blending those triangles directly can paint the far side over the near
+  // side. Resolve only the selected surface, after its context has drawn.
+  // Share the vertex shader and uniforms so the two passes breathe in sync.
+  nearestSurface(mesh) {
+    let pass = this.surfaces.get(mesh)
+    if (!pass) {
+      const { vertexShader, uniforms, defines } = mesh.material
+      const depth = new T.ShaderMaterial({
+        vertexShader,
+        uniforms,
+        defines,
+        fragmentShader: 'void main(){gl_FragColor=vec4(0.);}',
+        transparent: true,
+        colorWrite: false,
+        depthWrite: true,
+        side: T.DoubleSide,
+        forceSinglePass: true,
+      })
+      pass = new T.Mesh(mesh.geometry, depth)
+      pass.matrixAutoUpdate = false
+      this.surfaces.set(mesh, pass)
+      this.root.add(pass)
+      mesh.material.addEventListener('dispose', () => {
+        pass.removeFromParent()
+        depth.dispose()
+        this.surfaces.delete(mesh)
+      })
+    }
+    pass.geometry = mesh.geometry
+    pass.matrix.copy(mesh.matrix)
+    pass.matrixWorldNeedsUpdate = true
+    pass.renderOrder = mesh.renderOrder - 0.5
+    pass.visible = true
+  }
   show(body) {
     const { id, hidden, mode, focus, sex, layers } = body.state
     const cycle = mode === 1
@@ -374,6 +422,7 @@ export class Assembly {
     const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.tracingSupply
     const active = new Set()
     this.animated.clear()
+    for (const pass of this.surfaces.values()) pass.visible = false
     // Use the continuous specimen at the airway and cerebellum junctions.
     // Switch to the independent structures for isolation or layer removal.
     const pairedBrain = cycle || (id !== 'hindbrain' && !hidden.has('hindbrain') && !hidden.has('brain'))
@@ -415,9 +464,9 @@ export class Assembly {
             alpha = body.courseOrgans.includes(name) ? (on ? 1 : (courseContext[name] ?? 0.78)) : 0.045
           } else if (selected) {
             const context = body.tracingSupply ? 0.057 : 0.095
-            alpha = on ? 1 : neighbours[id]?.[name] ?? context
+            alpha = on ? 1 : (neighbours[id]?.[name] ?? context)
           } else if (body.arterialFocus) alpha = 0.18
-          else if (name === 'lung') alpha = on ? (layers.vascular ? 0.32 : 1) : 0.71
+          else if (name === 'lung' && !on) alpha = 0.71
           else if (!on && ['diaphragm', 'thymus'].includes(name)) alpha = 0.23
           alpha *= layers.organs / 100
           if (body.pointFocus) alpha = target ? 1 : alpha * 0.65
@@ -432,13 +481,19 @@ export class Assembly {
             !(body.network.beds?.data[name] && layers.capillaries),
         )
         mat.uniforms.alpha.value = alpha
-        mat.uniforms.glow.value = gastroesophageal && name === 'food' ? 0.38 : on ? (selected ? 0.22 : 0.07) : 0
-        mat.depthWrite = alpha > 0.98
-        mat.side = alpha > 0.98 ? T.DoubleSide : T.FrontSide
+        mat.uniforms.glow.value =
+          gastroesophageal && name === 'food' ? 0.38 : on ? (selected ? 0.22 : 0.07) : 0
+        // Draw an opaque selected specimen in the depth-tested pass. A
+        // translucent neighbour must never determine its visible triangles.
+        mat.transparent = !(selected && on && alpha === 1)
+        const translucent = on && !cycle && alpha > 0 && alpha < 1
+        mat.depthWrite = alpha === 1
+        mat.side = alpha === 1 || translucent ? T.DoubleSide : T.FrontSide
         if (selected) m.renderOrder = on ? 10 : highlight ? 6 : 0
         else if (cycle) m.renderOrder = name === 'lung' ? 6 : 0
         else if (body.canStyleVessels) m.renderOrder = 6
         else m.renderOrder = on ? 20 : alpha > 0.98 ? 2 : 7
+        if (translucent) this.nearestSurface(m)
       }
     }
     this.visible = active

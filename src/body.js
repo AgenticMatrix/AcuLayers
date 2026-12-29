@@ -475,7 +475,8 @@ export class Body {
     const detailed = this.studyingHeart
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
-    const pulmonary = this.located && id === 'lung' && layers.vascular > 0
+    // Only the explicit circulation overlays may show the root through a lobe.
+    const pulmonary = this.located && id === 'lung' && layers.vascular > 0 && (this.tracingSupply || !!bed)
     mesh.material.uniforms.castRoot.value = Number(this.cast)
     mesh.material.uniforms.pulmonaryRoot.value = Number(pulmonary)
     mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed

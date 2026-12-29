@@ -83,8 +83,18 @@ const registeredRadius = {
   neck: (_, y) => lerp(0.73, 0.88, smoothstep(y, 1428, 1464)),
 }
 
-function sweep(path, batch, radiusScale) {
+function entryDistance(path, curve, i) {
+  return path.from?.path.region === path.region || (path.from && lung(path.type))
+    ? 200
+    : curve[i].distance - curve[0].distance
+}
+
+function sweep(path, batch, radiusScale, fit) {
   const curve = rings(path)
+  // Register the centreline before sweeping its wall. Applying organ
+  // compression to the wall itself can make a branch wider than its parent.
+  if (fit && (lung(path.type) || path.region === 'liver' || path.region === 'stomach'))
+    curve.forEach(({ pos }, i) => fit(path.region, pos, entryDistance(path, curve, i)))
   const count = curve[0].r > 4.5 ? 22 : curve[0].r > 2.4 ? 16 : 10
   // Both registered meshes share indices and path ranges.
   const steps = curve.at(-1).r > 1 ? 5 : 3
@@ -142,10 +152,7 @@ function sweep(path, batch, radiusScale) {
         radial.multiplyScalar(Math.cos(curve[i].angle)).addScaledVector(tangent, Math.sin(curve[i].angle))
       normals.push(radial.x, radial.y, radial.z)
       // Only the first segment of a group fades from the preceding trunk.
-      const entry =
-        path.from?.path.region === path.region || (path.from && lung(path.type))
-          ? 200
-          : distance - curve[0].distance
+      const entry = entryDistance(path, curve, i)
       const sign = path.outward ? 1 : -1
       attrs.push(sign * curve[i].wave, r, entry, sign)
       if (i) {
@@ -268,7 +275,7 @@ export class Vasculature {
       const b = this.batches.get(key)
       if (from && from.path.region !== region) b.parents.add(this.batches.get(type + ':' + from.path.region))
       const first = b.positions.length / 3
-      const sides = sweep(path, b)
+      const sides = sweep(path, b, null, fit)
       if (registeredRadius[region]) sweep(path, (b.female ??= tubeData()), registeredRadius[region])
       b.spans.push({ path, first, end: b.positions.length / 3, sides })
       onSweep?.(path, key, first, b.positions.length / 3, sides)
@@ -318,7 +325,6 @@ export class Vasculature {
         lung(b.type) ||
         (b.regions.length === 1 && ['liver', 'stomach'].includes(b.mesh.name))
       ) {
-        if (!diaphragm) fit(b.mesh)
         bindMotion(b.mesh, lung(b.type) ? 'lung' : 'abdominalBranch', true)
         this.respiratoryBranches.push(b.mesh)
       }

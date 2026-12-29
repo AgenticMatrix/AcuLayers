@@ -143,11 +143,10 @@ export function fitVascularRelations(mesh) {
 // through the same tissue after fitting the stomach into the abdomen.
 export function register(mesh, transform) {
   const { geometry: g, matrix } = mesh
-  const { position: p, contraction, route } = g.attributes
+  const { position: p, contraction } = g.attributes
   const inv = matrix.clone().invert(),
     point = new T.Vector3(),
-    end = new T.Vector3(),
-    start = new T.Vector3()
+    end = new T.Vector3()
   for (let i = 0; i < p.count; i++) {
     point.fromBufferAttribute(p, i)
     if (contraction) {
@@ -156,9 +155,7 @@ export function register(mesh, transform) {
       end.applyMatrix4(inv)
     }
     point.applyMatrix4(matrix)
-    if (route) start.copy(point)
     transform(point, i)
-    if (route && mesh.name !== 'lung') point.lerp(start, 1 - T.MathUtils.smoothstep(route.getZ(i), 3, 25))
     point.applyMatrix4(inv)
     if (contraction) {
       end.sub(point)
@@ -238,24 +235,21 @@ export function thoraxFit(parts) {
     for (let i = n + 1; i < gap.length - n - 1; i++)
       gap[i] = (4 * prev[i] + prev[i - 1] + prev[i + 1] + prev[i - n] + prev[i + n]) / 8
   }
-  return (mesh) => {
-    if (!['lung', 'liver', 'diaphragm', 'stomach'].includes(mesh.name)) return
-    const lung = mesh.name === 'lung'
-    register(mesh, (point) => {
-      if (!lung && mesh.geometry.attributes.route) fitUpperAbdomen(point, mesh.name)
-      const u = point.x / step + mid,
-        v = point.z / step + mid
-      if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return
-      const x = Math.floor(u),
-        z = Math.floor(v),
-        j = z * n + x
-      const a = T.MathUtils.lerp(gap[j], gap[j + 1], u - x)
-      const b = T.MathUtils.lerp(gap[j + n], gap[j + n + 1], u - x)
-      const travel = T.MathUtils.lerp(a, b, v - z)
-      const weight = lung
-        ? 0.43 * (1 - T.MathUtils.smoothstep(point.y, 1245, 1340))
-        : -0.57 * T.MathUtils.smoothstep(point.y, 1090, 1210)
-      point.y += weight * travel
-    })
+  return (name, point, vessel = false) => {
+    const lung = name === 'lung'
+    if (!lung && vessel) fitUpperAbdomen(point, name)
+    const u = point.x / step + mid,
+      v = point.z / step + mid
+    if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return
+    const x = Math.floor(u),
+      z = Math.floor(v),
+      j = z * n + x
+    const a = T.MathUtils.lerp(gap[j], gap[j + 1], u - x)
+    const b = T.MathUtils.lerp(gap[j + n], gap[j + n + 1], u - x)
+    const travel = T.MathUtils.lerp(a, b, v - z)
+    const weight = lung
+      ? 0.43 * (1 - T.MathUtils.smoothstep(point.y, 1245, 1340))
+      : -0.57 * T.MathUtils.smoothstep(point.y, 1090, 1210)
+    point.y += weight * travel
   }
 }

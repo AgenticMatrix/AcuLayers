@@ -163,6 +163,8 @@ npm run dev -- --port 5186
 npm run build
 npm test
 npm run test:teaching
+npm run test:shape
+npm run audit:organs -- --rest --walls
 node scripts/studies-test.mjs
 node scripts/assembly-test.mjs
 node scripts/layer-test.mjs

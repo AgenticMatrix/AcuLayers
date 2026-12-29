@@ -6,7 +6,7 @@ import { Vasculature, rings as sweepRings } from '../src/vessels.js'
 import { regionalParent, regionalOrigin, regionalBeds } from '../src/regional-beds.js'
 import { territory } from '../src/perfusion.js'
 
-export async function sources() {
+export async function sources(placement) {
   globalThis.document = { getElementById: () => null }
   globalThis.fetch = async (path) => new Response(readFileSync('public/' + path))
   globalThis.createImageBitmap = async () => ({ close() {} })
@@ -18,7 +18,7 @@ export async function sources() {
   const { loadAssembly } = await server.ssrLoadModule('/src/assembled.js')
   const { loadHeart } = await server.ssrLoadModule('/src/heart.js')
   await server.close()
-  const assembly = await loadAssembly()
+  const assembly = await loadAssembly(placement)
   const root = new T.Group()
   assembly.attach(root)
   const vessels = new Vasculature(root, assembly.fit)

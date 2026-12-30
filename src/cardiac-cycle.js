@@ -6,7 +6,11 @@ const { smoothstep: ramp } = T.MathUtils
 // One resting cycle at 72 bpm. Phase 0 is late diastole. The intervals
 // illustrate the sequence of events, not a patient's pressure measurements.
 // https://openstax.org/books/anatomy-and-physiology-2e/pages/19-3-cardiac-cycle
+// The mesh, vascular shaders and tracer paths all use the same 72 BPM
+// reference clock. Integrate changes in rate without moving the current frame.
 export const heartRate = 72
+export const bpmLimits = { min: 40, max: 160 }
+export const cardiacDelta = (elapsed, bpm) => elapsed * (bpm / heartRate)
 export const phaseAt = (t) => ((t * heartRate) / 60) % 1
 export function cardiacCycle(phase, moving = true) {
   if (!moving) return { squeeze: 0, atrial: 0, inlet: 0, outlet: 0, stage: '静态观察' }

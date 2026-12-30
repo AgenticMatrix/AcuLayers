@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { capillaryMesh, includesBed, strandGeometry } from './capillary-renderer.js'
-import { femalePoint, showModel } from './female.js'
+import { femalePoint } from './female.js'
 import { chestExcursion, inspiration } from './organ-motion.js'
 
 // The samples represent beds, not individual 6 µm-wide vessels. Each
@@ -65,8 +65,7 @@ export class PulmonaryPlexus {
     u.castMode.value = Number(body.cast)
     this.mesh.renderOrder = body.located ? 21 : 3
     this.mesh.material.depthTest = !body.located
-    u.strength.value = alpha * (body.located && !body.tracingSupply ? 0.66 : 1)
-    u.tracing.value = Number(body.network.organ === 'lung')
+    u.strength.value = alpha * (body.located ? 0.66 : 1)
   }
   // Track the middle of the marked alveolar field in both fitted subjects.
   anchor(body) {
@@ -87,68 +86,5 @@ export class PulmonaryPlexus {
     const u = this.mesh.material.uniforms
     u.excursion.value = body.state.flow ? chestExcursion(t) : 0
     u.pixel.value = body.span / body.height
-  }
-}
-
-// In the magnifier, reuse the entire registered pulmonary tree, including
-// its root vessels, plus the same fitted lung surface and distal branches.
-export function lungPortrait(body, shell, airway) {
-  const network = body.network
-  const group = new T.Group()
-  group.add(shell, airway)
-  const motion = [shell, airway]
-  for (const type of ['P', 'R']) {
-    const { mesh } = network.batches.get(type + ':lung')
-    showModel(mesh, body.female)
-    const obj = mesh.clone()
-    obj.geometry = mesh.geometry.clone()
-    obj.material = mesh.material.clone()
-    obj.material.depthTest = true
-    const u = obj.material.uniforms
-    u.clock = network.time
-    u.enabled = network.enabled
-    u.studying.value = 0
-    u.arterial.value = 0
-    u.castMode.value = 0
-    u.alpha.value = 1
-    obj.visible = true
-    obj.material.depthWrite = true
-    obj.renderOrder = 1
-    motion.push(obj)
-    group.add(obj)
-  }
-  const fine = capillaryMesh(network.plexus.geometry(body.female), network, true)
-  fine.userData.shared = true
-  group.add(fine)
-  const box = new T.Box3()
-  const { position } = shell.geometry.attributes,
-    idx = shell.geometry.index,
-    p = new T.Vector3()
-  for (let i = 0; i < idx.count; i++) {
-    box.expandByPoint(p.fromBufferAttribute(position, idx.getX(i)).applyMatrix4(shell.matrix))
-  }
-  const size = box.getSize(p)
-  group.position.copy(box.getCenter(new T.Vector3())).negate()
-  return {
-    group,
-    width: size.x * 1.08,
-    height: size.y * 1.14,
-    update(t) {
-      const excursion = body.state.flow ? chestExcursion(t) : 0
-      for (const m of motion) m.material.uniforms.motion.value.x = excursion
-      fine.material.uniforms.excursion.value = excursion
-    },
-    display(scale, castMode) {
-      fine.visible = castMode || body.state.layers.capillaries > 0
-      fine.material.uniforms.strength.value = body.state.layers.capillaries / 100 || 1
-      fine.material.uniforms.pixel.value = 1 / scale
-      fine.material.uniforms.castMode.value = Number(castMode)
-      shell.visible = false
-      airway.visible = !castMode
-      for (const tube of motion.slice(2)) {
-        tube.visible = true
-        tube.material.uniforms.castMode.value = Number(castMode)
-      }
-    },
   }
 }

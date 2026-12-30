@@ -5,7 +5,7 @@ import { femaleGeometry } from './female'
 import { loadHeart, heartMesh } from './heart'
 import { loadGeometry, material } from './atlas'
 import scans from '../scripts/models.json'
-import { bindMotion } from './organ-motion'
+import { bindMotion, breathing } from './organ-motion'
 import { annotations } from './landmarks'
 import { bones, subset } from './bones'
 
@@ -25,12 +25,12 @@ export const catalogue = {
     ['liverBack', '后面'],
   ],
   stomach: [
-    ['stomach', '内部剖面'],
     ['stomachShell', '外部形态'],
+    ['stomach', '内部剖面'],
   ],
   kidney: [
-    ['kidney', '内部剖面'],
     ['kidneys', '双肾外观'],
+    ['kidney', '内部剖面'],
   ],
   pancreas: [['pancreas', '胰腺']],
   spleen: [
@@ -53,6 +53,7 @@ export const catalogue = {
   trachea: [
     ['trachea', '支气管树'],
     ['lung', '肺叶'],
+    ['lining', '气道内壁'],
   ],
   diaphragm: [['diaphragm', '膈肌']],
   food: [
@@ -168,7 +169,8 @@ const dimensions = {
   uterusCut: 72,
 }
 export const thumb = (id, tab = 0) => {
-  const key = catalogue[id]?.[tab]?.[0]
+  const view = catalogue[id]?.[tab]?.[0]
+  const key = view === 'lining' ? 'trachea' : view
   return key ? window.__thumbs?.[key] || './thumbs/' + key + '.webp' : null
 }
 export function destroyStudy(m) {
@@ -182,6 +184,7 @@ export function destroyStudy(m) {
     }
     return
   }
+  m.userData.disposeAir?.()
   m.geometry.dispose()
   for (const u of Object.values(m.material.uniforms))
     if (!m.userData.sharedTextures && u.value?.isTexture) {
@@ -253,10 +256,61 @@ function skeletonStudy(atlas, female, view, chest) {
   group.userData.bounds = bounds.translate(center.negate())
   return group
 }
+// Follow the centre of the upper third of the registered trachea. Estimate
+// it separately for each model so the air markers never use a male offset
+// in the female airway. The distal bronchi are not straight tubes.
+function airwayLining(lining) {
+  lining.material.transparent = false
+  lining.material.side = T.BackSide
+  lining.material.fragmentShader = `
+    varying vec3 p, normalV;
+    void main() {
+      vec3 n = normalize(normalV);
+      float folds = sin(p.x*3.8 + .15*sin(p.y*.6));
+      float depth = abs(n.z);
+      vec3 color = mix(vec3(.94,.58,.46),vec3(.56,.19,.16),depth);
+      gl_FragColor=vec4(color*(.96+.04*folds)+.07*n.y,1.);
+    }`
+  const { position } = lining.geometry.attributes
+  const bounds = new T.Box3().setFromBufferAttribute(position)
+  const height = bounds.max.y - bounds.min.y
+  const slices = Array.from({ length: 12 }, () => new T.Box3())
+  const p = new T.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i)
+    const slice = Math.floor(((bounds.max.y - p.y) * 36) / height)
+    if (slice >= slices.length || Math.abs(p.x) > 15) continue
+    slices[slice].expandByPoint(p)
+  }
+  const path = new T.CatmullRomCurve3(
+    slices.filter((b) => !b.isEmpty()).map((b) => b.getCenter(new T.Vector3())),
+  )
+  const geometry = new T.SphereGeometry(0.95, 12, 8),
+    material = new T.MeshBasicMaterial({ color: 0x83f2ff })
+  const air = Array.from({ length: 10 }, () => new T.Mesh(geometry, material))
+  lining.add(...air)
+  lining.userData.moveAir = (t, enabled) => {
+    for (const m of air) m.visible = enabled
+    if (!enabled) return
+    const position = breathing(t)
+    air.forEach((m, i) => {
+      const u = (position + i / air.length) % 1
+      path.getPointAt(u, m.position)
+      m.position.x += 1.25 * Math.sin(i * 3.5)
+      m.scale.setScalar(Math.min(1, 9 * u, 9 * (1 - u)))
+    })
+  }
+  lining.userData.disposeAir = () => {
+    geometry.dispose()
+    material.dispose()
+  }
+}
+
 export async function buildStudy(view, muscle, atlas, female = false, chest, specimen = false) {
   if (view === 'skeleton' || (!specimen && ['skull', 'ribs'].includes(view)) || (female && view === 'skull'))
     return skeletonStudy(atlas || (await loadGeometry()), female, view, chest)
-  const [key, angle, pitch] = orientations[view] || [view, 0]
+  const model = view === 'lining' ? 'trachea' : view
+  const [key, angle, pitch] = orientations[model] || [model, 0]
   const scan = scans[key]
   const shared = key === 'muscle' && muscle
   const mesh = scan ? heartMesh(shared || (await loadHeart(key))) : await loadTissue(key)
@@ -286,9 +340,10 @@ export async function buildStudy(view, muscle, atlas, female = false, chest, spe
   g.center()
   g.computeBoundingBox()
   mesh.name = view
-  bindMotion(mesh, view)
+  bindMotion(mesh, model)
+  if (view === 'lining') airwayLining(mesh)
   mesh.userData.bounds = g.boundingBox
-  mesh.userData.pins = landmarks(female && view === 'muscle' ? 'femaleMuscle' : view, g.boundingBox, [g])
+  mesh.userData.pins = landmarks(female && view === 'muscle' ? 'femaleMuscle' : model, g.boundingBox, [g])
   if (!shared || !female) mesh.scale.setScalar((scan?.[1] || dimensions[key]) / 200)
   // Keep the procedural relief in proportion to the small wall specimen.
   // Its texture uses local coordinates but lighting gradients use millimetres.

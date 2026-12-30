@@ -39,7 +39,7 @@ function makeIndex(female) {
       add(labels[mode], name, system, { id, mode }, alias, extra[id], id, en, system)
       if (mode) return
       for (const pin of vesselPins(id, true))
-        add('血管', pin.name, name + ' · 供血路径', { id, supply: true })
+        add('血管', pin.name, name + ' · 人体定位', { id })
     }),
   )
   for (const [id, views] of Object.entries(catalogue)) {

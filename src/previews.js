@@ -48,7 +48,6 @@ export function previews(geo, micro, hearts, network) {
         const m = b.mesh.clone()
         m.material = m.material.clone()
         m.material.uniforms.enabled.value = 0
-        m.material.uniforms.studying.value = 0
         m.material.uniforms.alpha.value = 1
         m.material.uniforms.accent.value = 1
         m.material.depthWrite = true

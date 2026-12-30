@@ -1,11 +1,11 @@
 import './capillaries.css'
 import * as T from 'three'
 import { $, ic } from './ui'
-import { organPortrait } from './organ-beds'
+import { regionalPortrait } from './organ-beds'
 import { lookup } from './data'
+import { bedOrgans } from './perfusion'
 import { regionalBeds } from './regional-beds'
-import { perfusion } from './perfusion'
-import { loadPortrait, disposeField } from './portraits'
+import { disposeField } from './portraits'
 import { functionFor, organFunctions } from './organ-functions'
 import { buildFunction } from './function-scene'
 import { samples } from './capillary-bed'
@@ -13,15 +13,13 @@ import { bedOverview, includesBed } from './capillary-renderer'
 import { buildAlveolarNetwork, buildExchange } from './capillary-scene'
 
 // A separate optical field keeps the body's zoom, rotation, section,
-// supply tracing and the user's selection untouched.
+// and the user's selection untouched.
 const subjects = { ...lookup, ...regionalBeds }
 const cycleSeconds = 9
 
 export class Capillaries {
-  constructor(body, dismiss, redraw, streaming, playback) {
-    this.streaming = streaming
+  constructor(body, dismiss, redraw, playback) {
     this.playback = playback
-    this.request = 0
     this.body = body
     this.redraw = redraw
     this.panel = $('#capillary')
@@ -47,7 +45,7 @@ export class Capillaries {
     this.picker.onchange = select
     $('#cap-prev').onclick = () => step(-1)
     $('#cap-next').onclick = () => step(1)
-    const open = (sample) => {
+    const open = () => {
       this.inset.hidden = true
       this.field.prepend(this.canvas)
       this.canvas.tabIndex = 0
@@ -55,19 +53,12 @@ export class Capillaries {
       this.visible = true
       this.resizeWindow(false)
       this.show(this.context, true)
-      const study = body.state.focus && body.state.mode === 0
-      this.view(sample ? this.previewKind : study ? (this.macro === 'pulmonary' ? 'lung' : 'function') : this.macro || 'function')
+      this.view(this.defaultView)
     }
-    $('#cap-launch').onclick = () => open(false)
-    $('#cap-sample').onclick = () => open(true)
+    $('#cap-launch').onclick = $('#cap-sample').onclick = open
     $('#cap-close').onclick = () => this.close()
-    $('#cap-supply').onclick = () => {
-      if (!this.large) return this.view(this.macro)
-      this.cast = false
-      this.caption()
-      this.redraw()
-    }
-    $('#cap-net').onclick = () => this.view(this.macro === 'pulmonary' ? 'lung' : 'function')
+    $('#cap-region').onclick = () => this.view('region')
+    $('#cap-net').onclick = () => this.view(this.pulmonary ? 'lung' : 'function')
     $('#cap-play').onclick = playback.toggle
     $('#cap-time').oninput = (e) => this.seek(+e.target.value / 1000)
     $('#cap-gas').onclick = () => this.view('exchange')
@@ -101,7 +92,7 @@ export class Capillaries {
   // camera. Returning from a located organ carries that organ into the inset.
   selectSubject(context, available) {
     const { body, picker } = this
-    if (body.located && perfusion[context]) this.choice = context
+    if (body.located && bedOrgans.includes(context)) this.choice = context
     const choices =
       available && bedOverview(body)
         ? [...(body.network.plexus ? ['lung'] : []), ...Object.keys(body.network.beds.data)].filter((key) =>
@@ -124,21 +115,18 @@ export class Capillaries {
     this.mechanism = functionFor(id)
     const pulmonary = id === 'lung' || id === 'pulm'
     const beds = this.body.network.beds
-    const organ = !!perfusion[id] || !!regionalBeds[id]
     beds.highlight = this.overview ? id : null
-    const macro = pulmonary ? 'pulmonary' : organ ? 'organ' : null
     const study = this.body.state.focus && this.body.state.mode === 0
-    if (!available || this.id !== id || macro !== this.macro || study !== this.study) this.visible = false
+    if (!available || this.id !== id || study !== this.study) this.visible = false
     this.study = study
-    if (!this.visible && (this.pending || this.large || this.functional)) {
-      this.request++
-      this.pending = this.large = this.functional = false
-      this.canvas.style.visibility = ''
-      if (this.model && this.current !== 'lung') disposeField(this.model)
-      this.root?.clear()
+    if (!this.visible && (this.large || this.functional)) {
+      this.large = this.functional = false
+      disposeField(this.model)
+      this.root.clear()
       this.model = this.current = null
     }
-    this.macro = macro
+    this.pulmonary = pulmonary
+    this.defaultView = pulmonary ? 'lung' : regionalBeds[id] ? 'region' : 'function'
     if (this.id !== id) {
       this.cursor = 0
       this.lastTime = null
@@ -148,22 +136,20 @@ export class Capillaries {
     // retain their registered body branches, organs preview their function.
     const local = this.body.locatedBed && id === this.body.state.id
     const ready = pulmonary ? this.body.network.plexus : beds.data[id]
-    const preview = pulmonary ? 'lung' : regionalBeds[id] ? 'organ' : 'function'
-    this.previewKind = available && ready && (this.overview || local) ? preview : null
+    this.previewKind = available && ready && (this.overview || local) ? this.defaultView : null
     if (!this.previewKind || !this.body.state.layers.capillaries) this.inset.hidden = true
     if (this.previewKind) {
       this.previewCaption()
       if (!this.visible && this.model?.display) this.model.time = null
     }
     const launch = $('#cap-launch')
-    launch.hidden = !available || this.visible || (!macro && !this.mechanism)
-    launch.innerHTML = ic('Microscope', 16) + (study || !macro ? '微观原理' : pulmonary ? '肺部供血' : subjects[id].name + '供血')
+    launch.hidden = !available || this.visible || (!pulmonary && !this.mechanism)
+    launch.innerHTML = ic('Microscope', 16) + (regionalBeds[id] ? '局部血管' : '微观原理')
     this.panel.hidden = !this.visible
     if (!this.visible) $('#cap-leader').hidden = true
     else {
       if (!this.renderer) this.init()
-      if (!this.pending && this.large && this.female !== this.body.female)
-        this.view(macro)
+      if (this.large && this.female !== this.body.female) this.view('region')
     }
   }
   previewCaption() {
@@ -196,15 +182,14 @@ export class Capillaries {
     this.root = new T.Group()
     this.scene.add(this.root, key, rim, new T.HemisphereLight(0xffeeed, 0x9ba2cf, 1.35))
   }
-  load(id, portrait) {
-    if (!portrait && id === this.current && this.female === this.body.female && this.subject === this.id)
+  load(id) {
+    if (id === this.current && this.female === this.body.female && this.subject === this.id)
       return
     if (this.current !== 'lung') disposeField(this.model)
     this.root.clear()
     this.subject = this.id
     this.female = this.body.female
-    if (portrait) this.model = portrait
-    else if (id === 'organ') this.model = organPortrait(this.body, this.id)
+    if (id === 'region') this.model = regionalPortrait(this.body, this.id)
     else if (id === 'function') this.model = buildFunction(this.mechanism)
     else if (id === 'exchange') this.model = buildExchange()
     else if (id === 'lung') this.model = this.septum ??= buildAlveolarNetwork()
@@ -212,45 +197,15 @@ export class Capillaries {
     this.root.add(this.model.group)
     this.current = id
   }
-  async view(id) {
-    const token = ++this.request
-    const female = this.body.female
-    this.large = id === this.macro
+  view(id) {
+    this.large = id === 'region'
     this.cast = false
     this.gas = id === 'exchange'
     this.functional = id === 'function'
     if (!this.functional || this.current !== 'function') this.cursor = 0
     this.lastTime = null
     this.phase = -1
-    const loading = $('#cap-loading')
-    this.pending = this.large
-    loading.hidden = !this.pending
-    this.canvas.style.visibility = 'hidden'
-    if (this.pending) $('#cap-leader').hidden = true
-    if (this.pending) this.caption(id)
-    let portrait
-    if (this.large) {
-      loading.textContent = '正在载入精细模型'
-      try {
-        portrait = await loadPortrait(this.body, this.id, this.streaming)
-      } catch (err) {
-        if (token !== this.request) return
-        console.warn('器官特写', err)
-        loading.textContent = '未能载入精细模型，请重试或切换到微观原理'
-        return
-      }
-      if (token !== this.request || !this.visible) {
-        disposeField(portrait)
-        return
-      }
-      if (female !== this.body.female) {
-        disposeField(portrait)
-        return this.view(id)
-      }
-      this.pending = false
-      loading.hidden = true
-    }
-    this.load(id, portrait)
+    this.load(id)
     this.caption()
     this.reset()
     if (this.functional) this.prepareSteps()
@@ -308,50 +263,23 @@ export class Capillaries {
       b.setAttribute('aria-pressed', String(i === phase)),
     )
   }
-  organCaption() {
+  regionCaption() {
     const id = this.id
-    const route = regionalBeds[id]?.route ||
-      {
-        heart: ['冠脉分支', '心肌毛细血管', '心静脉'],
-        liver: ['肝动脉＋门静脉', '肝血窦', '肝静脉'],
-        kidney: ['入球小动脉', '肾小球及管周网', '小静脉'],
-        bowel: ['小动脉', '肠壁毛细血管', '门静脉属支'],
-        colon: ['小动脉', '肠壁毛细血管', '门静脉属支'],
-        stomach: ['小动脉', '胃壁毛细血管', '胃静脉'],
-      }[id] || ['小动脉', '毛细血管网', '小静脉']
     const note = this.cast
-      ? '铸型使用红色系显示分支层次。关闭铸型可对照器官轮廓和血流方向。'
+      ? '铸型使用红色系显示分支层次。关闭铸型可查看血流方向。'
       : regionalBeds[id]?.levels
         ? '浅层分支沿体表下方延伸，与供血和回流血管相接。图中管径和间距已放大。'
         : id === 'chestWall'
           ? '胸廓内动脉沿胸骨两侧下行，分支向外侧延伸。此处示意前胸壁的供血与回流。'
-          : regionalBeds[id]
-            ? '沿肌纤维观察纵向细网，靠近体表处可见回折的皮肤血管袢。管径及间距已放大。'
-            : perfusion[id][1]
-    return [subjects[id].name, ...route, note]
+          : '沿肌纤维观察纵向细网，靠近体表处可见回折的皮肤血管袢。管径及间距已放大。'
+    return [subjects[id].name, ...regionalBeds[id].route, note]
   }
-  caption(id = this.current) {
-    const { large, gas, cast, functional } = this
-    const pulmonary = this.macro === 'pulmonary',
-      region = regionalBeds[this.id]
-    const chapter = organFunctions[this.mechanism]
+  caption() {
+    const { large, gas, cast, functional, pulmonary, current: id } = this
     const [title, start, mid, end, note] = functional
-      ? chapter
-      : id === 'pulmonary'
-        ? [
-            '肺循环',
-            '肺小动脉',
-            '肺泡毛细血管网',
-            '肺小静脉',
-            cast
-              ? '铸型突出肺血管分支。拖动看肺背面，滚轮或双指放大查看末梢。'
-              : '对照支气管树与肺血管分支。开启毛细血管可叠加肺循环血管网。',
-          ]
-        : id === 'organ'
-          ? this.organCaption()
-          : samples.lung
-    $('#cap-detail-switch').hidden = !large || !!this.pending
-    $('#cap-cast').hidden = !large || !!this.pending
+      ? organFunctions[this.mechanism]
+      : large ? this.regionCaption() : samples.lung
+    $('#cap-detail-switch').hidden = $('#cap-cast').hidden = !large
     $('#cap-cast').setAttribute('aria-pressed', String(cast))
     this.panel.classList.toggle('cast', large && cast)
     this.panel.classList.toggle('mechanism', functional)
@@ -361,12 +289,12 @@ export class Capillaries {
         ? '血管分支示意'
         : '局部放大 · 血流慢放'
     $('#cap-title').textContent = gas ? '血气屏障' : title
-    $('#cap-tabs').hidden = !this.macro
-    $('#cap-supply').hidden = !this.macro
-    $('#cap-supply').textContent = pulmonary ? '肺部供血' : region ? '局部血管' : '器官供血'
+    const region = !!regionalBeds[this.id]
+    $('#cap-tabs').hidden = !pulmonary && !region
+    $('#cap-region').hidden = !region
+    $('#cap-region').setAttribute('aria-pressed', String(large))
     $('#cap-net').textContent = pulmonary ? '肺泡网' : '微观原理'
     $('#cap-gas').hidden = !pulmonary
-    $('#cap-supply').setAttribute('aria-pressed', String(large))
     $('#cap-net').setAttribute('aria-pressed', String(functional || id === 'lung'))
     $('#cap-gas').setAttribute('aria-pressed', String(gas))
     $('#cap-gases').hidden = !gas
@@ -470,7 +398,7 @@ export class Capillaries {
   // study. The user's anatomy camera, selected organ and layers never move.
   anchor(body) {
     const { plexus, beds } = body.network
-    return this.macro === 'pulmonary' ? plexus.anchor(body) : beds.anchor(body, this.id)
+    return this.pulmonary ? plexus.anchor(body) : beds.anchor(body, this.id)
   }
   preview(t, body, tags) {
     const { mode, id, layers } = body.state
@@ -506,7 +434,6 @@ export class Capillaries {
       this.subject !== this.id ||
       this.female !== body.female
     ) {
-      this.canvas.style.visibility = ''
       this.canvas.tabIndex = -1
       mini.append(this.canvas)
       if (!this.renderer) this.init()
@@ -559,13 +486,12 @@ export class Capillaries {
   }
   draw(t, body, tags) {
     if (!this.visible) return this.preview(t, body, tags)
-    if (this.pending) return
     const width = this.canvas.clientWidth,
       height = this.canvas.clientHeight
     if (!width || !height) return
     const leader = $('#cap-leader')
     const linked =
-      this.compact && this.macro && body.state.layers.capillaries && (this.overview || this.body.locatedBed)
+      this.compact && this.previewKind && body.state.layers.capillaries && (this.overview || this.body.locatedBed)
     leader.hidden = !linked
     if (linked) {
       const [x, y] = body.project(this.anchor(body))
@@ -608,6 +534,5 @@ export class Capillaries {
     const { renderer, model, scene, camera } = this
     model.display?.(scale, this.cast)
     renderer.render(scene, camera)
-    if (this.canvas.style.visibility) this.canvas.style.visibility = ''
   }
 }

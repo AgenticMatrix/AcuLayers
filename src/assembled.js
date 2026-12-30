@@ -8,7 +8,6 @@ import { register, thoraxFit, fitCostalMargin, fitVascularRelations } from './th
 import { fitDigestiveJunctions, showDigestiveEnds } from './digestive-fit'
 import { bindMotion, bindContraction, thoraxPoses } from './organ-motion'
 import { destroyStudy } from './studies'
-import { showSupply } from './supply-surface'
 
 // Registration into the atlas frame (millimetres). The stand-alone studies
 // use a centred, 200-unit box. Keep that same local space at both resolutions.
@@ -357,26 +356,6 @@ export class Assembly {
     const [center, scale] = poses.thyroid
     return { geometry: mesh.geometry, center, scale }
   }
-  // A portrait owns its study. Changing the body selection can unload
-  // this.full, including the texture bitmaps, at any time.
-  async portrait(id, female) {
-    const key = alias[id] || id
-    const meshes = await instantiate(key)
-    this.prepare(key, meshes)
-    const parts = []
-    for (const mesh of meshes) {
-      if (mesh.name !== id) {
-        destroyStudy(mesh)
-        continue
-      }
-      showModel(mesh, female, true)
-      mesh.material.transparent = false
-      mesh.material.depthWrite = true
-      mesh.material.side = T.DoubleSide
-      parts.push(mesh)
-    }
-    return parts
-  }
   // Only keep a single high-resolution organ in memory alongside the body.
   async detail(id, update) {
     const key = alias[id] || id
@@ -443,7 +422,7 @@ export class Assembly {
     const cycle = mode === 1
     const anatomy = !body.cast && !focus && (mode === 0 || cycle)
     const selected = body.located
-    const gastroesophageal = selected && (id === 'food' || id === 'stomach') && !body.tracingSupply
+    const gastroesophageal = selected && (id === 'food' || id === 'stomach')
     const active = new Set()
     this.animated.clear()
     for (const pass of this.surfaces.values()) pass.visible = false
@@ -487,7 +466,7 @@ export class Assembly {
           if (body.meridianCourse) {
             alpha = body.courseOrgans.includes(name) ? (on ? 1 : (courseContext[name] ?? 0.78)) : 0.045
           } else if (selected) {
-            const context = body.tracingSupply ? 0.057 : 0.095
+            const context = 0.095
             alpha = on ? 1 : (neighbours[id]?.[name] ?? context)
           } else if (body.arterialFocus) alpha = 0.18
           else if (name === 'lung' && !on) alpha = 0.71
@@ -496,14 +475,6 @@ export class Assembly {
           if (body.pointFocus) alpha = target ? 1 : alpha * 0.65
         }
         const mat = m.material
-        showSupply(
-          m,
-          body.network,
-          on &&
-            body.network?.organ === name &&
-            !(name === 'lung' && body.network.plexus) &&
-            !(body.network.beds?.data[name] && layers.capillaries),
-        )
         mat.uniforms.alpha.value = alpha
         mat.uniforms.glow.value =
           gastroesophageal && name === 'food' ? 0.38 : on ? (selected ? 0.22 : 0.07) : 0

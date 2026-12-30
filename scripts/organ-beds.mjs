@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import * as T from 'three'
-import { perfusion } from '../src/perfusion.js'
+import { bedOrgans } from '../src/perfusion.js'
 import { regionalBeds } from '../src/regional-beds.js'
 import {
   subcutaneous,
@@ -489,7 +489,7 @@ function bake(id, meshes, tips, bounds) {
 const { meshes, vessels } = await sources()
 const index = {},
   buffers = []
-const ids = [...Object.keys(perfusion), ...Object.keys(regionalBeds)]
+const ids = [...bedOrgans, ...Object.keys(regionalBeds)]
 let bounds
 for (const id of ids) {
   if (id === 'lung') continue

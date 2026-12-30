@@ -254,7 +254,10 @@ def blend_walls(v, faces):
         * smooth((sz - 5) / 3)
         * smooth((22.65 - sz) / 2.8)
     )
-    weight *= np.maximum.reduce([shoulder, ventricular * 0.65, section, arch])[:, None]
+    # Ease the seam where the reinforced sinus meets the thin pulmonary
+    # wall. Only the narrow band of new material participates.
+    bend = smooth((sy - 23.0) / 2.7) * smooth((5.6 - np.abs(sx - 8.8)) / 2.6) * smooth((sz - 13.7) / 1.9)
+    weight *= np.maximum.reduce([shoulder, ventricular * 0.65, section, arch, 0.45 * bend])[:, None]
     for _ in range(66):
         xyz += weight * ((edges @ xyz) / count - xyz)
     local_weight = arch[:, None] * weight
@@ -311,8 +314,19 @@ def blend_walls(v, faces):
     graph = edges.tocoo()
     graph.data = np.linalg.norm(xyz[graph.row] - xyz[graph.col], axis=1)
     sources = np.unique(ids[changed & (v[:, 1] < 2)])
-    distance = dijkstra(graph.tocsr(), indices=sources, min_only=True, limit=3.0)
-    pigment = np.maximum(pigment, 0.43 * ventricular * smooth(1 - distance / 3.0))
+    graph = graph.tocsr()
+    distance = dijkstra(graph, indices=sources, min_only=True, limit=3.0)
+    # At the mitral insertion the ivory leaflet meets the lining. Stop
+    # the wall colour at that junction instead of staining the chordae.
+    x, y, z = xyz.T
+    mitral = smooth((x - 8) / 2) * smooth((-5 - y) / 3) * smooth((z - 9) / 2)
+    pigment = np.maximum(pigment, 0.43 * ventricular * smooth(1 - distance / (3.0 - 2.55 * mitral)))
+    # Continue the lining over the posterior bend. Follow the inside of
+    # the shell by edge distance so colour cannot bleed to its outer face.
+    seeds = np.array([[10.9, 35.8, 12.3], [10.2, 30.0, 14.8], [8, 26.0, 17.2]])
+    lining = [np.argmin(np.sum((xyz - p) ** 2, axis=1)) for p in seeds]
+    deep = dijkstra(graph, indices=lining, min_only=True, limit=10.0)
+    pigment = np.maximum(pigment, 0.52 * smooth((10.0 - deep) / 5))
     # Respect the separate material on the cut atrioventricular leaflets.
     region = local[(pigment[ids[local]] > 0.005) & ((v[local, 9] == 0) | changed[local])]
     v[region, 9] = -pigment[ids[region]]
@@ -431,6 +445,21 @@ def sweep(points, radius, start, end, lining, step=0.32):
         ]
         sdf = np.sqrt(dx[:, None, None] + dy[None, :, None] + dz[None, None, :]) - r
         np.minimum(grid[roi], sdf, out=grid[roi])
+    # Keep the lateral edge of the LV outflow on the septal side of the
+    # original mitral chordal insertions. Continue to flare towards the
+    # ventricle, leaving the opposite wall and the aortic root untouched.
+    if lining and points[10, 0] < 0:
+        x, y, z = [np.arange(k) * step + v for k, v in zip(grid.shape, lo)]
+        # Maximal x of the cut at successive y levels in specimen mm.
+        edge = CubicSpline(
+            [-17, -13, -10, -8, -6, -4, -2],
+            [17, 12.8, 10.65, 9.32, 8.7, 8.55, 11.5],
+            bc_type="natural",
+        )(y.clip(-17, -2))
+        # Deep to the fibres, ease back to the full lumen width.
+        relief = 2.95 * smooth((11.72 - z) / 2.24)
+        keep = x[:, None, None] - edge[None, :, None] - relief
+        grid = np.maximum(grid, keep).astype("f")
     # In the open specimen the anterior RV wall is reflected. Continue
     # that cut along the infundibulum, stopping below the pulmonary ring.
     if lining and points[10, 0] > 0:
@@ -560,7 +589,10 @@ for key, pts in paths.items():
         (13, 3.45),
         (15, 3.0),
     ]
-    cutters.append(sweep(p, radius, 0, 15, True))
+    # The native pulmonary trunk already has an open lumen beyond knot 13.
+    # Continuing a full-width cut into the bend punctures its posterior
+    # wall. Leave the rest of the blood flow path intact.
+    cutters.append(sweep(p, radius, 0, 15 if left else 13, True))
 assert (cutters[0] ^ cutters[1]).is_empty(), "outflow tracts must not communicate"
 for cutter in cutters:
     solid -= cutter

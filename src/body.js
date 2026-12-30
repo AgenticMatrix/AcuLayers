@@ -80,9 +80,6 @@ export class Body {
     this.detailHeart = heartMesh(hearts.heart)
     this.heartView = 'heart'
     this.detailHeart.material.defines.CORONARY = 1
-    this.detailHeart.material.uniforms.coronary = { value: false }
-    this.detailHeart.material.uniforms.supplyClock = this.network.time
-    this.detailHeart.material.uniforms.supplyStage = this.network.stage
     this.detailHeart.name = 'heart'
     this.deep.add(this.detailHeart)
     // Each transparent layer needs only its closest surface. A depth pass
@@ -255,7 +252,7 @@ export class Body {
     } else if (this.view === 'full') {
       this.fit()
       this.start = this.home
-    } else if (this.located && id === 'food' && !this.tracingSupply) {
+    } else if (this.located && id === 'food') {
       // Frame the cervical end and the stomach together, clear of the controls.
       this.target.fromArray(this.landmark([17, 1295, 15]))
       this.targetRotation.x = -0.28
@@ -304,7 +301,7 @@ export class Body {
       if (this.female) femalePoint(centre)
       this.target.set(paired ? 0 : centre.x, id === 'ovary' ? y : centre.y, z)
       // Close to lateral so the blade doesn't obscure its muscle attachments.
-      if (id === 'tongue' && !this.tracingSupply) {
+      if (id === 'tongue') {
         this.target.fromArray(this.landmark([0, 1523, 34]))
         this.targetRotation.set(1.32, 0.035)
       }
@@ -354,13 +351,8 @@ export class Body {
   get cast() {
     return this.canStyleVessels && this.state.vesselStyle === 'cast'
   }
-  get tracingSupply() {
-    return this.located && this.state.xray === 'supply'
-  }
   anchor(id) {
-    // Leave the anterior interventricular groove clear of the organ marker.
-    if (id === 'heart' && this.tracingSupply) return this.landmark([50, 1307, 51])
-    if (id === 'food' && this.located && !this.tracingSupply)
+    if (id === 'food' && this.located)
       return this.landmark(this.state.id === 'stomach' ? [20, 1250, 6] : [2, 1350, -23])
     const anchors = {
       aorta: [23, 1369, 9],
@@ -437,7 +429,7 @@ export class Body {
         } else if (fadeOuter) {
           const jaw = key === 'skull' && oral
           const fade = jaw ? 0.8 : layer === 'shell' ? 0.38 : layer === 'bones' ? 0.19 : 0.095
-          strength *= this.tracingSupply ? fade * 0.6 : fade
+          strength *= fade
         } else if (locatingOrgan) {
           // Keep the user's layer values intact, including fully solid layers.
           const reveal = 1 - T.MathUtils.smoothstep(strength, 0.75, 1)
@@ -472,10 +464,9 @@ export class Body {
     const inBody = !focus && this.nodes.heart.visible
     const mesh = this.detailHeart
     // Only the explicit circulation overlays may show the root through a lobe.
-    const pulmonary = this.located && id === 'lung' && layers.vascular > 0 && (this.tracingSupply || !!bed)
+    const pulmonary = this.located && id === 'lung' && layers.vascular > 0 && !!bed
     mesh.material.uniforms.castRoot.value = Number(this.cast)
     mesh.material.uniforms.pulmonaryRoot.value = Number(pulmonary)
-    mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed
     const model = this.hearts[detailed ? this.heartView : 'heart']
     mesh.material.transparent = !detailed
     mesh.visible = detailed ? !!model && !model.refine : inBody
@@ -552,7 +543,7 @@ export class Body {
       this.targetRotation.distanceToSquared(this.angles) > 0.000001
     )
   }
-  update(dt, t) {
+  update(dt, t, cardiacTime = t) {
     const a = 1 - Math.exp(-dt * 11)
     this.span = T.MathUtils.lerp(this.span, this.desired, a)
     this.center.lerp(this.target, a)
@@ -583,7 +574,7 @@ export class Body {
       muscle.geometry = this.depthPasses.muscle.geometry = detailed ? this.muscle.high : this.muscle.low
     }
     this.chest.value.set(this.state.flow && !this.state.mode ? chestExcursion(t) : 0, Number(this.female))
-    const beat = this.state.flow ? beats(t) : 0
+    const beat = this.state.flow ? beats(cardiacTime) : 0
     for (const k of cardiac) {
       const m = this.nodes[k]
       m.scale.set(1 - 0.058 * beat, 1 - 0.048 * beat, 1 - 0.05 * beat)
@@ -596,12 +587,13 @@ export class Body {
           this.span < 480 || (this.located && ['heart', 'lung'].includes(this.state.id))
             ? this.hearts.heart.high
             : this.hearts.heart.low
-      contraction = animateHeart(this.detailHeart, t, this.state.flow)
+      contraction = animateHeart(this.detailHeart, cardiacTime, this.state.flow)
     }
-    this.network.update(t, this.state.flow, contraction)
+    this.network.update(cardiacTime, this.state.flow, contraction, t)
     this.network.plexus?.update(t, this)
     this.network.beds?.update(t, this)
     if (this.study?.userData.motion) animateOrgan(this.study, t, this.state.flow)
+    this.study?.userData.moveAir?.(t, this.state.flow)
     if (!this.state.focus && this.interior.visible && this.deep.visible) {
       for (const m of this.assembly.animated.values()) animateOrgan(m, t, this.state.flow)
     }
@@ -612,7 +604,7 @@ export class Body {
         : 0.23 + beat * 0.24
     for (const k of vessels) {
       const u = this.nodes[k].material.uniforms
-      u.clock.value = t
+      u.clock.value = cardiacTime
       u.flow.value = this.state.flow ? 1 : 0
     }
     this.root.updateMatrixWorld()
@@ -626,11 +618,6 @@ export class Body {
     return this.project(markerPosition(point, this.detailHeart))
   }
   markerPoint(pin) {
-    if (pin.mesh) {
-      const p = vec().fromArray(pin.local)
-      if (pin.mesh.userData.motion) moveAnchor(pin.mesh, pin.vertex, p)
-      return p.applyMatrix4(pin.mesh.matrix).toArray()
-    }
     if (pin.coronary) return markerPosition(pin.point, this.detailHeart)
     if (pin.excursion)
       return vec().fromArray(pin.point).addScaledVector(pin.excursion, this.chest.value.x).toArray()
@@ -684,7 +671,7 @@ export class Body {
     let ids
     if (this.located) {
       ids = pelvic.includes(id) ? [id, ...pelvic.filter((key) => key !== id)] : [id]
-      if (!this.tracingSupply && (id === 'food' || id === 'stomach'))
+      if (id === 'food' || id === 'stomach')
         ids.push(id === 'food' ? 'stomach' : 'food')
     } else if (this.coveringLayer) {
       ids = [this.coveringLayer]
@@ -708,7 +695,7 @@ export class Body {
         point: this.anchor(key),
         side: { bladder: -1, prostate: 1, uterus: -1, ovary: 1 }[key],
       }))
-    if (this.located && id === 'tongue' && labels.length && !this.tracingSupply && !this.coveringLayer) {
+    if (this.located && id === 'tongue' && labels.length && !this.coveringLayer) {
       labels.push(
         { name: '颏舌肌', point: this.landmark([-6, 1521, 48]), side: 1, study: 'tongueMuscles' },
         { name: '舌骨舌肌', point: this.landmark([-12, 1518, 32]), side: -1, study: 'tongueMuscles' },
@@ -721,8 +708,8 @@ export class Body {
           study: 'tongueMuscles',
         })
     }
-    if ((this.tracingSupply || this.canStyleVessels) && this.state.layers.vascular && labels.length) {
-      const pins = vesselPins(id, this.located).filter(
+    if (this.canStyleVessels && this.state.layers.vascular && labels.length) {
+      const pins = vesselPins(id, false).filter(
         (p) =>
           !(
             (p.name.includes('腔静脉') && this.state.hidden.has('cava')) ||
@@ -730,29 +717,8 @@ export class Body {
           ),
       )
       return [
-        ...(this.located
-          ? labels.filter((o) => !this.network.organ || o.id === id)
-          : labels.filter((o) => ['heart', 'brain', 'lung'].includes(o.id))),
-        ...pins.map(
-          (pin) =>
-            (this.network.organ !== 'heart' && this.network.pinAt(pin)) || {
-              ...pin,
-              point: this.landmark(pin.point),
-            },
-        ),
-        ...(this.network.organ === 'heart'
-          ? cardiacPins.heart
-              .filter(([name]) => ['冠状动脉', '心静脉'].includes(name))
-              .map(([name, point, side, dy]) => ({
-                name,
-                point,
-                side,
-                dy,
-                coronary: true,
-                vessel: side > 0 ? 'red' : 'blue',
-                step: name === '冠状动脉' ? 1 : 3,
-              }))
-          : []),
+        ...labels.filter((o) => ['heart', 'brain', 'lung'].includes(o.id)),
+        ...pins.map((pin) => this.network.pinAt(pin) || { ...pin, point: this.landmark(pin.point) }),
       ]
     }
     return labels

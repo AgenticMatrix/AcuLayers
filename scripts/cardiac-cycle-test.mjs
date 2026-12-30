@@ -3,11 +3,16 @@ import { readFileSync } from 'node:fs'
 import * as T from 'three'
 import { MeshoptDecoder } from 'meshoptimizer'
 import { MeshBVH } from 'three-mesh-bvh'
-import { cardiacCycle, phaseAt, prepareValves, heartRate } from '../src/cardiac-cycle.js'
+import { cardiacCycle, cardiacDelta, phaseAt, prepareValves, heartRate } from '../src/cardiac-cycle.js'
 import { arterialCusps } from '../src/arterial-cusps.js'
 import { createChamberFlow } from '../src/cardiac-flow.js'
 
 import { outflows, valveKnot } from '../src/cardiac-outflow.js'
+
+// The rate changes the next increment, not the accumulated phase.
+assert.equal(phaseAt(cardiacDelta(0.5, 60)), 0.5)
+assert.equal(phaseAt(cardiacDelta(0.5, 60) + cardiacDelta(0.25, 120)), 0)
+assert.equal(phaseAt(cardiacDelta(0.25, 72)), 0.3)
 
 // Check which chamber feeds each root and the anterior/posterior separation
 // where the two centrelines cross in a frontal projection.
@@ -186,6 +191,22 @@ function checkAttachments(wall) {
 }
 const wall = new MeshBVH(mesh, { indirect: true })
 checkAttachments(wall)
+// Scan the posterior bend above the pulmonary valve. A puncture here
+// can reveal tissue behind the artery even while the jet passes normally.
+const posteriorRay = new T.Ray(new T.Vector3(), new T.Vector3(0, 0, -1))
+for (let x = 7.75; x <= 12.75; x += 0.125) {
+  let previous
+  for (let y = 26; y <= 31.25; y += 0.125) {
+    posteriorRay.origin.set(x, y, 18.4)
+    const inside = wall.raycastFirst(posteriorRay, T.FrontSide)
+    const outside = wall.raycastFirst(posteriorRay, T.BackSide)
+    assert(inside && inside.distance < 5.6, 'missing pulmonary artery wall at ' + [x, y])
+    assert(outside && outside.distance - inside.distance > 0.1, 'thin pulmonary wall at ' + [x, y])
+    if (previous !== undefined)
+      assert(Math.abs(inside.distance - previous) < 0.3, 'step in pulmonary lining at ' + [x, y])
+    previous = inside.distance
+  }
+}
 // Probe the cut tissue on both sides of the pulmonary window. Inspect
 // depth, not colour, so a backing surface cannot hide a missing wall.
 for (const [x, y, minZ] of [
@@ -299,6 +320,47 @@ function checkChordae() {
 }
 checkChordae()
 
+// Follow the two pairs of deep mitral branches next to the aortic outlet.
+// A cut through a branch can leave a closed stump with intact UV seams.
+// Test actual triangle connectivity in two depth bands, excluding the wall.
+function checkMitralBranches(near, far) {
+  const parent = new Int32Array(count).fill(-1)
+  const welded = new Map()
+  for (let i = 0; i < count; i++) {
+    const y = position.getY(i), z = position.getZ(i)
+    if (y <= -13 || y >= -7.8 || z <= near || z >= far) continue
+    const x = position.getX(i)
+    const across = x + 0.645 * y // oblique axis of the bundle in the resting mesh
+    if (across <= 4.3 || across >= 6.43 || Math.abs(mesh.attributes.lumen.getX(i)) >= 0.23) continue
+    // Only weld UV duplicates that stay coincident during opening.
+    const key = [x, y, z, valveMove.getX(i), valveMove.getY(i), valveMove.getZ(i)].join(',')
+    if (!welded.has(key)) welded.set(key, i)
+    parent[i] = welded.get(key)
+  }
+  function root(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  for (let k = 0; k < indices.length; k += 3) {
+    const a = indices[k], b = indices[k + 1], c = indices[k + 2]
+    if (parent[a] < 0 || parent[b] < 0 || parent[c] < 0) continue
+    parent[root(a)] = root(b)
+    parent[root(c)] = root(b)
+  }
+  const stems = new Set(), insertions = new Set()
+  for (const i of welded.values()) {
+    if (position.getY(i) < -12.5) stems.add(root(i))
+    if (position.getY(i) > -8.2) insertions.add(root(i))
+  }
+  const intact = [...stems].filter((id) => insertions.has(id))
+  assert(intact.length >= 2, 'interrupted mitral branches at depth ' + near + '–' + far)
+}
+checkMitralBranches(12, 14.2)
+checkMitralBranches(14.6, 16.15)
+
 // Leaflet IDs are baked into the mesh. Each moving body must have its
 // own direction and a substantial area on the textured surface.
 const leaflets = [new Map(), new Map()]
@@ -326,6 +388,58 @@ function trace(a, b) {
   const length = d.length()
   return bvh.raycastFirst(new T.Ray(a, d.normalize()), T.DoubleSide, 0, length)
 }
+// Check the entire swept venous volume in the same rest coordinates as
+// the chamber wall. Each triangle between rings lies inside the ball at
+// their midpoint enlarged by half the centre spacing and the larger radius.
+const { position: centers, radial, stream } = flow.children[0].geometry.attributes
+let previous, previousRadius
+let leftReturns = 0
+for (let i = 0; i < centers.count; i++) {
+  if (stream.getW(i) !== 0 || stream.getZ(i) < 0) continue
+  if (i && stream.getX(i) === stream.getX(i - 1)) continue
+  const center = new T.Vector3().fromBufferAttribute(centers, i)
+  const radius = new T.Vector3().fromBufferAttribute(radial, i).length()
+  if (stream.getX(i) === 0) leftReturns++
+  else {
+    const midpoint = center.clone().lerp(previous, 0.5)
+    const bound = Math.max(previousRadius, radius) + center.distanceTo(previous) * 0.5
+    assert(bvh.closestPointToPoint(midpoint).distance > bound, 'atrial jet reaches muscle near ' + center.toArray())
+  }
+  previous = center
+  previousRadius = radius
+}
+assert.equal(leftReturns, 3)
+
+// Follow both edges of the moving highlights around the three mouths.
+// A positive z crossing means travel from the throat into the atrium.
+const arrivals = new Set()
+for (let i = 0; i < 1000; i++) {
+  const phase = i / 1000
+  flow.update(phase, cardiacCycle(phase))
+  for (let k = 0; k < flow.geometry.instanceCount; k++) {
+    if (style.getY(k) < 0) continue
+    const a = new T.Vector3().fromBufferAttribute(head, k)
+    const b = new T.Vector3().fromBufferAttribute(tail, k)
+    if (Math.min(a.x, b.x) < 15 || Math.max(a.y, b.y) < 3) continue
+    if (Math.max(a.y, b.y) < 15 && Math.max(a.x, b.x) < 22) continue
+    assert(!trace(a, b), 'atrial highlight crosses tissue at ' + i)
+    const width = style.getX(k)
+    const steps = Math.max(1, Math.ceil(a.distanceTo(b) / 0.5))
+    for (let j = 0; j <= steps; j++) {
+      const p = a.clone().lerp(b, j / steps)
+      assert(bvh.closestPointToPoint(p).distance > width + 0.25, 'atrial highlight brushes the rim at ' + i)
+    }
+    const upper = Math.min(a.y, b.y) > 21
+    if (!upper && Math.min(a.x, b.x) < 24) continue
+    const plane = upper ? 11.6 : 10.5
+    if ((a.z - plane) * (b.z - plane) < 0) {
+      assert(a.z > b.z, 'reversed left atrial stream at ' + i)
+      arrivals.add(upper ? 'upper' : a.y > 8 ? 'middle' : 'lower')
+    }
+  }
+}
+assert.equal(arrivals.size, 3, 'missing inflow through a left atrial opening')
+
 // Trace entire paths from inside each ventricle, through the crossing,
 // past the valve and into the great vessel, with and without the cusps shut.
 function checkTracts(open) {

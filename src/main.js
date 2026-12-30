@@ -8,11 +8,9 @@ import { meshBytes } from './asset'
 import { PulmonaryPlexus } from './pulmonary'
 import { OrganBeds } from './organ-beds'
 import { Capillaries } from './capillaries'
-import { perfusion } from './perfusion'
-import { SupplyPanel } from './supply-panel'
 import * as T from 'three'
 import { loadHeart } from './heart'
-import { cardiacCycle, heartRate, phaseAt } from './cardiac-cycle'
+import { cardiacCycle, cardiacDelta, heartRate, phaseAt } from './cardiac-cycle'
 import { layerNames, presets, outerLayers, defaultLayers, layerFor, matchPreset, xrayLayers } from './layers'
 import { loadGeometry } from './atlas'
 import { loadMuscle } from './muscle'
@@ -22,7 +20,6 @@ import { motions, breathing, gastricStrength, contractionAt } from './organ-moti
 import { bones, byBone, matchesBone } from './bones'
 import { BoneView } from './bone-view'
 import { Body } from './body'
-import { buildWindow, windowView } from './study-window'
 import { sexFor } from './female'
 import { Meridians } from './meridians'
 import { Micro } from './micro'
@@ -43,15 +40,17 @@ let mode = 0,
   focus = false,
   playing = true,
   speed = 1,
+  bpm = heartRate,
   rotating = false,
   tags = true
-let engine, body, micro, pics, renderer, meridians, supply, capillaries
+let engine, body, micro, pics, renderer, meridians, capillaries
 let studyReady, lab, streaming
 let displayedId,
   displayedSex,
   resizePending = false
 let pointDirectory = false
 let t = 0,
+  cardiacTime = 0,
   last = performance.now(),
   notice,
   ready = false
@@ -125,6 +124,19 @@ function toast(msg) {
   $('#toast').classList.add('shown')
   notice = setTimeout(() => $('#toast').classList.remove('shown'), 2000)
 }
+function setBpm(value) {
+  bpm = value
+  const slider = $('#heart-rate')
+  slider.value = bpm
+  slider.style.setProperty('--split', ((bpm - slider.min) / (slider.max - slider.min)) * 100 + '%')
+  slider.setAttribute('aria-valuetext', '每分钟 ' + bpm + ' 次')
+  $('#bpm').textContent = bpm
+  invalidate()
+}
+function showSpeedOptions(open) {
+  $('#speed-toggle').setAttribute('aria-expanded', String(open))
+  $('#speed-options').hidden = !$('#heart-timing').hidden && !open
+}
 function setPlay() {
   capillaries?.syncPlay()
   const enabled = body.state.flow
@@ -134,7 +146,14 @@ function setPlay() {
     $(id).innerHTML = ic(playing && enabled ? 'Pause' : 'Play', 17)
     $(id).setAttribute('aria-label', playing && enabled ? '暂停' : '播放')
   }
-  all('[data-rate]').forEach((b) => b.classList.toggle('sel', +b.dataset.rate === speed))
+  all('[data-rate]').forEach((b) => {
+    const selected = +b.dataset.rate === speed
+    b.classList.toggle('sel', selected)
+    b.setAttribute('aria-pressed', String(selected))
+  })
+  const caption = speed + '× ' + (speed === 1 ? '原速' : speed < 1 ? '慢放' : '快放')
+  $('#speed-toggle span').textContent = caption
+  $('#speed-toggle').setAttribute('aria-label', '播放倍速，当前' + caption)
   $('#mobile-play').disabled = false
   invalidate()
 }
@@ -154,10 +173,7 @@ function illustration(o, large, detail, section = false) {
       (!detail || ['skeleton', 'muscle', 'muscleBack'].includes(detail[0])))
   )
     return pics.bodyLayer(body, o.id, large, face, detail?.[0] === 'muscleBack')
-  const pair = windowView(o.id, detail ? tabIndex : 0)
-  const tab = pair
-    ? detail && split === 100 && o.id !== 'trachea' ? 1 - pair.outer : pair.outer
-    : detail ? tabIndex : 0
+  const tab = detail ? tabIndex : 0
   return thumb(o.id, tab) || pics.render(o, large, section)
 }
 function list() {
@@ -260,38 +276,7 @@ let tabIndex = 0,
   activeId,
   sequence = 0
 const isStudy = () => mode === 0 && focus
-const revealView = () => isStudy() && windowView(chosen[0], tabIndex)
 const studyView = () => (isStudy() ? catalogue[chosen[0]]?.[tabIndex] : null)
-let reveal = null, split = 0
-function setSplit(value) {
-  split = T.MathUtils.clamp(Math.round(value), 0, 100)
-  const range = $('#study-split')
-  range.value = split
-  range.style.setProperty('--split', split + '%')
-  range.setAttribute('aria-valuetext', split ? '内部 ' + split + '%' : '完整外观')
-  const divider = $('#study-divider')
-  divider.hidden = !reveal || split === 0 || split === 100
-  divider.style.left = split + '%'
-  invalidate()
-}
-function moveSplit(value) {
-  if (!reveal) return
-  const end = split === 100
-  setSplit(value)
-  // Only update the illustration and address on a change of endpoint.
-  if (end !== (split === 100) || !$('#inspect-landmark').hidden) info()
-}
-function bindSplit() {
-  const input = $('#study-split')
-  input.oninput = () => moveSplit(+input.value)
-  const divider = $('#study-divider')
-  divider.onpointerdown = (e) => divider.setPointerCapture(e.pointerId)
-  divider.onpointermove = (e) => {
-    if (!divider.hasPointerCapture(e.pointerId)) return
-    const rect = canvas.getBoundingClientRect()
-    moveSplit(100 * (e.clientX - rect.left) / rect.width)
-  }
-}
 let motion, boneView
 let specimen = false
 function route() {
@@ -318,8 +303,6 @@ async function loadStudy() {
     body.study.userData.specimen === specimen
   )
     return
-  reveal?.dispose()
-  reveal = null
   destroyStudy(body.study)
   body.study = null
   const heart = body.hearts[body.heartView]
@@ -350,28 +333,12 @@ async function loadStudy() {
       mesh.userData.sex = body.state.sex
       body.bounds(chosen[0]).getCenter(mesh.position)
       mesh.updateMatrix()
-      if (revealView()) {
-        let section
-        try {
-          section = await buildWindow(body, id, mesh)
-        } catch (error) {
-          destroyStudy(mesh)
-          throw error
-        }
-        if (request !== sequence) {
-          section.dispose()
-          destroyStudy(mesh)
-          return
-        }
-        reveal = section
-        body.root.add(reveal.group)
-      }
       body.study = mesh
       body.root.add(mesh)
     }
     body.configure()
     body.frame(false)
-    if (reveal || waitForHeart) info()
+    if (waitForHeart) info()
     else createPins()
     invalidate()
   } catch (error) {
@@ -388,10 +355,6 @@ function lessonAddress(o, detail) {
   const model = body.female ? '/female' : ''
   if (mode === 1) return '#flow/' + o.id + model
   if (cardiacStudy()) return (body.heartView === 'open' ? '#cutaway' : '#heart') + model
-  if (revealView()) {
-    const inside = o.id === 'trachea' ? 'lining' : catalogue[o.id][1 - tabIndex][0]
-    return '#' + o.id + (split === 100 ? '/' + inside : '') + (sexFor(o.id) ? '' : model)
-  }
   if (detail) return '#' + o.id + (tabIndex ? '/' + detail[0] : '') + (sexFor(o.id) ? '' : model)
   if (!bodyMode()) return ''
   let key = body.view
@@ -402,7 +365,7 @@ function lessonAddress(o, detail) {
     '#body/' +
     key +
     (sexFor(key) ? '' : model) +
-    (body.tracingSupply ? '/supply' : body.canStyleVessels ? '/vascular' : '') +
+    (body.canStyleVessels ? '/vascular' : '') +
     (body.arterialFocus ? '/arteries' : body.cast ? '/cast' : '')
   )
 }
@@ -444,12 +407,8 @@ function info(keepLayers = false) {
   }
   for (const b of all('[data-sex]')) b.setAttribute('aria-pressed', String(body.state.sex === b.dataset.sex))
   main.classList.toggle('cardiac-study', isStudy())
-  const pair = revealView()
-  $('#study-reveal').hidden = !reveal
-  $('#study-inside').textContent = pair?.label || '剖面'
-  setSplit(split)
-  $('#study-tabs').hidden = !detail || tabs.length < 2 || !!pair
-  $('#study-tabs').innerHTML = detail && !pair
+  $('#study-tabs').hidden = !detail || tabs.length < 2
+  $('#study-tabs').innerHTML = detail
     ? tabs
         .map(
           ([key, title], i) =>
@@ -459,6 +418,7 @@ function info(keepLayers = false) {
     : ''
   $('#heart-tabs').hidden = !heartMode
   $('#heart-cycle').hidden = !section
+  $('#sim').classList.toggle('chamber-blood', section)
   for (const btn of all('[data-heart]'))
     btn.setAttribute('aria-pressed', String(btn.dataset.heart === body.heartView))
   const unavailable = section && !body.hearts.open
@@ -469,13 +429,6 @@ function info(keepLayers = false) {
   if (detail) {
     $('#system').textContent = detail[1]
     $('#desc').textContent = o.desc + ' 点击标注查看细节。'
-  }
-  if (pair && detail) {
-    const inner = split === 100
-    $('#system').textContent = inner ? pair.label + (pair.comparison ? '示意' : '') : detail[1]
-    $('#desc').textContent = o.desc + (pair.comparison
-      ? ' 拖动滑块对照外观与剖面。剖面为独立标本示意。'
-      : ' 拖动滑块查看' + pair.label + '。')
   }
   if (detail?.[0] === 'tongueMuscles')
     $('#desc').textContent =
@@ -499,24 +452,17 @@ function info(keepLayers = false) {
     $('#desc').textContent =
       '拖动查看正面、侧面和耳廓。切换男性和女性模型，可从同一角度比较眉弓、颧部和下颌轮廓。'
   }
-  const tracing = bodyMode() && body.network.organ
-  supply.show(tracing || null)
   updateCapillaries()
-  $('#supply-toggle').hidden = mode !== 0 || !perfusion[o.id]
-  $('#supply-toggle').setAttribute('aria-expanded', String(!!tracing))
-  $('#supply-toggle span').textContent = tracing ? '退出供血' : '查看供血'
-  if (tracing || body.cast || body.arterialFocus) {
-    $('#system').textContent = tracing ? '器官供血' : body.cast ? '全身铸型' : '动脉优先'
+  if (body.cast || body.arterialFocus) {
+    $('#system').textContent = body.cast ? '全身铸型' : '动脉优先'
     $('#desc').textContent = body.cast
       ? '全身铸型用红色呈现动脉、毛细血管和静脉的形态。滚轮或双指放大查看末梢，再次点击恢复红蓝对照。'
-      : body.arterialFocus
-        ? '动脉优先视图淡化了静脉回流和周围器官。体循环动脉为红色，肺动脉为蓝色。再次点击可恢复完整血管网。'
-        : '亮带表示血流方向。点选血管标注可追踪器官的供血和回流路径。'
+      : '动脉优先视图淡化了静脉回流和周围器官。体循环动脉为红色，肺动脉为蓝色。再次点击可恢复完整血管网。'
   }
   if (heartMode) {
-    $('#system').textContent = section ? '内部剖面 · 流出道示意' : '外部形态'
+    $('#system').textContent = section ? '内部剖面' : '外部形态'
     $('#desc').textContent = section
-      ? '红线从左心室经主动脉瓣进入主动脉，蓝线从右心室经肺动脉瓣进入肺动脉干。虚线表示被遮挡的流出道，交叉处互不相通。点彩色标注可单独追踪，再点恢复。'
+      ? '鲜红和暗红分别示意富氧血和低氧血。左心房上方的小口仅演示流入方向。拖动心动周期观察瓣膜开合，点彩色标注追踪单侧血流。'
       : '观察心脏表面的冠状血管和心肌。点击标注查看结构功能，切换到内部剖面可观察四个心腔和瓣膜。'
   }
   const text = focus ? (mode === 2 ? '返回血管' : '返回人体') : mode === 1 ? '进入微观细胞' : '单独观察'
@@ -532,7 +478,7 @@ function info(keepLayers = false) {
   $('#tags').hidden = focus && !isStudy()
   $('#layers').hidden = mode !== 0 || focus
   $('#spin').hidden = mode === 2 && !focus
-  motion = mode === 0 && motions[detail?.[0] || o.id]
+  motion = mode === 0 && motions[detail?.[0] === 'lining' ? 'trachea' : detail?.[0] || o.id]
   $('#sim-title').textContent = motion
     ? motion.title
     : mode === 2
@@ -540,6 +486,12 @@ function info(keepLayers = false) {
         ? '形态观察'
         : '细胞流动'
       : '血流模拟'
+  const showBpm = !motion && mode !== 2
+  $('#heart-control').hidden = $('#heart-timing').hidden = !showBpm
+  $('#speed-label').hidden = showBpm
+  const speedHost = showBpm ? $('#heart-timing') : $('#playback')
+  if ($('#speed-options').parentNode !== speedHost) speedHost.append($('#speed-options'))
+  showSpeedOptions(false)
   $('#sim .metric').hidden = $('#sim .legend').hidden = !!motion
   $('#organ-phase').hidden = $('#motion-note').hidden = !motion
   $('#ecg').setAttribute('aria-label', motion ? motion.title + '周期示意' : '模拟心电波形')
@@ -555,17 +507,10 @@ function info(keepLayers = false) {
 }
 function sync(frame = true) {
   invalidate()
-  if (body.state.xray === 'supply' && (!bodyMode() || body.view !== 'local' || !perfusion[chosen[0]]))
-    setXray(null)
   const item = current()
   engine = mode === 2 ? micro : body
-  if (!isStudy() || activeId !== item.id) {
-    tabIndex = 0
-    split = 0
-  }
+  if (!isStudy() || activeId !== item.id) tabIndex = 0
   if (!cardiacStudy()) body.heartView = 'heart'
-  if (revealView()) tabIndex = revealView().outer
-  else split = 0
   activeId = item.id
   const updated = body.activeModel !== body.state.sex
   body.selectModel(body.state.sex)
@@ -609,7 +554,6 @@ function switchMode(next, heartView) {
   if (focus) {
     activeId = chosen[0]
     tabIndex = heartView.index ?? 0
-    split = typeof heartView === 'string' ? 0 : (heartView.split ?? 0)
     if (cardiacStudy()) body.heartView = heartView === 'open' ? 'open' : 'heart'
   }
   stopSpin()
@@ -680,7 +624,6 @@ function createPins() {
   boneView.sync(viewingBones, focus ? tabIndex : 0, specimen)
   $('#markers').innerHTML = ''
   const pins = mode === 2 ? groups[2] : body.pins()
-  if (reveal) pins.push(...reveal.pins)
   pinNodes = pins.map((o) => {
     const selected = o.id === current().id
     const el = document.createElement('div')
@@ -691,7 +634,6 @@ function createPins() {
       el.querySelector('button').setAttribute('aria-pressed', 'false')
     }
     if (isStudy()) {
-      if (reveal) el.dataset.section = o.inside ? 'inner' : 'outer'
       el.querySelector('button').onclick = () => {
         if (o.outflow && el.classList.contains('hot')) {
           info()
@@ -717,11 +659,6 @@ function createPins() {
         tabIndex = catalogue[current().id].findIndex(([view]) => view === o.study)
         observe()
       }
-    } else if (supply.id && o.step) {
-      const step = o.step
-      el.dataset.step = step
-      el.classList.toggle('dim', !!supply.step && supply.step !== step)
-      el.querySelector('button').onclick = () => supply.select(supply.step === step ? 0 : step)
     } else if (o.id) el.querySelector('button').onclick = () => choose(o.id)
     else el.querySelector('button').disabled = true
     $('#markers').append(el)
@@ -759,10 +696,6 @@ function drawPins() {
       continue
     }
     let [x, y] = pt
-    if (reveal && !!o.inside !== (x < (w * split) / 100)) {
-      el.hidden = true
-      continue
-    }
     let side =
       o.side ||
       (mode === 2
@@ -772,11 +705,6 @@ function drawPins() {
         : ['brain', 'lung', 'liver', 'kidney', 'colon'].includes(o.id)
           ? -1
           : 1)
-    if (reveal && split > 0 && split < 100) {
-      // Keep leaders on their own side when the wipe crosses the centre.
-      if (o.inside && x < w / 2) side = -1
-      if (!o.inside && x >= w / 2) side = 1
-    }
     if (mode === 0 && Math.cos(body.angles.x) < -0.3) side = -side
     const dx = small ? Math.min(w * 0.365, h * 0.34) : Math.min(w * 0.385, h * 0.349, 362)
     const reach =
@@ -913,12 +841,6 @@ function setXray(next) {
     Object.assign(previous, xrayLayers)
   }
   state.xray = next
-  if (next === 'supply') {
-    state.layers.vascular = 100
-    state.layers.organs = 100
-    state.hidden.delete('aorta')
-    state.hidden.delete('cava')
-  }
 }
 let beforeBronze
 function setBronze(on) {
@@ -1055,10 +977,8 @@ function applyPreset(id, reset = false) {
 function setStrength(key, value, restore) {
   const state = body.state
   const wasOverview = body.canStyleVessels
-  const stopSupply = !value && body.tracingSupply && ['organs', 'vascular'].includes(key)
-  if (stopSupply) setXray(null)
   const old = state.layers[key]
-  if (old === value && !stopSupply) return
+  if (old === value) return
   if (!value && old) previous[key] = restore ?? old
   state.layers[key] = value
   if (key === 'meridians' || key === 'capillaries') {
@@ -1087,11 +1007,6 @@ function setStrength(key, value, restore) {
     } else meridians.view.opacity(value)
     layers()
     invalidate()
-    return
-  }
-  if (stopSupply) {
-    sync(false)
-    showLayerMenu(true)
     return
   }
   invalidate()
@@ -1169,25 +1084,25 @@ function animate(now) {
     requestAnimationFrame(animate)
     return
   }
-  if (moving) t += dt * speed
+  if (moving) {
+    const elapsed = dt * speed
+    t += elapsed
+    cardiacTime += cardiacDelta(elapsed, bpm)
+  }
   if (rotating) engine.drag(dt * 40, 0, false)
   if (meridians?.view.animating)
     body.acuTime.value =
       meridians.segment != null
         ? Math.min(0.999, Math.max(0, (now - meridians.stepStart) / meridians.stepDuration))
         : ((now * meridians.pace) / 1850) % 1
-  engine.update(dt, t)
-  const guides = body.detailHeart.guides
-  if (guides) {
-    guides.visible = cardiacStudy() && body.heartView === 'open' && tags && facingStudy()
-    const selection = (guides.visible && pinNodes.find((node) => node.selected)?.o.outflow) || 0
-    if (guides.visible) guides.update(selection, body.span / body.height)
-    body.detailHeart.chamberFlow.material.uniforms.focusSide.value = selection
+  engine.update(dt, t, cardiacTime)
+  const flow = body.detailHeart.chamberFlow
+  if (flow?.visible) {
+    const showSelection = cardiacStudy() && body.heartView === 'open' && tags && facingStudy()
+    flow.material.uniforms.focusSide.value = (showSelection && pinNodes.find((node) => node.selected)?.o.outflow) || 0
   }
   if (inspectingPoints()) meridians.demo.update(dt)
-  supply.update(t, body.state.flow)
-  if (reveal) reveal.render(renderer, t, split / 100)
-  else renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
+  renderer.render(engine.scene, mode === 2 ? micro.view : body.camera)
   displayedId = mode === 0 ? chosen[0] : null
   displayedSex = body.state.sex
   if (canvas.hidden) canvas.hidden = false
@@ -1211,13 +1126,13 @@ function animate(now) {
   if (mode !== 2) pulse()
   if (mode === 1) {
     const steps = all('.route li')
-    const active = body.state.flow ? Math.floor(t / 1.4) % steps.length : -1
+    const active = body.state.flow ? Math.floor(cardiacTime / 1.4) % steps.length : -1
     steps.forEach((step, n) => step.classList.toggle('flow-step', n === active))
   }
   requestAnimationFrame(animate)
 }
 function showHeartbeat() {
-  const phase = phaseAt(t)
+  const phase = phaseAt(cardiacTime)
   const { stage, inlet, outlet } = cardiacCycle(phase, body.state.flow)
   const gates = !body.state.flow ? '模拟已关'
     : inlet > 0 ? '房室瓣开' : outlet > 0 ? '半月瓣开' : '四瓣关闭'
@@ -1274,11 +1189,12 @@ function pulse() {
     ctx.fill()
     return
   }
-  const beat = phaseAt(t)
+  const beat = phaseAt(cardiacTime)
+  const beatsInView = 2.25 * bpm / heartRate
   const bump = (x, c, d) => Math.exp(-(((x - c) / d) ** 2))
   ctx.beginPath()
   for (let i = 0; i <= w; i += 0.45) {
-    const x = ((i / w) * 2.25 + beat) % 1
+    const x = (beat - (1 - i / w) * beatsInView + Math.ceil(beatsInView)) % 1
     const u =
       0.09 * bump(x, 0.15, 0.044) -
       0.14 * bump(x, 0.28, 0.023) +
@@ -1315,7 +1231,6 @@ function bind() {
       body.view = 'local'
       sync()
     }
-    if (body.state.xray === 'supply') setXray(null)
     pointDirectory = true
     if (!wasOn) setStrength('meridians', previous.meridians)
     updateDirectory()
@@ -1333,8 +1248,10 @@ function bind() {
   on('#mobile-view', () => (inspectingPoints() ? meridians.toggleFocus() : observe()))
   on('#play', togglePlay)
   on('#mobile-play', togglePlay)
+  setBpm(bpm)
+  $('#heart-rate').oninput = ({ target }) => setBpm(target.valueAsNumber)
   $('#heart-phase').oninput = ({target}) => {
-    t = (Math.floor(t * heartRate / 60) + Number(target.value) / 1000) * 60 / heartRate
+    cardiacTime = (Math.floor(cardiacTime * heartRate / 60) + Number(target.value) / 1000) * 60 / heartRate
     playing = false
     body.state.flow = true
     setPlay()
@@ -1345,7 +1262,6 @@ function bind() {
     setPlay()
   })
   on('#deeper', () => switchMode(2))
-  bindSplit()
   for (const btn of all('[data-heart]'))
     btn.onclick = () => {
       if (!cardiacStudy() || btn.dataset.heart === body.heartView) return
@@ -1355,7 +1271,7 @@ function bind() {
     }
   on('#study-tabs', (e) => {
     const btn = e.target.closest('[data-study]')
-    if (!btn || !studyView()) return
+    if (!btn || !studyView() || Number(btn.dataset.study) === tabIndex) return
     specimen = false
     tabIndex = Number(btn.dataset.study)
     rotating = false
@@ -1414,18 +1330,6 @@ function bind() {
       invalidate()
     })
   }
-  on('#supply-toggle', () => {
-    hideDrawers()
-    if (supply.id) {
-      setXray(null)
-      return sync(false)
-    }
-    focus = false
-    setXray('supply')
-    tags = true
-    $('#tags').classList.add('active')
-    choose(chosen[0])
-  })
   function changeView(view) {
     focus = false
     if (inspectingPoints() && view === 'local') return meridians.toggleFocus(true)
@@ -1607,11 +1511,22 @@ function bind() {
     }
   })
   $('#search').oninput = list
+  on('#speed-toggle', () => showSpeedOptions($('#speed-options').hidden))
+  const dismissSpeed = (e) => {
+    if ($('#speed-toggle').getAttribute('aria-expanded') === 'true' && !e.target.closest('#heart-timing'))
+      showSpeedOptions(false)
+  }
+  document.addEventListener('pointerdown', dismissSpeed)
+  document.addEventListener('focusin', dismissSpeed)
   all('[data-rate]').forEach(
     (b) =>
       (b.onclick = () => {
         speed = +b.dataset.rate
         setPlay()
+        if (!$('#heart-timing').hidden) {
+          showSpeedOptions(false)
+          $('#speed-toggle').focus({ preventScroll: true })
+        }
       }),
   )
   document.addEventListener('pointerdown', (e) => {
@@ -1628,6 +1543,11 @@ function bind() {
       return $('#global-search').click()
     }
     if (lab.active) return
+    if (e.key === 'Escape' && $('#speed-toggle').getAttribute('aria-expanded') === 'true') {
+      showSpeedOptions(false)
+      $('#speed-toggle').focus({ preventScroll: true })
+      return
+    }
     if (e.key === 'Escape' && meridians?.lens.pin) return meridians.lens.close()
     if (
       e.key === 'Escape' &&
@@ -1859,7 +1779,6 @@ function openResult({
   mark,
   tab,
   view,
-  supply: trace,
 }) {
   hideDrawers()
   if (chapter) return lab.open(chapter, params)
@@ -1888,7 +1807,6 @@ function openResult({
     return
   }
   switchMode(next)
-  if (trace && perfusion[id]) setXray('supply')
   choose(id)
 }
 function sceneState() {
@@ -1906,7 +1824,6 @@ function sceneState() {
     specimen,
     cut: body.heartView === 'open',
     outflow: pinNodes.find((node) => node.selected && node.o.outflow)?.o.name,
-    split,
     acu: inspectingPoints() ? location.hash.split('#body/meridians/')[1] : null,
     layers,
     hidden: [...hidden],
@@ -1918,6 +1835,8 @@ function sceneState() {
     beforeHidden: [...(beforeXray?.hidden || hidden)],
     playing,
     speed,
+    bpm,
+    cardiacTime,
     t,
     flow,
     tags,
@@ -1938,7 +1857,7 @@ function restoreScene(v) {
   specimen = v.specimen
   const which =
     detail && v.id === 'heart'
-      ? v.cut || v.split > 0
+      ? v.cut
         ? 'open'
         : 'heart'
       : detail
@@ -1970,13 +1889,12 @@ function restoreScene(v) {
     const [code, ...options] = v.acu.split('/')
     meridians.open(code, options)
   }
-  if (detail && revealView()) {
-    split = v.split ?? (v.tab !== revealView().outer ? 100 : 0)
-  }
   if (v.mode !== 2) sync()
   playing = v.playing
   state.flow = v.flow
   speed = v.speed
+  setBpm(v.bpm)
+  cardiacTime = v.cardiacTime
   tags = v.tags
   t = v.t
   $('#tags').classList.toggle('active', tags)
@@ -2007,7 +1925,6 @@ async function init() {
   renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
-    stencil: true,
     alpha: true,
     powerPreference: 'high-performance',
   })
@@ -2036,15 +1953,6 @@ async function init() {
     specimen = !specimen
     sync()
   })
-  supply = new SupplyPanel(
-    body.network,
-    () => {
-      if (mobile()) hideDrawers()
-    },
-    () => {
-      if (!playing || !body.state.flow) togglePlay()
-    },
-  )
   if (pulmonary) body.network.plexus = new PulmonaryPlexus(body, pulmonary)
   body.network.beds = new OrganBeds(beds)
   let queued = false
@@ -2058,7 +1966,7 @@ async function init() {
       invalidate()
     })
   })
-  capillaries = new Capillaries(body, hideDrawers, invalidate, streaming, {
+  capillaries = new Capillaries(body, hideDrawers, invalidate, {
     toggle: togglePlay,
     playing: () => playing && body.state.flow,
   })
@@ -2139,8 +2047,6 @@ async function init() {
     if (region) {
       chosen[0] = region
       switchMode(0)
-      // Existing organ lesson bookmarks still lead to their supply demonstration.
-      if (perfusion[region] && (options.includes('supply') || options.includes('vessels'))) setXray('supply')
       choose(region)
       body.frame(false)
       return
@@ -2149,10 +2055,7 @@ async function init() {
     if (!page) return switchMode(0)
     chosen[0] = page[0]
     if (wholeSystem(page[0])) setPreset(page[0])
-    const pair = windowView(page[0], page[1])
-    const inside = pair && key && key !== 'female' && (key === 'lining' || page[1] !== pair.outer)
-    if (page[0] === 'heart') switchMode(0, page[1])
-    else switchMode(0, { index: page[1], split: inside ? 100 : 0 })
+    switchMode(0, page[0] === 'heart' ? page[1] : { index: page[1] })
     body.frame(false)
   }
   openLesson()

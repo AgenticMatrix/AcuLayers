@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { outflows, valveKnot } from './cardiac-outflow.js'
+import { bloodVolumes } from './cardiac-blood.js'
 import { cardiacVertex } from './organ-motion.js'
 
 // Centres of visible lumens on the resting cutaway, in local mm. The fourth
@@ -11,10 +12,10 @@ const streams = [
     'return',
     -1,
     [
-      [-21, 16, 5, 1],
-      [-21, 11, 8, 2],
-      [-22, 6, 10, 3],
-      [-21, 1, 12, 3.6],
+      [-21, 16, 5, 2.28],
+      [-21, 11, 9.9, 3],
+      [-22, 6, 12, 3],
+      [-21, 1, 13, 3.8],
       [-18, -3, 14, 2],
     ],
   ],
@@ -22,8 +23,8 @@ const streams = [
     'return',
     -1,
     [
-      [-27, -4, 4, 1],
-      [-26, -2, 9, 1.5],
+      [-25.8, -5.6, 5.9, 1.1],
+      [-25.4, -3.7, 10, 1.6],
       [-23, 0, 11, 2],
       [-20, -2, 13, 2],
     ],
@@ -32,21 +33,21 @@ const streams = [
     'return',
     1,
     [
-      [29, 12, 5, 1],
-      [26, 11, 9, 1.8],
-      [22, 9, 11, 2.5],
-      [19, 5, 13, 3],
-      [18, 2, 15, 2],
+      [28.94, 12.85, 7.78, 1.18],
+      [27.55, 12.3, 11.65, 1.52],
+      [24.8, 11, 13.05, 2.05],
+      [21, 8, 13.4, 3.15],
+      [19.5, 4.7, 14.6, 1.6],
     ],
   ],
   [
     'return',
     1,
     [
-      [28, 3, 5, 1],
-      [26, 4, 9, 1.5],
-      [22, 5, 12, 2],
-      [19, 3, 15, 2],
+      [28.65, 3.35, 8.75, 1.1],
+      [27.55, 3.65, 11.55, 1.39],
+      [24.5, 4.35, 13.45, 1.85],
+      [21, 6.25, 14.5, 2.6],
     ],
   ],
   // Inflow, with the AV valve at knot 3. Follow the filling jet toward
@@ -55,7 +56,7 @@ const streams = [
     'inlet',
     -1,
     [
-      [-22, 6, 10, 3],
+      [-22, 6, 12, 3],
       [-21, 0, 14, 3],
       [-19.4, -5.5, 19, 1.72],
       [-17.3, -11.3, 16.15, 1.15],
@@ -71,9 +72,9 @@ const streams = [
     'inlet',
     1,
     [
-      [20, 9, 10, 3],
-      [19, 4, 15, 3],
-      [18.55, 0.1, 19, 1.6],
+      [20, 10, 13, 2.75],
+      [19, 6.2, 18.6, 2.2],
+      [18.55, 0.1, 20, 1.6],
       [18.9, -6.45, 16.27, 1.16],
       [19.85, -10.9, 15.0, 0.55],
       [19.35, -16, 14.8, 1.0],
@@ -108,6 +109,22 @@ const streams = [
     ],
   ],
   ...outflows.map(({ side, points }) => ['outlet', side, points]),
+  // The upper opening of the left atrium has no vessel ID in this
+  // specimen. Illustrate only the inward component, from the visible
+  // throat to the same atrial pool as the other return streams.
+  [
+    'return',
+    1,
+    [
+      [17.65, 25.75, 8.8, 0.93],
+      [17.9, 25.42, 10.4, 1.33],
+      [18.35, 24.75, 12.5, 1.16],
+      [18.95, 22.6, 14.15, 1.24],
+      [19.9, 18.7, 14.6, 1.85],
+      [21, 13, 14.35, 2.5],
+      [20, 7.5, 14, 2.65],
+    ],
+  ],
 ]
 
 const vertexShader = `
@@ -138,12 +155,12 @@ const fragmentShader = `
   uniform float focusSide;
   void main() {
     float x = coord.x, t = coord.y;
-    float wake = exp(-3.6*x*x)*smoothstep(0.,.86,t)*(1.-smoothstep(.78,1.,t));
-    float tip = exp(-7.*x*x-61.*(t-.8)*(t-.8));
-    vec3 base = intensity > 0. ? vec3(.92,.006,.012) : vec3(.006,.18,1.);
-    vec3 c = mix(base,vec3(1.,.91,.79),tip*.32);
-    float focus = focusSide * intensity < 0. ? .14 : 1.;
-    gl_FragColor = vec4(c,focus*abs(intensity)*min(1.,wake*.57+tip*.63));
+    // Small variations of absorption within the moving column. No
+    // emissive point sprites or additive highlights at particle heads.
+    float film = (1.-smoothstep(.1,1.,abs(x))) * sin(3.141593*t);
+    vec3 c = intensity > 0. ? vec3(.63,.013,.007) : vec3(.205,.008,.012);
+    float focus = focusSide * intensity < 0. ? .09 : 1.;
+    gl_FragColor = vec4(c,focus*abs(intensity)*film*.35);
     #include <colorspace_fragment>
   }
 `
@@ -161,10 +178,15 @@ function particles() {
     for (let lane = 0; lane < lanes; ++lane) {
       const x = (2 * (lane + 0.5)) / lanes - 1
       const z = random() - 0.5
+      const spread = kind === 'return' ? 0.5 : 1
       const curve = new T.CatmullRomCurve3(
         path.map(
           ([a, b, c, r]) =>
-            new T.Vector3(a + r * (x + 0.18 * (random() - 0.5)), b + r * 0.34 * (random() - 0.5), c + r * z),
+            new T.Vector3(
+              a + r * spread * (x + 0.18 * (random() - 0.5)),
+              b + r * spread * 0.34 * (random() - 0.5),
+              c + r * spread * z,
+            ),
         ),
       )
       const add = (start, end, count, speed, width) => {
@@ -181,7 +203,7 @@ function particles() {
           })
         }
       }
-      if (kind === 'return') add(0, 1, 8, 12, 0.93)
+      if (kind === 'return') add(0, 1, 8, 12, 0.41)
       if (kind === 'inlet') {
         add(0.61, 0.756, 4, 24 + random() * 4, 1.02) // early filling
         add(0.79, 0.9, 1, 16 + random() * 3, 0.72) // slower diastasis
@@ -220,15 +242,19 @@ export function createChamberFlow({ squeeze, atrial }) {
     depthTest: true,
   })
   const flow = new T.Mesh(geometry, material)
+  const blood = bloodVolumes(streams, material.uniforms)
+  flow.add(blood)
+  flow.renderOrder = 2
   flow.frustumCulled = false
   flow.raycast = () => {}
   const point = new T.Vector3()
+  const offsets = { inlet: 3, outlet: valveKnot, return: 0, turn: 0 }
   flow.update = (phase, cycle) => {
+    blood.update(phase, cycle)
     let n = 0
     for (const { kind, side, curve, at, speed, width, last } of samples) {
       const age = ((phase - at + 1.5) % 1) - 0.5
-      const offset = kind === 'inlet' ? 3 : kind === 'outlet' ? valveKnot : 0
-      const u = age * speed + offset
+      const u = age * speed + offsets[kind]
       if (u <= 0 || u >= last) continue
       let alpha = ramp(u, 0, 1) * (1 - ramp(u, last - 1.2, last))
       if (kind === 'return') alpha *= 0.85
@@ -243,11 +269,13 @@ export function createChamberFlow({ squeeze, atrial }) {
       // Blood already inside the ventricle keeps moving after closure.
       if (kind === 'inlet') {
         alpha *= Math.max(ramp(cycle.inlet, 0.64, 0.92), 1 - ramp(u, 1, 2), ramp(u, 4.45, 5.45))
+        alpha *= 0.18 + 0.82 * ramp(Math.abs(u - 2.3), 0.22, 1.1)
       }
       if (alpha < 0.01) continue
       curve.getPoint(u / last, point)
       head.setXYZ(n, point.x, point.y, point.z)
-      curve.getPoint(Math.max(0, u - (kind === 'outlet' ? 1.05 : 1.28)) / last, point)
+      const trail = kind === 'outlet' ? 1.05 : 1.28
+      curve.getPoint(T.MathUtils.clamp((u - trail) / last, 0, 1), point)
       tail.setXYZ(n, point.x, point.y, point.z)
       style.setXY(n, width, alpha * side)
       n++

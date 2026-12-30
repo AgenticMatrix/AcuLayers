@@ -2,7 +2,8 @@ import { groups } from './data'
 import { defaultLayers } from './layers'
 import { allNerves } from './nerves'
 import { sexFor } from './female'
-import { ic } from './ui'
+import { ic, playbackRates } from './ui'
+import { bpmLimits, heartRate } from './cardiac-cycle'
 
 const prefix = '#scene/1/'
 const bounded = (n, a, b) => Number.isFinite(n) && n >= a && n <= b
@@ -43,8 +44,15 @@ export function decodeScene(url) {
       pose[5] < 1
     )
       return
+    const t = bounded(v.t, 0, 1e7) ? v.t : 0
     // Old axis-based heart lessons open the fixed cutaway from the front.
     const legacyCut = v.id === 'heart' && v.detail === true && ['x', 'y', 'z'].includes(v.section?.axis)
+    // Old wipes stored the exterior tab and a percentage. Restore the
+    // predominant view as a complete specimen without loading both models.
+    let tab = Number.isInteger(v.tab) ? v.tab : 0
+    if (bounded(v.split, 0, 100) && ['lung', 'stomach', 'kidney', 'spleen', 'bladder', 'uterus', 'adrenal'].includes(v.id))
+      tab = v.split >= 50 ? 1 : 0
+    if (v.id === 'trachea' && tab === 0 && bounded(v.split, 50, 100)) tab = 2
     return {
       mode: v.mode,
       id: v.id,
@@ -52,11 +60,10 @@ export function decodeScene(url) {
       sex: sexFor(v.id) || (v.sex === 'female' ? 'female' : 'male'),
       view: ['full', 'torso', 'face', 'local'].includes(v.view) ? v.view : 'torso',
       detail: v.detail === true,
-      tab: Number.isInteger(v.tab) ? v.tab : 0,
-      cut: v.cut === true || legacyCut,
+      tab,
+      cut: v.cut === true || legacyCut || (v.id === 'heart' && bounded(v.split, 1, 100)),
       outflow: typeof v.outflow === 'string' && v.outflow.length <= 5 ? v.outflow : null,
       legacyCut,
-      split: bounded(v.split, 0, 100) ? v.split : undefined,
       bone: v.id === 'skeleton' && typeof v.bone === 'string' ? v.bone : null,
       specimen: v.id === 'skeleton' && v.specimen === true,
       acu:
@@ -66,13 +73,15 @@ export function decodeScene(url) {
       layers: layerValues(v.layers),
       hidden: subset(v.hidden),
       nerve: allNerves.includes(v.nerve) ? v.nerve : '',
-      xray: ['organs', 'supply'].includes(v.xray) ? v.xray : null,
+      xray: v.xray === 'organs' ? 'organs' : null,
       bronze: v.bronze === true,
       before: layerValues(v.before),
       beforeHidden: subset(v.beforeHidden),
       vesselStyle: ['cast', 'arteries'].includes(v.vesselStyle) ? v.vesselStyle : null,
-      t: bounded(v.t, 0, 1e7) ? v.t : 0,
-      speed: [0.5, 1, 2].includes(v.speed) ? v.speed : 1,
+      t,
+      speed: playbackRates.includes(v.speed) ? v.speed : 1,
+      bpm: Number.isInteger(v.bpm) && bounded(v.bpm, bpmLimits.min, bpmLimits.max) ? v.bpm : heartRate,
+      cardiacTime: bounded(v.cardiacTime, 0, 1e7) ? v.cardiacTime : t,
       playing: v.playing === true,
       flow: v.flow === true,
       tags: v.tags !== false,

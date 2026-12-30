@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { vascularTree, vesselPins } from '../src/circulation.js'
-import { perfusion, inflow, supplyRoute } from '../src/perfusion.js'
+import { bedOrgans, inflow, supplyRoute } from '../src/perfusion.js'
 import { groups } from '../src/data.js'
 import { layerFor } from '../src/layers.js'
 import { rings } from '../src/vessels.js'
@@ -157,11 +157,11 @@ assert.deepEqual(
   ['hindbrain', 'spinal'],
 )
 const organs = groups[0].map((o) => o.id).filter((id) => layerFor(id) === 'organs')
-assert.deepEqual(new Set(Object.keys(perfusion)), new Set(organs))
+assert.deepEqual(new Set(bedOrgans), new Set(organs))
 for (const id of [...organs, 'aorta', 'cava']) {
   const route = supplyRoute(paths, id)
   // Coronaries follow the textured cardiac surface rather than the tube tree.
-  if (perfusion[id] && id !== 'heart') {
+  if (bedOrgans.includes(id) && id !== 'heart') {
     assert.deepEqual(new Set([...route.keys()].map((p) => inflow(p.type, id))), new Set([true, false]), id)
     for (const [path, stop] of route) {
       assert.equal(stop.path, path)
@@ -177,7 +177,7 @@ for (const id of [...organs, 'aorta', 'cava']) {
         p.points.some(
           (pt) =>
             pin.point.every((v, i) => Math.abs(pt[i] - v) < 0.01) &&
-            (!perfusion[id] || !route.size || pt.distance <= route.get(p)?.distance),
+            (!bedOrgans.includes(id) || !route.size || pt.distance <= route.get(p)?.distance),
         ),
       ),
       pin.name + ' detached from route to ' + id,
@@ -219,7 +219,10 @@ try {
   }
   const click = (sel) => page.click(sel)
   const labels = () => page.locator('#markers button').allTextContents()
-  const tracing = () => page.getAttribute('#supply-toggle', 'aria-expanded')
+  const noSupplyUI = async () => {
+    assert.equal(await page.locator('#supply-toggle,#perfusion,#cap-supply,#markers [data-step]').count(), 0)
+    assert.equal(await page.locator('button').filter({ hasText: '供血' }).count(), 0)
+  }
   const snap = async (name) => {
     if (!process.argv.includes('screens')) return
     await page.mouse.move(0, 0)
@@ -227,49 +230,19 @@ try {
     await page.screenshot({ path: 'work/vascular-' + name + '.png' })
   }
   await open('#body/kidney/vessels')
-  assert.equal(new URL(page.url()).hash, '#body/kidney/supply')
-  assert.equal(await tracing(), 'true')
-  assert.ok((await labels()).includes('左肾静脉'))
-  const step = () => page.getAttribute('#perfusion [data-step][aria-pressed=true]', 'data-step')
-  assert.equal(await step(), '0')
+  await page.waitForFunction(() => location.hash === '#body/kidney')
+  await noSupplyUI()
   await snap('kidney')
-  await click('#perfusion [data-step="2"]')
-  assert.equal(await step(), '2')
-  await page.getByRole('button', { name: '左肾静脉', exact: true }).click()
-  assert.equal(await step(), '3')
-  await click('#perfusion [data-demo]')
-  assert.equal(await step(), '1')
-  await click('#perfusion [data-step="0"]')
-  assert.equal(await step(), '0')
-  await click('#supply-toggle')
-  assert.equal(await tracing(), 'false')
-  assert.ok(!(await labels()).includes('左肾静脉'))
-  assert(await page.isHidden('#perfusion'))
-  await snap('solid')
-  await click('#supply-toggle')
-  assert.equal(await tracing(), 'true')
-  await click('#layers')
-  await click('[data-layer=vascular]')
-  assert.equal(await tracing(), 'false')
-  await click('#layers')
-  await click('#supply-toggle')
-  await click('[data-select=liver]')
-  assert.ok((await labels()).includes('肝门静脉'))
-  assert.equal(await step(), '0')
-  assert.equal(await page.locator('#markers [data-step="1"]').count(), 2)
-  await snap('liver')
-  await click('[data-select=lung]')
-  assert.equal(await page.innerText('#markers [data-step="1"] button'), '肺动脉')
-  assert.equal(await page.innerText('#markers [data-step="3"] button'), '肺静脉')
-  await click('[data-select=heart]')
-  assert((await labels()).includes('冠状动脉'))
-  assert((await labels()).includes('心静脉'))
-  await snap('heart')
+  for (const id of ['liver', 'lung', 'heart']) {
+    await click('[data-select=' + id + ']')
+    await noSupplyUI()
+    assert.equal(await page.textContent('#cap-launch'), '微观原理')
+    await snap(id)
+  }
   await click('#observe')
-  assert(await page.isHidden('#perfusion'))
-  await click('#supply-toggle')
-  assert.equal(new URL(page.url()).hash, '#body/heart/supply')
-  assert.equal(await step(), '0')
+  await noSupplyUI()
+  assert.equal(new URL(page.url()).hash, '#heart')
+  await click('#back')
   assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), 'false')
   await click('[data-view="1"]')
   assert(await page.isVisible('#stage > #cap-switch'))
@@ -289,9 +262,10 @@ try {
   assert(await page.isVisible('#body-views #xray-view + #cap-switch'))
   assert.equal(await page.getAttribute('#cap-switch', 'aria-checked'), 'false')
   await click('#mobile-info')
-  await click('#perfusion [data-step="3"]')
-  assert.equal(await step(), '3')
-  assert(await page.isHidden('#right'))
+  await noSupplyUI()
+  assert.equal(new URL(page.url()).hash, '#body/kidney')
+  assert(await page.isVisible('#observe'))
+  await page.keyboard.press('Escape')
   for (const width of [390, 360, 320, 850, 870, 1024]) {
     await page.setViewportSize({ width, height: 844 })
     const box = await page.locator('#body-views').boundingBox()
@@ -299,13 +273,13 @@ try {
     if (width === 390 || width === 870) await snap('mobile' + width)
   }
   await click('[data-body-view=full]')
-  assert.equal(await tracing(), 'false')
+  await noSupplyUI()
   assert.equal(new URL(page.url()).hash, '#body/full')
   await open('#body/full/vessels')
   await page.waitForFunction(() => location.hash === '#body/full')
   assert(await page.isHidden('#body-cast'))
   assert.deepEqual(errors, [])
-  console.log('Verified organ supply, capillary switch, labels, circulation modes and viewport controls')
+  console.log('Verified legacy organ links, capillary switch, labels, circulation modes and viewport controls')
 } finally {
   await browser.close()
 }

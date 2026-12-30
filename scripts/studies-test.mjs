@@ -79,20 +79,18 @@ try {
       id,
     )
     await ready()
-    const split = await p.isVisible('#study-split')
-    const n = split ? 2 : await p.locator('[data-study]').count()
+    const n = await p.locator('[data-study]').count()
     assert(n > 0, id)
+    assert.equal(await p.locator('#study-split,#study-divider,#study-reveal,#supply-toggle,#perfusion,#cap-supply').count(), 0)
     for (let j = 0; j < n; j++) {
-      if (split) await p.locator('#study-split').fill(j ? '100' : '0')
-      else if (j > 0) await p.click('[data-study="' + j + '"]')
+      if (j > 0) await p.click('[data-study="' + j + '"]')
+      assert.equal(await p.getAttribute('[data-study="' + j + '"]', 'aria-pressed'), 'true')
       await ready()
       let check = async () =>
         p.evaluate(() => {
           // The bone view replaces the generic markers and pools unused labels.
           const selector = document.querySelector('#bone-labels').hidden
-            ? document.querySelector('#study-reveal').hidden
-              ? '#markers button'
-              : '#markers [data-section="' + (document.querySelector('#study-split').value === '100' ? 'inner' : 'outer') + '"] button'
+            ? '#markers button'
             : '#bone-labels > .marker:not([hidden]) button'
           const els = [...document.querySelectorAll(selector)],
             hidden = els.filter((b) => b.offsetWidth === 0).map((b) => b.textContent)
@@ -134,7 +132,7 @@ try {
   assert.deepEqual(frames.unexpected, [])
   console.log('TOTAL', views, labels, 'ERRORS', errors)
   assert.equal(errors.length, 0)
-  assert.equal(views, 58)
+  assert.equal(views, 59)
 } finally {
   await b.close()
 }

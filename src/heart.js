@@ -1,9 +1,7 @@
-import { createOutflowGuides } from './cardiac-outflow'
 import { createChamberFlow } from './cardiac-flow'
 import { cardiacCycle, phaseAt, prepareValves, moveValvePin } from './cardiac-cycle'
 import { cardiacVertex, motionVertex, motionFragment, chestVertex } from './organ-motion'
 import { meshBytes } from './asset'
-import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
@@ -101,7 +99,6 @@ export async function loadHeart(name, overview, progressive = false) {
 const vertexShader = `
 ${motionVertex}
 ${cardiacVertex}
-${supplyVertex}
   #ifdef CORONARY
     varying vec3 rest;
   #endif
@@ -125,7 +122,6 @@ ${supplyVertex}
   varying vec3 norm, vView;
   varying float occlusion,wall;
   void main(){
-    bed=terminalField(position);
     #ifdef CORONARY
       rest=position;
     #endif
@@ -167,33 +163,12 @@ ${supplyVertex}
   }`
 const fragmentShader = `
 ${motionFragment}
-${supplyFragment}
   #ifdef CORONARY
     uniform float castRoot,pulmonaryRoot;
-    uniform bool coronary;
     varying vec3 rest;
-    // Anterior surface landmarks on this specimen, in heart-local mm.
-    // Paint the existing grooves before deformation so they follow the beat.
     float segment(vec3 a,vec3 b){
       vec3 d=b-a;
       return distance(rest,a+d*clamp(dot(rest-a,d)/dot(d,d),0.,1.));
-    }
-    vec3 traceCoronary(vec3 surface) {
-      vec3 a=vec3(13.,-.8,22.6), b=vec3(13.9,-12.4,27.6), c=vec3(16.1,-23.1,29.4);
-      vec3 d=vec3(20.1,-35.7,27.9), e=vec3(25.1,-46.4,25.2);
-      float lad=min(min(segment(a,b),segment(b,c)),min(segment(c,d),min(segment(d,e),segment(e,vec3(33.8,-55.7,20.8)))));
-      a=vec3(-15.1,6.5,19.6); b=vec3(-20.4,.6,22.6); c=vec3(-25.8,-7.3,22.6);
-      d=vec3(-29.7,-16.,20.2); e=vec3(-32.3,-22.8,16.4);
-      float right=min(min(segment(a,b),segment(b,c)),min(segment(c,d),segment(d,e)));
-      a=vec3(8.5,5.9,18.5); b=vec3(11.7,1.4,21.); c=vec3(10.5,-11.5,28.4);
-      d=vec3(13.3,-20.8,29.2); e=vec3(12.5,-30.4,29.1);
-      float vein=min(min(segment(a,b),segment(b,c)),min(segment(c,d),segment(d,e)));
-      vein=min(vein,min(segment(e,vec3(15.8,-38.5,26.5)),segment(vec3(15.8,-38.5,26.5),vec3(20.3,-49.5,22.2))));
-      vec2 paths=(1.-smoothstep(vec2(.5),vec2(2.5),vec2(min(lad,right),vein)))*supplyStage.xz;
-      vec2 wave=pow(.5+.5*cos(6.283185*(supplyClock*.86+vec2(1.,-1.)*rest.y/23.)),vec2(7.));
-      float myocardium=(1.-smoothstep(-25.,-5.,rest.y))*supplyStage.y;
-      return surface+paths.x*(vec3(.56,.09,.035)+wave.x*.77)
-        +paths.y*(vec3(.04,.33,.88)+wave.y*.77)+myocardium*vec3(.34,.22,.034);
     }
   #endif
   varying vec2 tex;
@@ -203,6 +178,8 @@ ${supplyFragment}
   uniform float alpha, glow;
   #ifdef CUTAWAY_VALVES
     uniform vec2 valveOpen;
+    uniform bool bloodOn;
+    uniform float focusSide;
     varying vec3 tissuePosition;
     varying float tendon;
   #endif
@@ -293,6 +270,21 @@ ${supplyFragment}
         tissueColor+=vec3(.058,.037,.032)*root;
         color=mix(color,tissueColor,smoothstep(0.,.42,-wall));
       }
+      // Tint the recessed endocardial surface in rest coordinates. This
+      // leaves the cut rims, leaflets and chordae clear at any view angle.
+      if(bloodOn && focusSide*tissuePosition.x>=0.) {
+        vec3 p=tissuePosition;
+        bool left=p.x>0.;
+        vec2 a=left?(p.xy-vec2(20.,11.))/vec2(11.,16.):(p.xy-vec2(-22.,4.))/vec2(13.,14.);
+        vec2 v=left?(p.xy-vec2(18.,-26.))/vec2(13.,20.):(p.xy-vec2(-15.,-25.))/vec2(16.,18.);
+        float atrium=(1.-smoothstep(.45,1.12,length(a)))*(1.-smoothstep(11.,16.,p.z));
+        float ventricle=(1.-smoothstep(.54,1.08,length(v)))*(1.-smoothstep(14.,21.,p.z));
+        float depth=max(atrium,ventricle)*smoothstep(-2.,4.,p.z);
+        depth*=(1.-smoothstep(0.,.18,abs(wall)))*(1.-smoothstep(.0,.65,tendon));
+        depth*=1.-smoothstep(.41,.68,base.g);
+        vec3 filterColor=left?vec3(.89,.16,.13):vec3(.55,.125,.19);
+        color=mix(color,color*filterColor+.055*sheen,.72*depth);
+      }
       if(tendon>0.) {
         vec3 p=tissuePosition;
         float grain=texture2D(normalMap,.5+.023*p.xy).x-.5;
@@ -312,7 +304,6 @@ ${supplyFragment}
       opacity*=mix(1.,mix(1.15,.234,trunk)*(.94+.28*rim),context*(1.-smoothstep(.52,.98,alpha)));
     #endif
     #ifdef CORONARY
-      if(coronary)color=traceCoronary(color);
       // The pulmonary artery and vein sockets belong to this specimen.
       // Keep their attachments legible while the myocardium recedes.
       if(pulmonaryRoot>.5){
@@ -329,7 +320,7 @@ ${supplyFragment}
         opacity*=mix(.15,.99,great);
       }
     #endif
-    gl_FragColor=exchangeGlow(vec4(color,min(1.,opacity)));
+    gl_FragColor=vec4(color,min(1.,opacity));
   }`
 
 export function heartMesh(source, full = true) {
@@ -338,7 +329,6 @@ export function heartMesh(source, full = true) {
     vertexShader,
     fragmentShader,
     uniforms: {
-      ...supplyUniforms(),
       albedo: { value: source.albedo },
       normalMap: { value: source.normalMap },
       roughness: { value: source.roughness },
@@ -366,12 +356,13 @@ export function setHeartView(mesh, open) {
     mat.defines.CUTAWAY_VALVES = 1
     if (!mesh.chamberFlow) {
       mesh.chamberFlow = createChamberFlow(mat.uniforms)
-      mesh.guides = createOutflowGuides(mat.uniforms)
-      mesh.add(mesh.chamberFlow, mesh.guides)
+      mat.uniforms.bloodOn = { value: false }
+      mat.uniforms.focusSide = mesh.chamberFlow.material.uniforms.focusSide
+      mesh.add(mesh.chamberFlow)
     }
   } else {
     delete mat.defines.CUTAWAY_VALVES
-    mesh.chamberFlow.visible = mesh.guides.visible = false
+    mesh.chamberFlow.visible = false
   }
   mat.needsUpdate = true
 }
@@ -384,6 +375,7 @@ export function animateHeart(mesh, t, moving) {
   atrial.value = cycle.atrial
   valveOpen.value.set(cycle.inlet, cycle.outlet)
   if (mesh.material.defines.CUTAWAY_VALVES) {
+    mesh.material.uniforms.bloodOn.value = moving
     mesh.chamberFlow.visible = moving
     if (moving) mesh.chamberFlow.update(phase, cycle)
   }
@@ -451,14 +443,14 @@ export const cardiacPins = {
       [-7, 36, 22],
       -1,
       -0.066,
-      '左心室 → 主动脉瓣 → 主动脉。沿红线看，富氧血从左心室经主动脉瓣进入升主动脉，流向全身。虚线段位于剖面深处。',
+      '富氧血从左心室经主动脉瓣进入升主动脉，流向全身。',
     ],
     [
       '肺动脉干',
       [10, 29, 26],
       1,
       -0.115,
-      '右心室 → 肺动脉瓣 → 肺动脉干。沿蓝线看，低氧血从右心室经肺动脉瓣进入肺动脉干，再经左、右肺动脉流向两肺。',
+      '低氧血从右心室经肺动脉瓣进入肺动脉干，再经左、右肺动脉流向两肺。',
     ],
     [
       '主动脉瓣',
@@ -515,7 +507,7 @@ export const cardiacPins = {
       [13, -29.9, 8.8],
       1,
       0.095,
-      '左心室通过主动脉瓣将富氧血泵入主动脉，为全身供血。红色流出道位于右心室流出道的后方，虚线表示被遮挡的部分。',
+      '左心室通过主动脉瓣将富氧血泵入主动脉，为全身供血。左心室流出道位于右心室流出道的后方。',
     ],
     [
       '室间隔',

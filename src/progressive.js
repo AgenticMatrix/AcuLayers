@@ -3,11 +3,11 @@ import { loadHeart } from './heart'
 import { PulmonaryPlexus } from './pulmonary'
 import { readBeds } from './organ-beds'
 import { regionalBeds } from './regional-beds'
-import { perfusion } from './perfusion'
+import { bedOrgans } from './perfusion'
 import { includesBed, bedOverview } from './capillary-renderer'
 
 export const standalone = !!document.getElementById('mesh-atlas')
-const fields = [...Object.keys(perfusion), ...Object.keys(regionalBeds)]
+const fields = [...bedOrgans, ...Object.keys(regionalBeds)]
 
 // Limit background concurrency. New foreground selections bypass the queue.
 export function streamDetails(body, refresh) {
@@ -118,7 +118,6 @@ export function streamDetails(body, refresh) {
     }, 1800)
   return {
     select,
-    bed,
     refineHeart,
     refineMuscle,
     cutaway: () =>

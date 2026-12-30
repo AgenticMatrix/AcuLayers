@@ -1,6 +1,5 @@
 import { motionVertex, motionFragment } from './organ-motion'
 import { meshBytes } from './asset'
-import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
@@ -43,14 +42,12 @@ const palette = [
 ].map((c) => new T.Color('#' + c).convertLinearToSRGB())
 const vertexShader = `
 ${motionVertex}
-${supplyVertex}
 attribute float ambient,kind,relief;
 varying vec3 p,view,normalV,tint;
 varying float ao,detail,slot;
 uniform vec3 palette[30];
 void main(){
  p=position;
- bed=terminalField(position);
  vec4 mv=modelViewMatrix*vec4(animateOrgan(p),1.);
  view=mv.xyz;normalV=normalMatrix*normal;
  tint=palette[int(kind+.5)];slot=kind;
@@ -59,7 +56,6 @@ void main(){
 }`
 const fragmentShader = `
 ${motionFragment}
-${supplyFragment}
 varying vec3 p,view,normalV,tint;
 varying float ao,detail,slot;
 uniform float tissue,alpha,glow;
@@ -166,7 +162,7 @@ void main(){
  col+=(spec+wide*.38)*shine*vec3(1.,.91,.81)+rim*vec3(.23,.3,.4);
  col*=mix(vec3(.34,.20,.22),vec3(1.02),pow(max(ao,0.),.72));
  col*=1.-shadow*(slot<2.5?.89:.47);
- gl_FragColor=exchangeGlow(vec4(col+base*glow*.4,alpha));
+ gl_FragColor=vec4(col+base*glow*.4,alpha);
 }`
 export async function loadTissue(key, overview) {
   const [b] = await Promise.all([overview || meshBytes(key), MeshoptDecoder.ready])
@@ -204,7 +200,6 @@ export async function loadTissue(key, overview) {
   g.computeBoundingBox()
   const m = new T.ShaderMaterial({
     uniforms: {
-      ...supplyUniforms(),
       alpha: { value: 1 },
       glow: { value: 0 },
       palette: { value: palette },

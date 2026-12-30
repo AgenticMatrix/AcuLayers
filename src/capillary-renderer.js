@@ -73,12 +73,10 @@ export function capillaryMesh(geometry, network, detail) {
       atrial: { value: 0 },
       wave: { value: new T.Vector2() },
       flow: network.enabled,
-      stage: network.stage,
       excursion: { value: 0 },
       pixel: { value: 1 },
       strength: { value: 1 },
       cutoff: { value: 1 },
-      tracing: { value: 0 },
       castMode: { value: 0 },
       arterial: { value: 0 },
     },
@@ -106,7 +104,7 @@ export function capillaryMesh(geometry, network, detail) {
         varying float portal;
       #endif
       attribute vec2 radii;
-      uniform float tracing,castMode;
+      uniform float castMode;
       uniform float excursion,pixel,cutoff;
       uniform vec4 region;
       varying vec2 uvLine, screenAxis;
@@ -115,7 +113,7 @@ export function capillaryMesh(geometry, network, detail) {
       // Match the signed wave in vessels.js at each end. Unwrap through
       // the field so that a highlight always travels artery -> vein.
       float flowPhase(float p) {
-        float period=mix(92.,55.,tracing);
+        float period=92.;
         float entry=branch.y/period+.65;
         float exitPhase=-branch.z/period-.65;
         if(p<=0.)return entry+p*.65;
@@ -170,8 +168,7 @@ export function capillaryMesh(geometry, network, detail) {
         uvLine=vec2(mix(-1.,len/width+1.,t),position.y);
         extent=len/width;
         #ifdef SYSTEMIC
-          vec2 waveTimes=mix(branch.yz,trace.xy,tracing);
-          delay=mix(waveTimes.x,waveTimes.y,t);
+          delay=mix(branch.y,branch.z,t);
           portal=trace.z;
         #else
           delay=flowPhase(progress);
@@ -183,8 +180,7 @@ export function capillaryMesh(geometry, network, detail) {
       varying vec2 uvLine, screenAxis;
       varying float resolved;
       varying float extent,progress,thin,alphaScale,depth,delay;
-      uniform float strength,clock,flow,tracing,castMode,arterial;
-      uniform vec3 stage;
+      uniform float strength,clock,flow,castMode,arterial;
       #ifdef SYSTEMIC
         varying float portal;
       #endif
@@ -210,17 +206,15 @@ export function capillaryMesh(geometry, network, detail) {
         // Compensate for the translucent red tissue above the inflow side.
         float opacity=min(1.,alphaScale*(1.+.18*(1.-route)*(1.-castMode)));
 
-        float phase=fract(delay-clock*mix(1.2,.86,tracing));
-        float bright=flow*(1.-smoothstep(.0,.16,abs(phase-mix(.206,.33,tracing))));
-        float focusWeight=thin>.5?stage.y:(progress<0.?stage.x:stage.z);
-        float weight=mix(1.,.23+.77*min(1.,focusWeight*2.5),tracing);
+        float phase=fract(delay-clock*1.2);
+        float bright=flow*(1.-smoothstep(.0,.16,abs(phase-.206)));
         vec2 side=vec2(-screenAxis.y,screenAxis.x)*uvLine.y;
         vec3 normal=vec3(side,sqrt(max(0.,1.-uvLine.y*uvLine.y)));
         float diffuse=max(0.,dot(normal,vec3(-.43,.66,.61)));
         float glint=pow(max(0.,dot(normal,vec3(-.28,.36,.89))),32.);
         float relief=mix(.98,.44+.73*diffuse+.16*profile,resolved);
         vec3 color=base*relief+vec3(.37,.32,.31)*glint*resolved;
-        color+=bright*vec3(.17,.13,.11)+tracing*stage.y*thin*vec3(.12,.13,.01);
+        color+=bright*vec3(.17,.13,.11);
         float nearSide=smoothstep(-.85,.86,depth);
         color*=mix(.66,1.09,nearSide);
         opacity*=mix(.57,1.,nearSide);
@@ -229,9 +223,8 @@ export function capillaryMesh(geometry, network, detail) {
           // surface. Deeper networks emerge at close range or in the cast.
           float surface=step(.999,abs(progress-.5)/1.5);
           float muscle=mix(.12,.87,smoothstep(-.18,.95,depth));
-          float study=tracing*(1.-stage.x*stage.z);
-          opacity*=mix(mix(muscle*.85,1.,surface),1.,max(castMode,study));
-          color=mix(color,mix(vec3(.12,.26,.61),vec3(.63,.048,.041),route)*relief+.21*glint+.1*bright,surface*(1.-castMode)*(1.-study));
+          opacity*=mix(mix(muscle*.85,1.,surface),1.,castMode);
+          color=mix(color,mix(vec3(.12,.26,.61),vec3(.63,.048,.041),route)*relief+.21*glint+.1*bright,surface*(1.-castMode));
         #endif
         if(arterial>.5){
           // Retain the inlet and the exchange field, progressively mute
@@ -252,7 +245,7 @@ export function capillaryMesh(geometry, network, detail) {
           opacity=min(1.,alphaScale*mix(.46,1.12,nearSide)*mix(1.,1.35,thin));
         }
         float edge=1.-smoothstep(mix(.45,.87,resolved),1.,dist);
-        gl_FragColor=vec4(color,edge*opacity*strength*weight);
+        gl_FragColor=vec4(color,edge*opacity*strength);
       }`,
   })
   const mesh = new T.Mesh(geometry, mat)

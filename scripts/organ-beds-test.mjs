@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as T from 'three'
 import { readBeds, bedGeometry } from '../src/organ-beds.js'
-import { perfusion, inflow } from '../src/perfusion.js'
+import { bedOrgans, inflow } from '../src/perfusion.js'
 import { sexFor, showModel } from '../src/female.js'
 import { regionalBeds } from '../src/regional-beds.js'
 import { sources, terminals, coronaryTracks } from './organ-source.mjs'
@@ -11,7 +11,7 @@ const raw = readFileSync('public/models/organ-beds.bin')
 const data = readBeds(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
 assert.deepEqual(
   new Set(Object.keys(data)),
-  new Set([...Object.keys(perfusion).filter((id) => id !== 'lung'), ...Object.keys(regionalBeds)]),
+  new Set([...bedOrgans.filter((id) => id !== 'lung'), ...Object.keys(regionalBeds)]),
 )
 const { vessels } = await sources()
 const femaleTips = {}

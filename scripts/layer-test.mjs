@@ -227,6 +227,10 @@ try {
     assert.equal(await page.getAttribute('#capillary', 'data-subject'), id)
     assert.equal(await page.getAttribute('#cap-inset', 'data-preview'), 'function')
     assert.equal(await page.getAttribute('#capillary', 'data-mechanism'), id)
+    if (id === 'heart') {
+      assert(await page.isVisible('#heart-lab video'))
+      await click('#heart-model-tab')
+    }
     assert.equal(await page.textContent('#cap-title'), await page.textContent('#cap-name'))
     assert(await page.isHidden('#cap-gas'))
     assert.equal(await page.locator('#cap-bed').count(), 0)

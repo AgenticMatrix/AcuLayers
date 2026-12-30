@@ -17,6 +17,7 @@ const thumbs = Object.fromEntries(
     .map((k) => [k.slice(0, -5), embed('thumbs/' + k, 'image/webp')]),
 )
 const offline = `
+window.__heartPoster=${JSON.stringify(embed('lessons/heart-automaticity.jpg', 'image/jpeg'))};
 window.__thumbs=${JSON.stringify(thumbs)};
 window.__credits = URL.createObjectURL(new Blob([${JSON.stringify(credits + '\n\n' + licences)}],{type:'text/plain;charset=utf-8'}));
 `
@@ -35,4 +36,7 @@ for (const name of readdirSync('dist/models').filter((n) => n.endsWith('.bin')))
     '<script type="application/octet-stream" id="mesh-' + name.slice(0, -4) + '">' + data + '</script>\n',
   )
 }
+// The film is parsed as inert data and decoded only on first playback.
+const movie = readFileSync('dist/lessons/heart-automaticity.mp4')
+appendFileSync(output, '<script type="application/octet-stream" id="heart-film-data">' + movie.toString('base64') + '</script>\n')
 appendFileSync(output, '</body>' + tail)

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { PNG } from 'pngjs'
 import { pathToFileURL } from 'node:url'
@@ -230,12 +231,38 @@ try {
   assert.equal(await page.textContent('#percent'), '800%')
   await click('#inspect-landmark')
   await click('#cap-launch')
-  await page.waitForSelector('#cap-model:visible')
+  await page.waitForSelector('#heart-cinema video:visible')
   assert(await page.isHidden('#cap-tabs'))
   assert.equal(await page.getAttribute('#capillary', 'data-mechanism'), 'heart')
+  assert.equal(await page.textContent('#cap-title'), '心脏微观原理')
+  const movie = page.locator('#heart-cinema video')
+  await page.waitForFunction(() => document.querySelector('#heart-cinema video').currentTime > 0)
+  const chapters = JSON.parse(readFileSync(new URL('../src/heart-chapters.json', import.meta.url)))
+  assert.equal(await page.locator('#heart-chapters button').count(), chapters.length)
+  assert(await movie.evaluate((v, t) => v.duration > t, chapters.at(-1).time))
+  assert.match(await movie.evaluate((v) => v.src), /^blob:/)
+  await click('[data-beat="2"]')
+  await page.waitForFunction(
+    (t) => Math.abs(document.querySelector('#heart-cinema video').currentTime - t) < 2,
+    chapters[2].time,
+  )
+  assert.equal(await page.getAttribute('[data-beat="2"]','aria-current'), 'step')
+  await click('#film-play')
+  assert.equal(await movie.evaluate((v) => v.paused), true)
+  await page.locator('#film-rate').selectOption('1.5')
+  assert.equal(await movie.evaluate((v) => v.playbackRate), 1.5)
+  await click('#heart-sources')
+  assert(await visible('#heart-notes'))
+  await page.keyboard.press('Escape')
+  await click('#heart-model-tab')
   assert.equal(await page.textContent('#cap-title'), '心肌收缩')
+  assert(await visible('#cap-model'))
+  assert(await movie.isHidden())
+  await click('#heart-film-tab')
+  assert(await movie.isVisible())
   assert(await page.isHidden('#cap-gas'))
   await click('#cap-close')
+  assert.equal(await movie.evaluate((v) => v.paused), true)
   assert.equal(await page.getAttribute('[data-heart=open]', 'aria-pressed'), 'true')
   await click('#back')
   assert(await heartTabs.isHidden())

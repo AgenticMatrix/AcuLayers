@@ -1,4 +1,5 @@
 import './capillaries.css'
+import { HeartLesson } from './heart-lesson'
 import * as T from 'three'
 import { $, ic } from './ui'
 import { regionalPortrait } from './organ-beds'
@@ -23,6 +24,7 @@ export class Capillaries {
     this.body = body
     this.redraw = redraw
     this.panel = $('#capillary')
+    this.heartLesson = new HeartLesson(this.panel, () => this.close(), redraw)
     this.canvas = $('#cap-model')
     this.field = $('#cap-field')
     this.visible = false
@@ -54,6 +56,7 @@ export class Capillaries {
       this.resizeWindow(false)
       this.show(this.context, true)
       this.view(this.defaultView)
+      if (this.id === 'heart') this.heartLesson.open()
     }
     $('#cap-launch').onclick = $('#cap-sample').onclick = open
     $('#cap-close').onclick = () => this.close()
@@ -119,6 +122,7 @@ export class Capillaries {
     const study = this.body.state.focus && this.body.state.mode === 0
     if (!available || this.id !== id || study !== this.study) this.visible = false
     this.study = study
+    if (!this.visible) this.heartLesson.close()
     if (!this.visible && (this.large || this.functional)) {
       this.large = this.functional = false
       disposeField(this.model)

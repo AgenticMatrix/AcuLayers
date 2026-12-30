@@ -1065,7 +1065,7 @@ function animate(now) {
   const dt = Math.min(0.08, (now - last) * 0.001)
   last = now
   // Only draw after the complete study and its camera are ready.
-  if (lab?.active || !studyLoading.hidden) {
+  if (lab?.active || capillaries?.heartLesson.watching || !studyLoading.hidden) {
     requestAnimationFrame(animate)
     return
   }

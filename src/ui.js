@@ -150,6 +150,17 @@ export function buildUI() {
       <button data-heart="heart">外部形态</button>
       <button data-heart="open">内部剖面</button>
     </div>
+    <label id="heart-cycle" class="panel" hidden title="拖动暂停，按播放键继续">
+      <strong id="heart-stage"></strong>
+      <input id="heart-phase" type="range" min="0" max="999" step="1" value="0" aria-label="心动周期">
+      <span id="heart-gates"></span>
+    </label>
+    <label id="study-reveal" class="panel" hidden>
+      <span>外观</span>
+      <input id="study-split" type="range" min="0" max="100" value="0" aria-label="剖面展示比例">
+      <span id="study-inside">剖面</span>
+    </label>
+    <div id="study-divider" hidden aria-hidden="true"><span>${ic('ChevronLeft', 14)}${ic('ChevronRight', 14)}</span></div>
     <div id="study-tabs" class="panel" hidden role="group" aria-label="观察方式"></div>
     <div id="study-loading" role="status" hidden></div>
     <div id="scale" hidden><span></span><i></i></div>
@@ -168,38 +179,50 @@ export function buildUI() {
       <svg aria-hidden="true"><path/><circle r="7"/><circle r="2.5"/></svg>
       <div id="cap-card">
         <div id="cap-picker" hidden>
-          <button id="cap-prev" aria-label="上一个部位的毛细血管网">${ic('ChevronLeft', 16)}</button>
-          <label><select id="cap-organ" aria-label="选择毛细血管网所在部位"></select>${ic('ChevronDown', 13)}</label>
-          <button id="cap-next" aria-label="下一个部位的毛细血管网">${ic('ChevronRight', 16)}</button>
+          <button id="cap-prev" aria-label="上一个观察部位">${ic('ChevronLeft', 16)}</button>
+          <label><select id="cap-organ" aria-label="选择观察部位"></select>${ic('ChevronDown', 13)}</label>
+          <button id="cap-next" aria-label="下一个观察部位">${ic('ChevronRight', 16)}</button>
         </div>
         <button id="cap-sample" aria-controls="capillary">
           <span><span id="cap-name"></span>${ic('ZoomIn', 14)}</span>
           <span id="cap-mini"></span>
+          <span id="cap-mini-step" hidden></span>
           <span class="cap-key"><b></b>${ic('ArrowRight', 14)}<b></b></span>
         </button>
       </div>
     </div>
-    <section id="capillary" aria-label="毛细血管局部放大" hidden>
+    <section id="capillary" aria-label="器官特写与微观原理" hidden>
       <div class="cap-head">
         <h2>${ic('Microscope', 18)}<span id="cap-title"></span></h2>
-        <div id="cap-tabs" role="group" aria-label="微循环观察方式">
-          <button id="cap-lungs">双肺</button><button id="cap-net">肺泡网</button><button id="cap-gas">气体交换</button>
+        <div id="cap-tabs" role="group" aria-label="特写观察方式">
+          <button id="cap-supply">器官供血</button>
+          <button id="cap-net">肺泡网</button><button id="cap-gas">气体交换</button>
         </div>
         <button id="cap-size" aria-label="缩小观察窗"></button>
-        <button id="cap-close" aria-label="关闭毛细血管">${ic('X', 18)}</button>
+        <button id="cap-close" aria-label="关闭特写">${ic('X', 18)}</button>
       </div>
       <div id="cap-field">
         <canvas id="cap-model" tabindex="0" aria-label="毛细血管三维模型"></canvas>
+        <div id="cap-loading" role="status" hidden>正在载入精细模型</div>
+        <div id="cap-legend" hidden></div>
         <button id="cap-detail-switch" class="cap-toggle" role="switch" aria-checked="false" hidden>毛细血管<i></i></button>
         <button id="cap-cast" aria-pressed="false" hidden>血管铸型</button>
         <div id="cap-gases" hidden><b>肺泡气</b><span>O₂ ↓</span><span>CO₂ ↑</span><b>血液流向 →</b></div>
         <div class="cap-overlay"><span id="cap-scale"></span><span id="cap-context">局部放大 · 血流慢放</span>
-          <button id="cap-minus" aria-label="缩小毛细血管模型">${ic('Minus', 15)}</button>
-          <button id="cap-reset" aria-label="重置毛细血管视角">${ic('RotateCcw', 15)}</button>
-          <button id="cap-plus" aria-label="放大毛细血管模型">${ic('Plus', 15)}</button>
+          <button id="cap-minus" aria-label="缩小特写">${ic('Minus', 15)}</button>
+          <button id="cap-reset" aria-label="重置特写视角">${ic('RotateCcw', 15)}</button>
+          <button id="cap-plus" aria-label="放大特写">${ic('Plus', 15)}</button>
         </div>
       </div>
-      <div class="cap-info"><div id="cap-route"></div><p id="cap-note"></p></div>
+      <div class="cap-info">
+        <div id="cap-route"></div>
+        <div id="cap-steps" hidden>
+          <button id="cap-play" aria-label="暂停"></button>
+          <div id="cap-phases"></div>
+          <input id="cap-time" type="range" min="0" max="999" value="0" aria-label="原理演示进度">
+        </div>
+        <p id="cap-note"></p>
+      </div>
     </section>
     <button id="deeper" hidden>进入血管 ${ic('ArrowRight', 16)}</button>
   </div>
@@ -261,16 +284,16 @@ export function buildUI() {
   <section>${ic('Focus', 22)}<div><b>探索器官</b><p>选择目录或标注即可定位到人体内的器官。顶部选择「男性」或「女性」切换整个人体，可在全身、躯干、面部和定位视图中比较。眼睛按钮控制显隐。点击「单独观察」放大器官，「返回人体」查看周围结构。顶部可切换该器官提供的角度、剖面或相关结构。点击标注查看功能，再点「放大此处」查看局部。按 / 打开全局搜索。</p></div></section>
   <section>${ic('Layers3', 22)}<div><b>选择展示状态</b><p>「综合」视图中，皮肤、肌肉和骨骼的默认不透明度为 70%，内脏和血管为 100%。打开「图层」，拖动滑块可单独调节每一层，点击眼睛可隐藏或显示该层。点击顶部「透视」查看内部，再次点击可恢复之前的图层设置。</p></div></section>
   <section>${ic('HeartPulse', 22)}<div><b>追踪血流</b><p>选中器官，点「查看供血」。点「演示」依次查看流入、局部交换和回流，也可点选其中一段或模型上的血管标注。「全程」恢复两路显示。局部交换阶段突出显示毛细血管网，示意图从左向右读。手机上点底部器官名展开。亮带表示流向，空格键暂停或继续。主干血管用红蓝区分含氧状态，低氧血实际为暗红色。切换到「血液循环」可对比体循环和肺循环。</p></div></section>
-  <section>${ic('ZoomIn', 22)}<div><b>放大毛细血管</b><p>毛细血管默认关闭。选择器官，用顶部「透视」旁的「毛细血管」开关对照末梢分支，或在「图层」里调整不透明度。点击「微循环特写」查看器官网络，部分器官可切换到「微观」。在「全身」视图中选择「图层 → 血管」，点右肺连线旁的「肺泡毛细血管网」放大观察。点击「肺部特写」查看同一双肺的血管网，打开「血管铸型」隐藏肺表面。拖动旋转，滚轮或双指缩放。点击缩小观察窗可与人体对照。切换到「肺泡网」或「气体交换」，观察红细胞和血气屏障。血流和气体扩散为慢放示意，跟随主播放键暂停。关闭后保留原视角。</p></div></section>
+  <section>${ic('ZoomIn', 22)}<div><b>器官特写与微观原理</b><p>心脏「单独观察」可切换「外部形态」和「内部剖面」。在剖面拖动心动周期可暂停，点播放继续。点彩色标注单独追踪一路，再点恢复，关闭标注可隐藏引导线。点击标注查看冠状血管、心腔、瓣膜和腱索。肺、胃等可通过分界线对照外观与内部。拖动模型可旋转，滚轮或双指缩放。点击「微观原理」查看分步演示，点击步骤或拖动进度条可回看。肺部可切换到「肺泡网」或「气体交换」。毛细血管图层默认关闭，开启后，点击人体旁的小窗可查看器官原理、肺泡网或身体分区的供血结构。血管铸型仅显示血管，关闭后恢复原视图。动画进度与主播放键联动。</p></div></section>
   <section>${ic('Microscope', 22)}<div><b>从人体进入微观</b><p>放大到上限后会停留在当前模型。点击顶部「微观细胞」可观察血管中的血细胞与血小板。选择一种成分后可单独观察，按 Esc 返回。</p></div></section>
   <section>${ic('Bone', 22)}<div><b>逐骨识别</b><p>在器官目录选择「骨骼」，悬停查看骨名，点选骨头或标注可高亮定位。点击「骨名目录」可按部位查找，也可搜索「左桡骨」「第七肋骨」「C2」。左右以人体自身为准。中耳听小骨为放大示意，足部籽骨、牙齿、椎间盘和肋软骨另列。点击叉号返回整体。</p></div></section>
   <section>${ic('Waypoints', 22)}<div><b>经络穴位</b><p>「人体解剖」默认同时显示经络、穴位和器官。点击「器官目录」旁的「经络」可切换到经络目录。将「图层」中的「经络穴位」调到 0% 会返回器官目录，再点「经络」即可恢复显示。点击「铜人」可用铜色体表观察穴位，仍可调节皮肤不透明度。再次点击可恢复原来的皮肤。在「经络目录」旁切换 365 和 419。365 按《素问·气穴论》分组对读，包含左右和重复记载。419 按现代穴名收录，可按穴名、拼音、别名或编号搜索。点击标记可定位，左右侧和组合穴可切换。手机上点底部穴名可展开资料。「取穴」提供体位、定位与重演。点击「主治」会同时突出所列的器官和区域。勾选可组合查看，「单看」可放大一处。搜索病候可直达对应部位，点「返回」回到该穴。「参照」可查穴歌和读音、打开局部放大窗、使用骨度标尺、切换解剖层并查看出处。选择经脉可切换体内、体表及支脉，也可观察奇经八脉和十五络脉。点击「分段循行」可暂停或逐段回看。金色虚线表示传统循行示意。器官的「关联穴位」按传统主治资料归类，不代表直接解剖连接。「研习」支持时辰播放、多穴对照、收藏、寻穴测验与错题复习。无标记测验可直接点击体表，距离为模型估计值。图层中的脑神经、脊神经分节、神经丛、四肢主干和淋巴回流均为教学示意，省略细小分支。资料仅供教学，不用于临床定位或诊疗。</p></div></section>
-  <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可在内部剖面与外部形态间切换，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
+  <section>${ic('Activity', 22)}<div><b>观察器官运动</b><p>选择肺或膈肌，观察吸气和呼气。选择胃，可拖动滑块对照胃腔和外观，观察收缩波。点击暂停可定格，关闭模拟开关可恢复静态模型。1 倍速下，呼吸参照成人安静状态，胃蠕动参照餐后状态。食管、肠道和输尿管运动经过加速。</p></div></section>
   <details><summary>模型来源与教学说明</summary>
     <p>AcuLayers 的原创代码采用 <a href="${licenseUrl}" target="_blank" rel="noopener">GNU GPL 第 2 版（GPL-2.0-only）</a>。第三方代码、模型和资料保留各自的许可及署名。<a href="https://github.com/AgenticMatrix/AcuLayers" target="_blank" rel="noopener">查看项目源码</a></p>
     <p>体表采用平滑的教学轮廓，省略外生殖器。两个人体模型按同一套解剖网格塑形，展示不同的体型、骨盆和内部结构。模型比例和盆腔位置为教学示意，个体间存在差异。主要血管按器官位置配准，细小分支与导管经过简化。比例尺以参考模型和代表性细胞尺寸估算。血流方向为近似动画，心率与波形为教学模拟。微观场景放大了血细胞的间距及部分成分的相对数量。仅用于教学。</p>
     <p>单独观察按需载入精细模型。除心脏外，脑、肺、肝、胃、肾、胰腺、眼、皮肤、肌肉和骨骼的部分视图使用 <a href="https://grab3d.com/models/anatomy/" target="_blank" rel="noopener">Grab3D 解剖模型</a>（CC0）。其他细节基于人体图谱数据或程序建模。各视图独立制作，分层、血管分支和组织形态为教学示意。</p>
-    <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。搏动为示意动画，瓣膜保持展示姿态。</p>
+    <p>心脏精细模型来自 Grab3D 的 <a href="https://grab3d.com/models/anatomy/human-heart/" target="_blank" rel="noopener">Human Heart</a> 与 <a href="https://grab3d.com/models/anatomy/human-heart-cutaway/" target="_blank" rel="noopener">Human Heart Cutaway</a>（CC0）。外观和剖面是两套独立的教学模型。剖面为教学示意，合并展示四个心腔和两条流出道。彩色线标示方向，虚线表示遮挡。肺动脉瓣位于主动脉瓣前上方。两条流出道各自贯通，管径、瓣叶运动和血流轨迹均为教学示意。</p>
     <p>BodyParts3D © The Database Center for Life Science · HuBMAP Human Reference Atlas · MakeHuman (CC0) · <a href="https://github.com/MervinR07/open-anatomy-3d" target="_blank" rel="noopener">open-anatomy-3d</a>。模型经重组、简化及着色，遵循 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。<a href="${window.__credits || './models/ATTRIBUTION.md'}" target="_blank">完整署名</a></p>
     <p>选中器官后点击「查看供血」可追踪供血和回流路径。血管分支、管径及流速经过简化，主干血管用红色和蓝色区分含氧状态。参考 <a href="https://www.ncbi.nlm.nih.gov/sites/books/NBK547680/" target="_blank" rel="noopener">心脏大血管</a>、<a href="https://www.ncbi.nlm.nih.gov/books/NBK482385/" target="_blank" rel="noopener">肾脏解剖</a>和<a href="https://www.ncbi.nlm.nih.gov/books/NBK554589/" target="_blank" rel="noopener">肝门静脉系统</a>。</p>
     <p>人体中的毛细血管网覆盖 27 个器官和组织，按器官形状与供血路径生成。细网密度、深度和管径为教学示意。体循环网从红色流入侧过渡到蓝色回流侧，肝血窦另有门静脉流入。肺泡网管壁由蓝经紫渐变为红，标示从流入端到回流端的路径。红细胞由暗红变为鲜红，示意摄氧过程。铸型模式用红色系区分血管层次。流速、间距、分支和气体标记经过简化，比例尺为近似值。参考 <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3630377/" target="_blank" rel="noopener">肺微血管形态</a>、<a href="https://www.ncbi.nlm.nih.gov/books/NBK493219/" target="_blank" rel="noopener">肺泡换气</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10828957/" target="_blank" rel="noopener">肾小球滤过</a>、<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3036477/" target="_blank" rel="noopener">肝血窦</a>。</p>

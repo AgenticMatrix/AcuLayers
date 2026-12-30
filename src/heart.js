@@ -1,3 +1,6 @@
+import { createOutflowGuides } from './cardiac-outflow'
+import { createChamberFlow } from './cardiac-flow'
+import { cardiacCycle, phaseAt, prepareValves, moveValvePin } from './cardiac-cycle'
 import { cardiacVertex, motionVertex, motionFragment, chestVertex } from './organ-motion'
 import { meshBytes } from './asset'
 import { supplyVertex, supplyFragment, supplyUniforms } from './supply-surface'
@@ -48,6 +51,12 @@ export async function loadHeart(name, overview, progressive = false) {
     geom.setAttribute('uv', new T.BufferAttribute(coords, 2, true))
     geom.setAttribute('ambient', new T.BufferAttribute(ao, 1, true))
     geom.setAttribute('lumen', new T.BufferAttribute(lumen, 1, true))
+    if (name === 'open') {
+      // Last byte: two bits of leaflet id and six bits of chordal material.
+      geom.userData.leaflet = Uint8Array.from({ length: n }, (_, j) => pts[16 * j + 15] & 3)
+      const fibres = Uint8Array.from({ length: n }, (_, j) => pts[16 * j + 15] >> 2)
+      geom.setAttribute('chord', new T.BufferAttribute(fibres, 1))
+    }
     geom.computeBoundingBox()
     geom.center()
     return geom
@@ -98,6 +107,14 @@ ${supplyVertex}
   #endif
   attribute float ambient,lumen;
   uniform float squeeze, atrial;
+  #ifdef CUTAWAY_VALVES
+    attribute float chord;
+    attribute vec4 valveMove;
+    attribute vec3 valveNormal;
+    uniform vec2 valveOpen;
+    varying vec3 tissuePosition;
+    varying float tendon;
+  #endif
   uniform vec3 archFit;
   #ifdef MUSCLE_BODY
     ${chestVertex}
@@ -124,9 +141,21 @@ ${supplyVertex}
     #else
     vec3 p=animateOrgan(position);
     p.z-=archFit.z*smoothstep(archFit.x,archFit.y,p.y);
+    vec3 n=normal;
+    #ifdef CUTAWAY_VALVES
+      tissuePosition=position;
+      tendon=chord/63.;
+      if (valveMove.w != 0.) {
+        float open = valveMove.w > 0. ? valveOpen.x : valveOpen.y;
+        p += valveMove.xyz * (open / 2048.);
+        n = normalize(mix(n,valveNormal,open));
+        float margin = (abs(valveMove.w)-1.) / 4096.;
+        occlusion *= 1. - mix(.36,.62,open) * margin;
+        if(valveMove.w>0. && lumen<.7) wall = .23*margin;
+      }
+    #endif
     mat2 turn;
     p=cardiacPosition(p,squeeze,atrial,turn);
-    vec3 n=normal;
     float u=clamp((p.y-archFit.x)/(archFit.y-archFit.x),0.,1.);
     n.y+=n.z*archFit.z*6.*u*(1.-u)/(archFit.y-archFit.x);
     n.xz=turn*n.xz;
@@ -172,6 +201,11 @@ ${supplyFragment}
   varying float occlusion,wall;
   uniform sampler2D albedo,normalMap,roughness;
   uniform float alpha, glow;
+  #ifdef CUTAWAY_VALVES
+    uniform vec2 valveOpen;
+    varying vec3 tissuePosition;
+    varying float tendon;
+  #endif
   #ifdef MUSCLE_BODY
     varying vec2 atlasPoint;
     uniform float context;
@@ -190,6 +224,11 @@ ${supplyFragment}
     vec3 n=perturb(face);
     vec3 base=texture2D(albedo,tex).rgb;
     float r=texture2D(roughness,tex).g;
+    #ifdef CUTAWAY_VALVES
+      float clean=max(tendon,max(smoothstep(.25,.4,wall),smoothstep(0.,.4,-wall)));
+      n=normalize(mix(n,face,clean));
+      r=mix(r,.59,clean);
+    #endif
     #ifdef MUSCLE_STUDY
       if(wall<-.5){
         float textureGrain=cos(117.*tex.x+sin(83.*tex.y))*sin(135.*tex.y+sin(105.*tex.x));
@@ -221,7 +260,48 @@ ${supplyFragment}
     #ifndef MUSCLE_STUDY
     float lum=abs(wall);
     vec3 tissue=mix(vec3(.62,.65,.76),vec3(.96,.54,.40),step(0.,wall));
-    color=mix(color,tissue*(.036+occlusion*.96)*(.46+.64*max(0.,dot(face,key))),lum);
+    #ifdef CUTAWAY_VALVES
+      if (wall>0. && wall<.25) color*=1.-1.42*wall*(1.-valveOpen.x*.67);
+      if (wall>.35 && wall<.7) {
+        float halfSpan=abs(2.*tex.x-1.);
+        float node=exp(-halfSpan*halfSpan*63.);
+        float edge=smoothstep(.84-.07*node,.98,tex.y);
+        float fold=exp(-735.*pow(abs(tex.y-.938+.036*node),2.));
+        float fibre=sin(152.*tex.y+5.*sin(13.*tex.x))*sin(233.*tex.y+4.*sin(29.*tex.x));
+        vec2 fine=tissuePosition.xy*.064 + tissuePosition.z*vec2(.015,-.043);
+        float grain=texture2D(normalMap,fine).y-.5;
+        float fleck=sin(fine.x*33.+sin(23.*fine.y))*cos(29.*fine.y+4.*tex.x);
+        vec3 cusp=mix(vec3(.73,.398,.302),vec3(.974,.786,.682),smoothstep(.01,.74,tex.y));
+        cusp+=.075*fold+edge*vec3(.04,.073,.072)+.012*fibre+.14*grain+.009*fleck;
+        color=cusp*(light*.72+.27)*ao +.102*broad+.137*sheen+.067*fold;
+        color*=1.-.5*smoothstep(.95,1.,tex.y)*(1.-valveOpen.y);
+      } else if (wall>.7) {
+        float exposed=smoothstep(14.4,17.5,tissuePosition.z);
+        color=mix(vec3(.37,.145,.123),vec3(.89,.65,.55),exposed)*light*ao;
+      } else if (wall<0.) {
+        vec3 p=tissuePosition;
+        float depth=smoothstep(.52,.95,-wall);
+        float root=smoothstep(6.,17.,p.y-.185*p.x);
+        // Coherent mottling in rest space so the wall texture follows the beat.
+        vec2 st=p.xy+vec2(.31,-.4)*p.z;
+        float w=sin(.62*st.x+.47*st.y)+sin(st.x*.82-st.y*.51);
+        float fibres=sin(5.*st.y+1.8*st.x+w)*sin(4.*st.y+2.*st.x);
+        float grain=texture2D(normalMap,.5+.032*st).y-.5;
+        vec3 tint=mix(vec3(.72,.295,.255),vec3(.845,.535,.408),root);
+        tint*=1.-.19*depth*(1.-root)+.023*w+.016*fibres+.23*grain;
+        vec3 tissueColor=(tint*light+.09*sheen+.041*broad)*ao;
+        tissueColor+=vec3(.058,.037,.032)*root;
+        color=mix(color,tissueColor,smoothstep(0.,.42,-wall));
+      }
+      if(tendon>0.) {
+        vec3 p=tissuePosition;
+        float grain=texture2D(normalMap,.5+.023*p.xy).x-.5;
+        vec3 ivory=vec3(.94,.77,.675)*(1.+.12*grain);
+        color=mix(color,(ivory*(.10+.86*light)+.12*sheen+.06*broad)*(.07+.93*ao),tendon);
+      }
+    #else
+      color=mix(color,tissue*(.036+occlusion*.96)*(.46+.64*max(0.,dot(face,key))),lum);
+    #endif
     #endif
     color+=glow*base*.4;
     float opacity=alpha;
@@ -266,6 +346,7 @@ export function heartMesh(source, full = true) {
       squeeze: { value: 0 },
       archFit: { value: new T.Vector3(0, 1, 0) },
       atrial: { value: 0 },
+      valveOpen: { value: new T.Vector2() },
       alpha: { value: 1 },
       glow: { value: 0 },
       castRoot: { value: 0 },
@@ -277,15 +358,36 @@ export function heartMesh(source, full = true) {
   })
   return new T.Mesh(full ? source.high : source.low, mat)
 }
+export function setHeartView(mesh, open) {
+  const mat = mesh.material
+  if (!!mat.defines.CUTAWAY_VALVES === open) return
+  if (open) {
+    prepareValves(mesh.geometry)
+    mat.defines.CUTAWAY_VALVES = 1
+    if (!mesh.chamberFlow) {
+      mesh.chamberFlow = createChamberFlow(mat.uniforms)
+      mesh.guides = createOutflowGuides(mat.uniforms)
+      mesh.add(mesh.chamberFlow, mesh.guides)
+    }
+  } else {
+    delete mat.defines.CUTAWAY_VALVES
+    mesh.chamberFlow.visible = mesh.guides.visible = false
+  }
+  mat.needsUpdate = true
+}
+
 export function animateHeart(mesh, t, moving) {
-  const phase = (t * 1.2) % 1
-  const smooth = T.MathUtils.smoothstep
-  const beat = moving ? smooth(phase, 0.09, 0.36) * (1 - smooth(phase, 0.38, 0.76)) : 0
-  mesh.material.uniforms.squeeze.value = beat
-  mesh.material.uniforms.atrial.value = moving
-    ? Math.pow(Math.max(0, Math.cos(2 * Math.PI * (phase - 0.025))), 8)
-    : 0
-  return beat
+  const phase = phaseAt(t)
+  const cycle = cardiacCycle(phase, moving)
+  const { squeeze, atrial, valveOpen } = mesh.material.uniforms
+  squeeze.value = cycle.squeeze
+  atrial.value = cycle.atrial
+  valveOpen.value.set(cycle.inlet, cycle.outlet)
+  if (mesh.material.defines.CUTAWAY_VALVES) {
+    mesh.chamberFlow.visible = moving
+    if (moving) mesh.chamberFlow.update(phase, cycle)
+  }
+  return cycle.squeeze
 }
 
 // Anterior landmarks, picked on the resting meshes in local millimetres.
@@ -345,18 +447,32 @@ export const cardiacPins = {
   ],
   open: [
     [
+      '主动脉',
+      [-7, 36, 22],
+      -1,
+      -0.066,
+      '左心室 → 主动脉瓣 → 主动脉。沿红线看，富氧血从左心室经主动脉瓣进入升主动脉，流向全身。虚线段位于剖面深处。',
+    ],
+    [
+      '肺动脉干',
+      [10, 29, 26],
+      1,
+      -0.115,
+      '右心室 → 肺动脉瓣 → 肺动脉干。沿蓝线看，低氧血从右心室经肺动脉瓣进入肺动脉干，再经左、右肺动脉流向两肺。',
+    ],
+    [
       '主动脉瓣',
-      [-7.6, 21.9, 16.6],
+      [-10.8, 15.9, 16],
       -1,
       -0.082,
       '主动脉瓣位于左心室和主动脉之间。心室射血时打开，舒张时关闭，防止血液倒流。',
     ],
     [
       '肺动脉瓣',
-      [1.9, 8.9, 17.5],
+      [6.4, 18.9, 22.65],
       1,
-      -0.135,
-      '肺动脉瓣位于右心室与肺动脉干之间。它在右心室射血时开放，舒张时关闭。',
+      -0.079,
+      '肺动脉瓣连接右心室流出道与肺动脉干，射血时开放。从侧面观察，它位于主动脉瓣的前上方。',
     ],
     [
       '右心房',
@@ -371,14 +487,14 @@ export const cardiacPins = {
       [-19.3, -9.1, 15.8],
       -1,
       -0.002,
-      '三尖瓣位于右心房与右心室之间，右心室收缩时关闭，防止血液回流至右心房。',
+      '三尖瓣位于右心房与右心室之间。前瓣、后瓣和隔瓣在心室收缩时合拢，防止血液回流至右心房。',
     ],
     [
       '二尖瓣',
       [17.6, -3.9, 15.5],
       1,
       0.02,
-      '二尖瓣位于左心房和左心室之间。注意瓣叶下方的细线，它们是连接瓣叶和乳头肌的腱索。',
+      '二尖瓣位于左心房与左心室之间。前瓣靠近主动脉，后瓣边缘分叶。两片瓣叶沿弧线合拢，下方的腱索连接乳头肌。',
     ],
     [
       '腱索',
@@ -392,14 +508,14 @@ export const cardiacPins = {
       [-13.9, -34.9, 16.1],
       -1,
       -0.012,
-      '右心室把血液泵往肺部。对照剖面两侧可见，右心室的肌壁比左心室薄。',
+      '右心室通过肺动脉瓣将低氧血泵入肺动脉干。右心室流出道从左心室流出道前方经过，两者互不相通。',
     ],
     [
       '左心室',
       [13, -29.9, 8.8],
       1,
       0.095,
-      '左心室把血液泵入主动脉，为全身供血。它需要产生更高的压力，因此肌壁比右心室厚。',
+      '左心室通过主动脉瓣将富氧血泵入主动脉，为全身供血。红色流出道位于右心室流出道的后方，虚线表示被遮挡的部分。',
     ],
     [
       '室间隔',
@@ -412,6 +528,10 @@ export const cardiacPins = {
 }
 export function markerPosition(point, mesh) {
   const { squeeze, atrial } = mesh.material.uniforms
+  if (mesh.material.defines.CUTAWAY_VALVES) {
+    const valve = mesh.material.uniforms.valveOpen.value
+    point = moveValvePin(point, { inlet: valve.x, outlet: valve.y })
+  }
   let [x, y, z] = point
   const base = 1 - T.MathUtils.smoothstep(y, -22, 14)
   const apex = 1 - T.MathUtils.smoothstep(y, -60, -8)

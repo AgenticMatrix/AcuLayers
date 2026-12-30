@@ -47,10 +47,13 @@ try {
     await frame()
     assert(await p.isVisible('#main3d'))
   }
-  for (const view of ['heart', 'open']) {
-    if (view === 'open') await p.click('[data-heart=open]')
+  await ready()
+  for (const view of ['open', 'heart', 'open']) {
+    await p.click('[data-heart=' + view + ']')
     await ready()
-    assert(await p.isVisible('[data-heart=' + view + '][aria-pressed=true]'))
+    assert.equal(await p.getAttribute('[data-heart=' + view + ']', 'aria-pressed'), 'true')
+    assert(await p.isHidden('#study-split'))
+    assert.equal(await p.locator('#markers button').count(), view === 'open' ? 12 : 8)
   }
   await p.click('#back')
   const catalogue = () =>
@@ -75,16 +78,21 @@ try {
         document.querySelector('.row.selected')?.dataset.key === k && !document.querySelector('#back').hidden,
       id,
     )
-    const n = await p.locator('[data-study]').count()
+    await ready()
+    const split = await p.isVisible('#study-split')
+    const n = split ? 2 : await p.locator('[data-study]').count()
     assert(n > 0, id)
     for (let j = 0; j < n; j++) {
-      if (j > 0) await p.click('[data-study="' + j + '"]')
+      if (split) await p.locator('#study-split').fill(j ? '100' : '0')
+      else if (j > 0) await p.click('[data-study="' + j + '"]')
       await ready()
       let check = async () =>
         p.evaluate(() => {
           // The bone view replaces the generic markers and pools unused labels.
           const selector = document.querySelector('#bone-labels').hidden
-            ? '#markers button'
+            ? document.querySelector('#study-reveal').hidden
+              ? '#markers button'
+              : '#markers [data-section="' + (document.querySelector('#study-split').value === '100' ? 'inner' : 'outer') + '"] button'
             : '#bone-labels > .marker:not([hidden]) button'
           const els = [...document.querySelectorAll(selector)],
             hidden = els.filter((b) => b.offsetWidth === 0).map((b) => b.textContent)

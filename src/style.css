@@ -1678,6 +1678,107 @@ dialog summary {
   outline-offset: 3px;
 }
 
+:is(#study-reveal, #heart-cycle) {
+  position: absolute;
+  top: var(--gap);
+  left: 50%;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 3px 16px;
+  border-radius: 13px;
+  color: #d6e7f6;
+  background: #0c2035f5;
+  font-size: 14px;
+  white-space: nowrap;
+}
+:is(#study-split, #heart-phase) {
+  appearance: none;
+  margin: 0;
+  width: clamp(110px, 13vw, 200px);
+  height: 34px;
+  cursor: ew-resize;
+  background: linear-gradient(to right, var(--aqua) var(--split), #3a536c var(--split)) center / 100% 4px no-repeat;
+  touch-action: none;
+}
+:is(#study-split, #heart-phase):focus-visible {
+  border-radius: 10px;
+  outline-color: #69eee5;
+  outline-offset: 1px;
+}
+:is(#study-split, #heart-phase)::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--aqua);
+  box-shadow: 0 0 0 3px #0c2035, 0 0 0 4px #426077;
+}
+:is(#study-split, #heart-phase)::-moz-range-thumb {
+  background: var(--aqua);
+  border: 3px solid #0c2035;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+@media(max-width: 850px) {
+  :is(#study-reveal, #heart-cycle) { font-size: 12px; gap: 10px; padding: 1px 11px; }
+  :is(#study-split, #heart-phase) { width: clamp(78px, 27vw, 148px); }
+}
+#heart-cycle {
+  top: calc(var(--gap) + 49px);
+  padding-block: 0;
+  font-size: 13px;
+}
+#heart-cycle strong {
+  color: var(--aqua);
+}
+#heart-gates {
+  color: #cfdef0;
+}
+@media (max-width: 850px) {
+  #heart-cycle { top: calc(var(--gap) + 46px); font-size: 12px; }
+}
+#study-divider {
+  position: absolute;
+  top: calc(var(--gap) + 37px);
+  bottom: calc(var(--gap) + 50px);
+  z-index: 2;
+  width: 38px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  color: #9efff5;
+}
+#study-divider::before {
+  content: '';
+  background: linear-gradient(transparent,#79eedf 11%,#79eedf 89%,transparent);
+  width: 2px;
+  height: 100%;
+  box-shadow: 0 0 6px #08192788;
+}
+#study-divider span {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #6ce9dc;
+  border-radius: 20px;
+  background: #103747;
+  top: 5%;
+  height: 36px;
+  width: 33px;
+  box-shadow: 0 3px 18px #03122299;
+}
+#study-divider:is(:hover,:focus-visible) span {
+  color: #122337;
+  background: var(--aqua);
+}
 :is(#heart-tabs, #study-tabs) {
   position: absolute;
   left: 50%;
@@ -1711,6 +1812,16 @@ dialog summary {
 .cardiac-study #organ-image {
   object-fit: contain;
 }
+.cardiac-study .marker.subdued:not(:hover) {
+  opacity: .42;
+}
+.cardiac-study .marker.tracing button {
+  border-color: var(--mark);
+  background: color-mix(in srgb, var(--mark) 17%, #102339);
+}
+.cardiac-study .marker.tracing path {
+  stroke-width: 1.6;
+}
 .cardiac-study .marker button {
   font-size: 13px;
   padding: 5px 10px;
@@ -1740,7 +1851,17 @@ dialog summary {
     right: 12px;
     left: auto;
   }
-  .cardiac-study .marker button {
+  .cardiac-study .marker.subdued:not(:hover) {
+  opacity: .42;
+}
+.cardiac-study .marker.tracing button {
+  border-color: var(--mark);
+  background: color-mix(in srgb, var(--mark) 17%, #102339);
+}
+.cardiac-study .marker.tracing path {
+  stroke-width: 1.6;
+}
+.cardiac-study .marker button {
     font-size: 11px;
     padding: 3px 5px;
     min-width: 41px;
@@ -1777,11 +1898,11 @@ dialog summary {
   white-space: nowrap;
   font-size: 13px;
 }
-#study-tabs {
+:is(#heart-tabs, #study-tabs) {
   white-space: nowrap;
 }
 @media (max-width: 380px) {
-  #study-tabs button {
+  :is(#heart-tabs, #study-tabs) button {
     padding: 6px;
   }
 }

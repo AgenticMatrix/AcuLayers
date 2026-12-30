@@ -290,72 +290,71 @@ function feeders(body, id, box) {
   return result
 }
 
-// Share the in-body strands; only the camera, surface opacity and cast tint
-// belong to this second view. Use the persistent overview, not a disposable
-// high-resolution study that can be unloaded while this window is open.
-export function organPortrait(body, id) {
+// An opaque, depth-tested relief gives vessels a stable organ silhouette.
+// Finish the relief before starting the independent vascular depth pass.
+function vascularRelief(shell) {
+  const { vertexShader, uniforms, defines } = shell.material
+  const normal = uniforms.palette ? 'normalV' : 'norm'
+  const material = new T.ShaderMaterial({
+    vertexShader,
+    uniforms,
+    defines,
+    side: T.DoubleSide,
+    fragmentShader: `
+      varying vec3 ${normal};
+      void main() {
+        vec3 n=normalize(${normal});
+        float light=.6+.27*n.y-.17*n.x;
+        vec3 color=vec3(.16,.32,.46)*light+vec3(.12,.27,.32)*pow(1.-abs(n.z),2.);
+        gl_FragColor=vec4(color,1.);
+      }`,
+  })
+  const relief = new T.Mesh(shell.geometry, material)
+  relief.userData.shared = true
+  relief.position.copy(shell.position)
+  relief.scale.copy(shell.scale)
+  relief.quaternion.copy(shell.quaternion)
+  relief.renderOrder = -1
+  relief.onAfterRender = (renderer) => renderer.clearDepth()
+  return relief
+}
+
+// The inset only needs the vascular geometry. In the enlarged view the
+// exterior and the internal study are independent opaque render passes.
+export function organPortrait(body, id, shells = []) {
   const group = new T.Group()
   const source = body.network.beds.get(body, id)
   const fine = makeMesh(body, source.geometry, true)
   fine.userData.shared = true
   group.add(fine)
-  const heart = id === 'heart'
-  const shells = []
-  const parts = heart
-    ? [body.detailHeart]
-    : [...body.assembly.parts]
-        .filter(([key]) => key !== 'tongueMuscles')
-        .flatMap(([, list]) => list.filter((m) => m.name === id))
-  const box = new T.Box3()
-  const p = new T.Vector3()
-  for (const part of parts) {
-    if (!heart) showModel(part, body.female, true)
-    const shell = part.clone()
-    shell.material = part.material.clone()
-    shell.geometry = heart ? body.hearts.heart.low : part.geometry.clone()
-    shell.userData.motion = part.userData.motion
-    if (heart) {
-      shell.position.copy(fine.position)
-      shell.scale.copy(fine.scale)
-      shell.userData.shared = true
-      const u = shell.material.uniforms
-      for (const key of ['albedo', 'normalMap', 'roughness']) u[key].value = body.hearts.heart[key]
-      u.squeeze = body.detailHeart.material.uniforms.squeeze
-      u.atrial = body.detailHeart.material.uniforms.atrial
-      u.castRoot.value = 0
-      u.pulmonaryRoot.value = 0
-      shell.material.depthTest = true
-      u.coronary.value = false
-      u.supplyStage.value.set(1, 0, 1)
-      u.supplyClock = body.network.time
+  const box = new T.Box3(),
+    p = new T.Vector3()
+  for (const part of shells) {
+    if (id === 'heart') {
+      part.position.copy(fine.position)
+      part.scale.copy(fine.scale)
+      part.updateMatrix()
     }
-    shell.updateMatrix()
+    group.add(part)
+  }
+  for (const shell of shells) {
     const g = shell.geometry
-    const count = id === 'brain' ? g.userData.primaryCount : g.index.count
-    if (!heart) g.setDrawRange(0, count)
-    for (let i = 0; i < count; i++)
+    for (let i = 0; i < g.index.count; i++)
       box.expandByPoint(
         p.fromBufferAttribute(g.attributes.position, g.index.getX(i)).applyMatrix4(shell.matrix),
       )
-    shell.renderOrder = 4
-    shell.material.transparent = true
-    shell.material.depthWrite = false
-    shell.material.side = T.FrontSide
-    shell.material.uniforms.feederCount.value = 0
-    shell.material.uniforms.glow.value = 0
-    shells.push(shell)
-    group.add(shell)
   }
-  // Regional portraits have no separate organ shell. Frame both sides
-  // using the same posed vertices that appear in the vascular layer.
-  if (regionalBeds[id]) {
+  if (!shells.length) {
     const a = fine.geometry.attributes.start
-    for (let i = 0; i < a.count; i++) box.expandByPoint(p.fromBufferAttribute(a, i))
+    for (let i = 0; i < a.count; i++) box.expandByPoint(p.fromBufferAttribute(a, i).applyMatrix4(fine.matrix))
   }
+  const reliefs = shells.map(vascularRelief)
+  for (const relief of reliefs) group.add(relief)
   const trees = feeders(body, id, box)
   for (const { tube } of trees) group.add(tube)
   group.position.copy(box.getCenter(p)).negate()
   const size = box.getSize(p)
+  const parts = shells
   return {
     group,
     width: size.x * 1.15,
@@ -363,20 +362,24 @@ export function organPortrait(body, id) {
     update(t) {
       move(fine, t, body.state.flow)
       for (const { tube } of trees) if (tube.userData.motion) animateOrgan(tube, t, body.state.flow)
-      for (const m of shells) if (m.userData.motion) animateOrgan(m, t, body.state.flow)
+      for (const m of parts) {
+        if (m.userData.motion) animateOrgan(m, t, body.state.flow)
+        m.userData.moveAir?.(t)
+      }
     },
     display(scale, cast) {
       const alpha = body.state.layers.capillaries / 100
-      fine.visible = alpha > 0
+      fine.visible = alpha > 0 || cast || !trees.length
       const u = fine.material.uniforms
-      u.strength.value = alpha
+      u.strength.value = alpha || 1
       u.pixel.value = 1 / scale
       u.castMode.value = Number(cast)
-      for (const { tube } of trees) tube.material.uniforms.castMode.value = Number(cast)
-      for (const shell of shells) {
-        shell.visible = !cast || !alpha
-        shell.material.uniforms.alpha.value = alpha ? (heart ? 0.69 : 0.22) : 0.77
+      for (const { tube } of trees) {
+        tube.visible = true
+        tube.material.uniforms.castMode.value = Number(cast)
       }
+      for (const shell of shells) shell.visible = false
+      for (const relief of reliefs) relief.visible = !cast
     },
   }
 }

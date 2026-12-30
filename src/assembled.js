@@ -357,6 +357,26 @@ export class Assembly {
     const [center, scale] = poses.thyroid
     return { geometry: mesh.geometry, center, scale }
   }
+  // A portrait owns its study. Changing the body selection can unload
+  // this.full, including the texture bitmaps, at any time.
+  async portrait(id, female) {
+    const key = alias[id] || id
+    const meshes = await instantiate(key)
+    this.prepare(key, meshes)
+    const parts = []
+    for (const mesh of meshes) {
+      if (mesh.name !== id) {
+        destroyStudy(mesh)
+        continue
+      }
+      showModel(mesh, female, true)
+      mesh.material.transparent = false
+      mesh.material.depthWrite = true
+      mesh.material.side = T.DoubleSide
+      parts.push(mesh)
+    }
+    return parts
+  }
   // Only keep a single high-resolution organ in memory alongside the body.
   async detail(id, update) {
     const key = alias[id] || id

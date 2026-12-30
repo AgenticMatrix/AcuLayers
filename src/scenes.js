@@ -43,6 +43,8 @@ export function decodeScene(url) {
       pose[5] < 1
     )
       return
+    // Old axis-based heart lessons open the fixed cutaway from the front.
+    const legacyCut = v.id === 'heart' && v.detail === true && ['x', 'y', 'z'].includes(v.section?.axis)
     return {
       mode: v.mode,
       id: v.id,
@@ -51,7 +53,10 @@ export function decodeScene(url) {
       view: ['full', 'torso', 'face', 'local'].includes(v.view) ? v.view : 'torso',
       detail: v.detail === true,
       tab: Number.isInteger(v.tab) ? v.tab : 0,
-      cut: v.cut === true,
+      cut: v.cut === true || legacyCut,
+      outflow: typeof v.outflow === 'string' && v.outflow.length <= 5 ? v.outflow : null,
+      legacyCut,
+      split: bounded(v.split, 0, 100) ? v.split : undefined,
       bone: v.id === 'skeleton' && typeof v.bone === 'string' ? v.bone : null,
       specimen: v.id === 'skeleton' && v.specimen === true,
       acu:

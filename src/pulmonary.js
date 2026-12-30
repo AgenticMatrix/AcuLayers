@@ -92,24 +92,11 @@ export class PulmonaryPlexus {
 
 // In the magnifier, reuse the entire registered pulmonary tree, including
 // its root vessels, plus the same fitted lung surface and distal branches.
-export function lungPortrait(body) {
+export function lungPortrait(body, shell, airway) {
   const network = body.network
   const group = new T.Group()
-  const lung = body.assembly.parts.get('lung')[0]
-  showModel(lung, body.female, true)
-  const shell = lung.clone()
-  shell.geometry = lung.geometry.clone()
-  shell.geometry.setDrawRange(0, shell.geometry.userData.primaryCount)
-  shell.material = lung.material.clone()
-  shell.material.uniforms.alpha.value = 0.16
-  shell.material.uniforms.feederCount.value = 0
-  shell.material.transparent = true
-  shell.material.depthWrite = false
-  shell.material.side = T.FrontSide
-  shell.visible = true
-  shell.renderOrder = 4
-  group.add(shell)
-  const motion = [shell]
+  group.add(shell, airway)
+  const motion = [shell, airway]
   for (const type of ['P', 'R']) {
     const { mesh } = network.batches.get(type + ':lung')
     showModel(mesh, body.female)
@@ -137,7 +124,7 @@ export function lungPortrait(body) {
   const { position } = shell.geometry.attributes,
     idx = shell.geometry.index,
     p = new T.Vector3()
-  for (let i = 0; i < shell.geometry.userData.primaryCount; i++) {
+  for (let i = 0; i < idx.count; i++) {
     box.expandByPoint(p.fromBufferAttribute(position, idx.getX(i)).applyMatrix4(shell.matrix))
   }
   const size = box.getSize(p)
@@ -152,12 +139,16 @@ export function lungPortrait(body) {
       fine.material.uniforms.excursion.value = excursion
     },
     display(scale, castMode) {
-      fine.visible = body.state.layers.capillaries > 0
-      fine.material.uniforms.strength.value = body.state.layers.capillaries / 100
+      fine.visible = castMode || body.state.layers.capillaries > 0
+      fine.material.uniforms.strength.value = body.state.layers.capillaries / 100 || 1
       fine.material.uniforms.pixel.value = 1 / scale
       fine.material.uniforms.castMode.value = Number(castMode)
-      shell.visible = !castMode
-      for (const tube of motion.slice(1)) tube.material.uniforms.castMode.value = Number(castMode)
+      shell.visible = false
+      airway.visible = !castMode
+      for (const tube of motion.slice(2)) {
+        tube.visible = true
+        tube.material.uniforms.castMode.value = Number(castMode)
+      }
     },
   }
 }

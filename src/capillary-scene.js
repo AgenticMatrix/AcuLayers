@@ -192,117 +192,73 @@ export function flowCells(kind, bed) {
   return { cells, update }
 }
 
-function tissue(group, kind, { surface, pits }) {
-  if (pits?.length) {
-    // Recess the gland openings inside their own loops on the curved sheet.
-    const sheet = new T.PlaneGeometry(212, 196, 120, 110)
-    const p = sheet.attributes.position
-    const colors = []
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i),
-        y = p.getY(i)
-      const d = Math.min(...pits.map((c) => Math.hypot(c.x - x, c.y - y)))
-      const recess = 1 - smoothstep(d, 2, 10)
-      const v = surface(x, y)
-      p.setXYZ(i, x, y, v.z - 6 - 16 * recess)
-      const tone = 0.94 - 0.75 * recess + 0.03 * sin(x + 2 * cos(y))
-      const edge = (x / 106) ** 6 + (y / 98) ** 6 + 0.05 * sin(x * 0.16 + y * 0.14)
-      colors.push(tone, tone * (kind === 'colon' ? 0.41 : 0.29), tone * 0.25, 1 - smoothstep(edge, 0.46, 1))
+function alveolarSeptum(group, { surface }) {
+  const patch = new T.BufferGeometry()
+  // Concentric rings for a curved shared septum, thin tissue between
+  // capillary loops. Keep the face on the air side optically clear.
+  const vertices = [],
+    indices = [],
+    colors = []
+  const rings = 56,
+    sides = 128
+  for (let i = 0; i <= rings; i++)
+    for (let j = 0; j < sides; j++) {
+      const a = (2 * PI * j) / sides,
+        r = (i / rings) * (1 + 0.038 * sin(5 * a) + 0.026 * cos(7 * a))
+      const point = surface(129 * r * cos(a), 97 * r * sin(a))
+      const lip = smoothstep(i / rings, 0.83, 1)
+      point.z -= 1.4 + lip * 9
+      vertices.push(point.x, point.y, point.z)
+      const mottling = sin(point.x * 0.47 + cos(a * 4)) * cos(point.y * 0.35) + 0.45 * sin(a * 13 + i * 0.5)
+      colors.push(
+        0.81 + 0.19 * lip + 0.06 * mottling,
+        0.39 + 0.23 * lip + 0.06 * mottling,
+        0.36 + 0.27 * lip + 0.08 * mottling,
+      )
+      if (i === rings) continue
+      const k = i * sides + j,
+        m = i * sides + ((j + 1) % sides)
+      indices.push(k, k + sides, m, m, k + sides, m + sides)
     }
-    sheet.setAttribute('color', new T.Float32BufferAttribute(colors, 4))
-    sheet.computeVertexNormals()
-    mesh(
-      group,
-      sheet,
-      new T.MeshPhongMaterial({
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.55,
-        side: T.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-  }
-  if (kind === 'lung') {
-    const patch = new T.BufferGeometry()
-    // Concentric rings for a curved shared septum, thin tissue between
-    // capillary loops. Keep the face on the air side optically clear.
-    const vertices = [],
-      indices = [],
-      colors = []
-    const rings = 56,
-      sides = 128
-    for (let i = 0; i <= rings; i++)
-      for (let j = 0; j < sides; j++) {
-        const a = (2 * PI * j) / sides,
-          r = (i / rings) * (1 + 0.038 * sin(5 * a) + 0.026 * cos(7 * a))
-        const point = surface(129 * r * cos(a), 97 * r * sin(a))
-        const lip = smoothstep(i / rings, 0.83, 1)
-        point.z -= 1.4 + lip * 9
-        vertices.push(point.x, point.y, point.z)
-        const mottling = sin(point.x * 0.47 + cos(a * 4)) * cos(point.y * 0.35) + 0.45 * sin(a * 13 + i * 0.5)
-        colors.push(
-          0.81 + 0.19 * lip + 0.06 * mottling,
-          0.39 + 0.23 * lip + 0.06 * mottling,
-          0.36 + 0.27 * lip + 0.08 * mottling,
-        )
-        if (i === rings) continue
-        const k = i * sides + j,
-          m = i * sides + ((j + 1) % sides)
-        indices.push(k, k + sides, m, m, k + sides, m + sides)
-      }
-    patch.setIndex(indices)
-    patch.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-    patch.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    patch.computeVertexNormals()
-    mesh(
-      group,
-      patch,
-      new T.MeshPhongMaterial({
-        side: T.DoubleSide,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.4,
-        depthWrite: false,
-      }),
-    )
-    const nuclei = new T.InstancedMesh(
-      new T.SphereGeometry(1, 16, 10),
-      new T.MeshPhongMaterial({ color: 0xc590ad, transparent: true, opacity: 0.58, depthWrite: false }),
-      44,
-    )
-    const obj = new T.Object3D()
-    for (let i = 0; i < 44; i++) {
-      const a = i * 2.4,
-        r = Math.sqrt(i / 44)
-      obj.position.copy(surface(102 * r * cos(a), 80 * r * sin(a)))
-      obj.position.z -= 2.8
-      obj.scale.set(4.2, 2.1, 1.7)
-      obj.rotation.set(-obj.position.y / 105, obj.position.x / 109, a)
-      obj.updateMatrix()
-      nuclei.setMatrixAt(i, obj.matrix)
-    }
-    group.add(nuclei)
-  }
-  if (kind === 'muscle' || kind === 'heart') {
-    const material = new T.MeshPhongMaterial({
-      color: 0xc66257,
+  patch.setIndex(indices)
+  patch.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  patch.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  patch.computeVertexNormals()
+  mesh(
+    group,
+    patch,
+    new T.MeshPhongMaterial({
+      side: T.DoubleSide,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.4,
       depthWrite: false,
-    })
-    for (let row = -3; row <= 3; row++) {
-      const pts = Array.from({ length: 21 }, (_, i) => surface(10 * i - 100, row * 18).add(v(0, 0, -6)))
-      mesh(group, new T.TubeGeometry(new T.CatmullRomCurve3(pts), 64, 8.3, 16), material)
-    }
+    }),
+  )
+  const nuclei = new T.InstancedMesh(
+    new T.SphereGeometry(1, 16, 10),
+    new T.MeshPhongMaterial({ color: 0xc590ad, transparent: true, opacity: 0.58, depthWrite: false }),
+    44,
+  )
+  const obj = new T.Object3D()
+  for (let i = 0; i < 44; i++) {
+    const a = i * 2.4,
+      r = Math.sqrt(i / 44)
+    obj.position.copy(surface(102 * r * cos(a), 80 * r * sin(a)))
+    obj.position.z -= 2.8
+    obj.scale.set(4.2, 2.1, 1.7)
+    obj.rotation.set(-obj.position.y / 105, obj.position.x / 109, a)
+    obj.updateMatrix()
+    nuclei.setMatrixAt(i, obj.matrix)
   }
+  group.add(nuclei)
 }
 
-export function buildNetwork(kind) {
+export function buildAlveolarNetwork() {
   const group = new T.Group()
-  const bed = createBed(kind)
-  tissue(group, kind, bed)
-  const flow = perfuse(group, kind, bed)
+  const bed = createBed('lung')
+  alveolarSeptum(group, bed)
+  const flow = perfuse(group, 'lung', bed)
   const bounds = new T.Box3().setFromObject(group)
   const center = bounds.getCenter(v())
   group.position.copy(center).negate()
@@ -313,10 +269,8 @@ export function buildNetwork(kind) {
     height: size.y * 1.22,
     update(t) {
       flow(t)
-      if (kind === 'lung') {
-        const f = 1 + 0.024 * (breathing(t) - 0.5)
-        group.scale.set(f, f, 1)
-      }
+      const f = 1 + 0.024 * (breathing(t) - 0.5)
+      group.scale.set(f, f, 1)
     },
   }
 }

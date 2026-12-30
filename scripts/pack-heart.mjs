@@ -2,7 +2,7 @@ import { MeshoptEncoder as encoder, MeshoptSimplifier as simplifier } from 'mesh
 import fs from 'node:fs'
 await Promise.all([encoder.ready, simplifier.ready])
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : ['heart', 'open']) {
-  const source = name === 'heart' ? 'tips' : name
+  const source = name === 'heart' ? 'tips' : name === 'open' ? 'outflow' : name
   const vertices = fs.readFileSync('work/' + source + '.verts')
   const faces = fs.readFileSync('work/' + source + '.index')
   const count = vertices.length / 16

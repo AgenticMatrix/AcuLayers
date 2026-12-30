@@ -3,6 +3,7 @@
 }
 #cap-launch {
   position: absolute;
+  z-index: 3;
   right: 4%;
   bottom: calc(var(--gap) + 70px);
   padding: 8px 13px;
@@ -36,7 +37,7 @@
 }
 #capillary {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   inset: calc(var(--gap) + 53px) 10px calc(var(--gap) + 69px);
   margin: auto;
   max-width: 760px;
@@ -191,11 +192,7 @@
   --inlet: #80adff;
   --outlet: #ff7b6e;
 }
-#capillary[data-sample='kidney'] {
-  --outlet: #ff7269;
-}
-#capillary[data-sample='organ'][data-subject='liver'],
-#capillary[data-sample='liver'] {
+#capillary[data-sample='organ'][data-subject='liver'] {
   --inlet: linear-gradient(90deg, #80adff 50%, #ff7b6e 50%);
 }
 #capillary[data-sample='exchange'] {
@@ -420,7 +417,7 @@ button.cap-toggle[aria-checked='true'] {
   }
 }
 
-#stage:has(#capillary:not([hidden]):not(.compact)) #cap-switch {
+#stage:has(#capillary:not([hidden]):not(.compact)) :is(#cap-switch, #study-reveal, #study-divider, #heart-tabs, #heart-cycle) {
   visibility: hidden;
 }
 #capillary.cast[data-sample='organ'][data-subject],
@@ -554,14 +551,17 @@ button.cap-toggle[aria-checked='true'] {
 .cap-key b:last-child {
   color: #adccff;
 }
-#cap-inset[data-subject='lung'] .cap-key b:first-child {
+#cap-inset[data-preview='lung'] .cap-key b:first-child {
   color: #adccff;
 }
-#cap-inset:is([data-subject='lung'], [data-subject='kidney']) .cap-key b:last-child {
+#cap-inset[data-preview='lung'] .cap-key b:last-child {
   color: #ff9f95;
 }
-#cap-inset[data-subject='liver'] .cap-key b:first-child {
-  color: #cebeff;
+#cap-sample #cap-mini-step {
+  justify-content: center;
+  color: var(--aqua);
+  font-size: .92em;
+  font-variant-numeric: tabular-nums;
 }
 .cap-key b:before {
   content: '';
@@ -658,7 +658,110 @@ button.cap-toggle[aria-checked='true'] {
     padding-block: 3px;
   }
   #stage.cast #cap-inset.overview #cap-mini,
+  #stage.cast #cap-inset.overview #cap-mini-step,
   #stage.cast #cap-inset.overview .cap-key {
     display: none;
   }
+}
+
+/* Opaque specimen and a synchronised, user-controlled interior. */
+#cap-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--aqua);
+  font-size: 14px;
+}
+#cap-legend {
+  display: flex;
+  justify-content: center;
+  gap: clamp(10px,4cqw,28px);
+  position: absolute;
+  inset: 12px 0 auto;
+  pointer-events: none;
+  font-size: clamp(11px,2.3cqw,13px);
+  color: #d9e7f4;
+}
+#cap-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#cap-legend span::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--key);
+  box-shadow: 0 0 9px color-mix(in srgb,var(--key) 40%,transparent);
+}
+
+#cap-scale[hidden] + #cap-context { margin-right: auto; }
+#cap-steps {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 2px 10px;
+  align-items: center;
+}
+#capillary #cap-play {
+  border: 1px solid #428d93;
+  color: var(--aqua);
+  background: #103846;
+  border-radius: 50%;
+  height: 36px;
+  grid-row: span 2;
+}
+#cap-phases {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+}
+#cap-phases button {
+  font-size: clamp(11px,2.85cqw,14px);
+  line-height: 1.15;
+  padding: 0 3px;
+}
+#cap-time {
+  margin: 0;
+  width: 100%;
+  height: 18px;
+  cursor: pointer;
+  accent-color: var(--aqua);
+}
+#capillary.mechanism #cap-note { min-height: 3.3em; }
+#capillary[data-sample="organ"]:not(.compact) .cap-info {
+  min-height: 110px;
+}
+#capillary[data-sample="organ"] #cap-note {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#capillary.compact #cap-legend { display: none; }
+@container (max-width: 650px) {
+  .cap-head:has(#cap-tabs:not([hidden])) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 6px;
+    gap: 3px;
+  }
+  #cap-tabs {
+    order: 1;
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+  #cap-tabs button { padding: 0 3px; flex: 1; }
+  #cap-steps { gap: 1px 5px; }
+}
+@container (max-width: 400px) {
+  #capillary.mechanism #cap-note { min-height: 4.95em; }
+}
+@media (max-height: 550px) {
+  #capillary[data-sample="organ"]:not(.compact) .cap-info { min-height: auto; }
+  #capillary[data-sample="organ"] #cap-note { display: none; }
+  #capillary.mechanism .cap-info { padding-block: 3px; }
+  #capillary.mechanism #cap-note { display: none; }
+  #cap-legend { top: 3px; font-size: 10px; }
 }

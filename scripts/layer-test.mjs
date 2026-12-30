@@ -84,9 +84,12 @@ try {
   await pressed('#arterial-focus')
   await click('#arterial-focus')
   assert.equal(page.url(), fullURL)
+  assert.equal(await page.getAttribute('#cap-inset', 'data-preview'), 'lung')
+  assert.equal(await page.textContent('#cap-name'), '肺泡毛细血管网')
   await click('#cap-sample')
   assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'lung')
-  await click('#cap-lungs')
+  assert(await page.isVisible('#cap-gas'))
+  await click('#cap-supply')
   assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'pulmonary')
   await click('#cap-close')
   await page.waitForSelector('#cap-mini canvas')
@@ -99,10 +102,10 @@ try {
   await click('#cap-prev')
   assert.equal(await page.inputValue('#cap-organ'), 'lung')
   await page.selectOption('#cap-organ', 'liver')
-  assert.equal(await page.textContent('#cap-name'), '肝血窦')
+  assert.equal(await page.textContent('#cap-name'), '肝小叶双向运输')
   await click('#cap-sample')
   assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'liver')
-  await click('#cap-lungs')
+  await click('#cap-supply')
   assert.equal(await page.getAttribute('#capillary', 'data-subject'), 'liver')
   await click('#cap-close')
   // Exclude the lung, the callout and labels. The abdominal network must
@@ -127,7 +130,7 @@ try {
   assert.equal(await page.inputValue('#cap-organ'), 'liver')
   await page.selectOption('#cap-organ', 'pancreas')
   await click('#cap-sample')
-  assert.equal(await page.getAttribute('#capillary', 'data-sample'), 'organ')
+  assert.equal(await page.getAttribute('#capillary', 'data-mechanism'), 'pancreas')
   assert.equal(await page.getAttribute('#capillary', 'data-subject'), 'pancreas')
   await click('#cap-close')
   for (const id of ['arm', 'leg', 'headNeck', 'chestWall', 'back', 'abdomenWall', 'hip']) {
@@ -200,12 +203,9 @@ try {
     return visible / area
   }
   // Ordinary in-body selection follows the organ without enabling vessel
-  // tracing or opening a separate study. Exercise both types of preview.
-  for (const [id, sample] of [
-    ['liver', 'liver'],
-    ['pancreas', 'organ'],
-    ['heart', 'heart'],
-  ]) {
+  // tracing or opening a separate study. The inset now previews the same
+  // functional animation as the organ's microscopic tab.
+  for (const id of ['liver', 'pancreas', 'heart']) {
     if (id === 'liver') {
       // Stop respiratory motion so the label is stable for the click.
       await click('#play')
@@ -226,7 +226,11 @@ try {
     const location = page.url()
     await click('#cap-sample')
     assert.equal(await page.getAttribute('#capillary', 'data-subject'), id)
-    assert.equal(await page.getAttribute('#capillary', 'data-sample'), sample)
+    assert.equal(await page.getAttribute('#cap-inset', 'data-preview'), 'function')
+    assert.equal(await page.getAttribute('#capillary', 'data-mechanism'), id)
+    assert.equal(await page.textContent('#cap-title'), await page.textContent('#cap-name'))
+    assert(await page.isHidden('#cap-gas'))
+    assert.equal(await page.locator('#cap-bed').count(), 0)
     await click('#cap-close')
     assert.equal(page.url(), location)
   }

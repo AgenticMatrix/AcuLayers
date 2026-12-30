@@ -7,7 +7,8 @@ import { animateOrgan, moveAnchor, moveBodyAnchor, moveChestPoint, chestExcursio
 import { Vasculature } from './vessels'
 import { bedOverview, includesBed } from './capillary-renderer'
 import { archFit, heartOrigin, heartScale, vesselPins } from './circulation'
-import { heartMesh, animateHeart, cardiacPins, markerPosition } from './heart'
+import { outflows } from './cardiac-outflow'
+import { heartMesh, setHeartView, animateHeart, cardiacPins, markerPosition } from './heart'
 import { lookup, organs } from './data'
 import { defaultLayers, layerFor, outerLayers } from './layers'
 import { femaleGeometry, femaleMuscle, femaleHeight, femaleLandmark, femalePoint, chestScale } from './female'
@@ -76,8 +77,8 @@ export class Body {
     this.redraw = redraw
     this.view = 'torso'
     this.hearts = hearts
-    this.heartView = 'heart'
     this.detailHeart = heartMesh(hearts.heart)
+    this.heartView = 'heart'
     this.detailHeart.material.defines.CORONARY = 1
     this.detailHeart.material.uniforms.coronary = { value: false }
     this.detailHeart.material.uniforms.supplyClock = this.network.time
@@ -476,6 +477,7 @@ export class Body {
     mesh.material.uniforms.pulmonaryRoot.value = Number(pulmonary)
     mesh.material.uniforms.coronary.value = this.network.organ === 'heart' && !bed
     const model = this.hearts[detailed ? this.heartView : 'heart']
+    mesh.material.transparent = !detailed
     mesh.visible = detailed ? !!model && !model.refine : inBody
     if (mesh.visible) {
       if (mesh.userData.source !== model.name) {
@@ -483,6 +485,7 @@ export class Body {
         for (const key of ['albedo', 'normalMap', 'roughness']) mesh.material.uniforms[key].value = model[key]
       }
       mesh.geometry = detailed ? model.high : model.low
+      setHeartView(mesh, model.name === 'open')
       mesh.position.fromArray(this.landmark(heartOrigin))
       mesh.scale.setScalar(detailed ? 1 : heartScale)
       mesh.material.uniforms.archFit.value.set(
@@ -505,12 +508,12 @@ export class Body {
       }
       mesh.material.uniforms.alpha.value = alpha
       mesh.material.depthTest = !pulmonary
-      mesh.material.side = mesh.material.uniforms.alpha.value < 1 ? T.FrontSide : T.DoubleSide
+      mesh.material.side = model.name === 'open' || alpha < 1 ? T.FrontSide : T.DoubleSide
       mesh.material.uniforms.glow.value = !detailed && id === 'heart' ? 0.28 : 0
       mesh.material.depthWrite = mesh.material.uniforms.alpha.value >= 0.85
       const overview = this.canStyleVessels && layers.capillaries
       // Place the pulmonary root between the lung surface and its vessel overlay.
-      mesh.renderOrder = pulmonary ? 18 : overview ? 6 : !cycle && id === 'heart' ? 19 : 3
+      mesh.renderOrder = detailed ? 0 : pulmonary ? 18 : overview ? 6 : !cycle && id === 'heart' ? 19 : 3
       for (const key of [...lookup.heart.parts, 'topA', 'topV', 'pBase']) this.nodes[key].visible = false
     }
     this.assembly.detail(this.meridianCourse ? this.courseOrgans[0] : this.located ? id : null, () => {
@@ -542,11 +545,25 @@ export class Body {
       this.halo.material.color.set(id === 'heart' ? 0xff3528 : 0x42eaff)
     }
   }
+  get settling() {
+    return (
+      Math.abs(this.desired - this.span) > 0.01 ||
+      this.target.distanceToSquared(this.center) > 0.001 ||
+      this.targetRotation.distanceToSquared(this.angles) > 0.000001
+    )
+  }
   update(dt, t) {
     const a = 1 - Math.exp(-dt * 11)
     this.span = T.MathUtils.lerp(this.span, this.desired, a)
     this.center.lerp(this.target, a)
     this.angles.lerp(this.targetRotation, a)
+    // End the easing before a paused study goes idle. Moving the divider
+    // must never resume a fraction of the previous camera movement.
+    if (this.state.focus && !this.settling) {
+      this.span = this.desired
+      this.center.copy(this.target)
+      this.angles.copy(this.targetRotation)
+    }
     const camera = this.camera,
       h = this.span * 0.5,
       w = (h * this.width) / this.height
@@ -609,6 +626,11 @@ export class Body {
     return this.project(markerPosition(point, this.detailHeart))
   }
   markerPoint(pin) {
+    if (pin.mesh) {
+      const p = vec().fromArray(pin.local)
+      if (pin.mesh.userData.motion) moveAnchor(pin.mesh, pin.vertex, p)
+      return p.applyMatrix4(pin.mesh.matrix).toArray()
+    }
     if (pin.coronary) return markerPosition(pin.point, this.detailHeart)
     if (pin.excursion)
       return vec().fromArray(pin.point).addScaledVector(pin.excursion, this.chest.value.x).toArray()
@@ -630,6 +652,7 @@ export class Body {
     const { mode, id, focus } = this.state
     if (this.studyingHeart)
       return cardiacPins[this.heartView].map(([name, point, side, dy, desc]) => ({
+        outflow: this.heartView === 'open' ? outflows.find((route) => route.labels.includes(name))?.side : null,
         name,
         point,
         side,

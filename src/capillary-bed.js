@@ -82,13 +82,6 @@ export const samples = {
   ],
   tissue,
 }
-export function sampleFor(id) {
-  if (id === 'pulm') return 'lung'
-  if (id === 'diaphragm') return 'muscle'
-  if (id === 'hindbrain') return 'brain'
-  return Object.hasOwn(samples, id) ? id : 'tissue'
-}
-
 // Oxygenation is illustrative. At rest alveolar gas equilibration normally
 // occurs early in the transit (https://www.ncbi.nlm.nih.gov/books/NBK493219/).
 export function oxygen(kind, p) {
